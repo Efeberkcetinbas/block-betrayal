@@ -191,7 +191,7 @@ export function GameScene({ mode }: { mode: SceneMode }) {
     <Canvas
       className="scene"
       shadows={shadows}
-      dpr={quality === 'high' ? [1, 2] : [1, 1.25]}
+      dpr={quality === 'high' ? [1, 2] : 1}
       gl={{ antialias: quality === 'high', powerPreference: 'high-performance' }}
       flat={false}
     >

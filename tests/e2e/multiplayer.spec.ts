@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createRoom, isDestroyer, joinByCode, newPlayer, phaseText, waitPlanning, type Player } from './helpers';
+import { createRoom, isDestroyer, joinByCode, newPlayer, phaseText, planOneStep, waitPlanning, type Player } from './helpers';
 
 test.describe('real online multiplayer (independent browser contexts)', () => {
   test('two browsers create/join a room, play a full secret round and only the destroyer sees the destroyer UI', async ({ browser }) => {
@@ -23,8 +23,7 @@ test.describe('real online multiplayer (independent browser contexts)', () => {
     await expect(runner.page.getByTestId('destroyer-strip')).toHaveCount(0);
 
     // Plan: runner moves with the keyboard, destroyer picks a target in target mode.
-    await runner.page.keyboard.press('KeyD');
-    await runner.page.keyboard.press('KeyS');
+    await planOneStep(runner);
     await destroyer.page.keyboard.press('KeyT');
     await destroyer.page.keyboard.press('KeyW');
     await destroyer.page.waitForTimeout(300);
@@ -71,17 +70,19 @@ test.describe('real online multiplayer (independent browser contexts)', () => {
   });
 
   test('ten browsers join one room and an eleventh is rejected', async ({ browser }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(420_000);
+    // Small windows keep 10 software-rendered WebGL scenes affordable on 2-core CI runners.
+    const SMALL = { viewport: { width: 480, height: 360 } };
     const players: Player[] = [];
-    players.push(await newPlayer(browser, 'P1', { viewport: { width: 900, height: 640 } }));
+    players.push(await newPlayer(browser, 'P1', SMALL));
     const code = await createRoom(players[0]);
     for (let i = 2; i <= 10; i++) {
-      const p = await newPlayer(browser, `P${i}`, { viewport: { width: 900, height: 640 } });
+      const p = await newPlayer(browser, `P${i}`, SMALL);
       await joinByCode(p, code);
       players.push(p);
     }
     for (const p of players) await expect(p.page.getByTestId('player-row')).toHaveCount(10, { timeout: 30_000 });
-    const late = await newPlayer(browser, 'P11', { viewport: { width: 900, height: 640 } });
+    const late = await newPlayer(browser, 'P11', SMALL);
     await late.page.getByTestId('btn-join').click();
     await late.page.getByTestId('join-code').fill(code);
     await late.page.getByTestId('join-submit').click();

@@ -53,3 +53,13 @@ export async function waitPlanning(p: Player) {
 export async function isDestroyer(p: Player) {
   return (await p.page.getByTestId('btn-target').count()) > 0;
 }
+
+/** Plans one valid step: tries every direction (spawns on the edge make some directions invalid). */
+export async function planOneStep(p: Player) {
+  for (const key of ['KeyD', 'KeyS', 'KeyA', 'KeyW']) {
+    await p.page.keyboard.press(key);
+    await p.page.waitForTimeout(150);
+    if ((await p.page.locator('[data-testid=pips] i.used').count()) > 0) return;
+  }
+  throw new Error(`${p.name}: no valid move found`);
+}
