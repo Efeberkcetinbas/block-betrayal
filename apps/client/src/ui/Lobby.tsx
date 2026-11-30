@@ -1,0 +1,224 @@
+import { useState } from 'react';
+import {
+  C2S,
+  GRID_SIZES,
+  MAP_IDS,
+  MAX_MOVES_OPTIONS,
+  MAX_PLAYERS,
+  MIN_PLAYERS,
+  PLANNING_SECONDS_OPTIONS,
+  WORLDS,
+  type PublicPlayer,
+  type RoomSettings,
+} from '@bb/shared';
+import { useT } from '../i18n';
+import { useGame } from '../store/game';
+import { useSettings } from '../store/settings';
+import { Btn, Seg } from './common';
+import { SettingsModal } from './Modals';
+
+export function PlayerRow({ p, me, children }: { p: PublicPlayer; me: boolean; children?: React.ReactNode }) {
+  const t = useT();
+  return (
+    <div className={`prow${me ? ' me' : ''}${p.inMatch && !p.alive && p.eliminatedRound ? ' out' : ''}`} data-testid="player-row">
+      <span className="chip" style={{ background: p.color }} />
+      <span className="nm">
+        {p.name.replace(/^BOT /, '')}
+        {me && <span style={{ color: 'var(--muted)', fontWeight: 600 }}> ({t.you})</span>}
+      </span>
+      {p.isBot && <span className="badge bot">{t.bot}</span>}
+      {p.isHost && <span className="badge host">👑</span>}
+      {!p.connected && <span className="badge dc">⚡</span>}
+      {children}
+    </div>
+  );
+}
+
+export function Lobby() {
+  const t = useT();
+  const lang = useSettings((s) => s.lang);
+  const room = useGame((s) => s.room)!;
+  const playerId = useGame((s) => s.playerId);
+  const request = useGame((s) => s.request);
+  const mode = useGame((s) => s.mode);
+  const [copied, setCopied] = useState<string | null>(null);
+  const [showSettings, setShowSettings] = useState(false);
+  const me = room.players.find((p) => p.id === playerId);
+  const isHost = room.hostId === playerId;
+  const s = room.settings;
+  const update = (patch: Partial<RoomSettings>) => request(C2S.updateSettings, { settings: patch });
+  const inviteUrl = `${location.origin}${location.pathname}?room=${room.code}`;
+
+  const copy = async (text: string, key: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    setCopied(key);
+    setTimeout(() => setCopied(null), 1500);
+  };
+
+  const canStart = room.players.length >= MIN_PLAYERS;
+  const disabled = !isHost;
+
+  return (
+    <div className="lobby" data-testid="lobby">
+      <div className="lobby-top panel">
+        <div className="room-code-big">
+          <div>
+            <div className="lbl">{mode === 'practice' ? t.offline : `${t.roomCode} · ${s.isPrivate ? t.privateRoom : t.publicRoom}`}</div>
+            <div className="val" data-testid="room-code">
+              {room.code}
+            </div>
+          </div>
+        </div>
+        {mode === 'online' && (
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <Btn variant="blue" size="small" onClick={() => copy(inviteUrl, 'link')}>
+              🔗 {copied === 'link' ? t.copied : t.copyInvite}
+            </Btn>
+            <Btn variant="ghost" size="small" onClick={() => copy(room.code, 'code')}>
+              {copied === 'code' ? t.copied : t.copyCode}
+            </Btn>
+          </div>
+        )}
+        <div style={{ display: 'flex', gap: 8 }}>
+          <Btn variant="ghost" size="small" className="icon" onClick={() => setShowSettings(true)} aria-label={t.settings}>
+            ⚙️
+          </Btn>
+        </div>
+      </div>
+
+      <div className="lobby-players panel">
+        <h3>
+          <span>
+            {t.players} {room.players.length}/{s.maxPlayers}
+          </span>
+          {isHost && (
+            <Btn variant="green" size="small" disabled={room.players.length >= s.maxPlayers} onClick={() => request(C2S.addBot, {})} data-testid="add-bot">
+              + {t.addBot}
+            </Btn>
+          )}
+        </h3>
+        <div className="plist">
+          {room.players.map((p) => (
+            <PlayerRow key={p.id} p={p} me={p.id === playerId}>
+              {p.isBot ? (
+                isHost && (
+                  <button className="badge wait" style={{ border: 0, cursor: 'pointer' }} onClick={() => request(C2S.removeBot, { playerId: p.id })}>
+                    ✕
+                  </button>
+                )
+              ) : (
+                <span className={`badge ${p.lobbyReady ? 'ready' : 'wait'}`}>{p.lobbyReady ? '✓' : '…'}</span>
+              )}
+            </PlayerRow>
+          ))}
+        </div>
+      </div>
+
+      <div className="lobby-settings panel" data-testid="room-settings">
+        <h3>{t.roomSettings}</h3>
+        <div className="setting-row">
+          <span>{t.map}</span>
+          <div className="ctl">
+            <select className="select" disabled={disabled} value={s.map} onChange={(e) => update({ map: e.target.value as RoomSettings['map'] })} data-testid="set-map">
+              <option value="random">🎲 {t.randomMap}</option>
+              {MAP_IDS.map((id) => (
+                <option key={id} value={id}>
+                  {WORLDS[id].name[lang]}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+        <div className="setting-row">
+          <span>{t.mapSize}</span>
+          <div className="ctl">
+            <Seg
+              disabled={disabled}
+              value={s.gridSize}
+              options={[{ value: 'auto' as const, label: t.auto }, ...GRID_SIZES.map((g) => ({ value: g, label: `${g}×${g}` }))]}
+              onChange={(gridSize) => update({ gridSize })}
+            />
+          </div>
+        </div>
+        <div className="setting-row">
+          <span>{t.roundTime}</span>
+          <div className="ctl">
+            <select className="select" disabled={disabled} value={s.planningSeconds} onChange={(e) => update({ planningSeconds: Number(e.target.value) })}>
+              {PLANNING_SECONDS_OPTIONS.map((v) => (
+                <option key={v} value={v}>
+                  {v} {t.seconds}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+        <div className="setting-row">
+          <span>{t.maxMoves}</span>
+          <div className="ctl">
+            <Seg disabled={disabled} value={s.maxMoves} options={MAX_MOVES_OPTIONS.map((v) => ({ value: v, label: String(v) }))} onChange={(maxMoves) => update({ maxMoves })} />
+          </div>
+        </div>
+        <div className="setting-row">
+          <span>{t.maxPlayers}</span>
+          <div className="ctl">
+            <select className="select" disabled={disabled} value={s.maxPlayers} onChange={(e) => update({ maxPlayers: Number(e.target.value) })}>
+              {Array.from({ length: MAX_PLAYERS - MIN_PLAYERS + 1 }, (_, i) => i + MIN_PLAYERS).map((v) => (
+                <option key={v} value={v} disabled={v < room.players.length}>
+                  {v}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+        {mode === 'online' && (
+          <div className="setting-row">
+            <span>{t.privacy}</span>
+            <div className="ctl">
+              <Seg disabled={disabled} value={s.isPrivate} options={[{ value: true, label: t.privateRoom }, { value: false, label: t.publicRoom }]} onChange={(isPrivate) => update({ isPrivate })} />
+            </div>
+          </div>
+        )}
+        <div className="setting-row">
+          <span title={t.suddenDeathHint}>
+            {t.suddenDeath}
+            <div style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 600 }}>{t.suddenDeathHint}</div>
+          </span>
+          <div className="ctl">
+            <Seg disabled={disabled} value={s.suddenDeath} options={[{ value: false, label: t.off }, { value: true, label: t.on }]} onChange={(suddenDeath) => update({ suddenDeath })} />
+          </div>
+        </div>
+      </div>
+
+      <div className="lobby-bottom">
+        <Btn variant="ghost" onClick={() => useGame.getState().leave()} data-testid="leave">
+          {t.leave}
+        </Btn>
+        {me && (
+          <Btn variant={me.lobbyReady ? 'ghost' : 'green'} onClick={() => request(C2S.setReady, { ready: !me.lobbyReady })} data-testid="lobby-ready">
+            {me.lobbyReady ? t.cancelReady : `✓ ${t.imReady}`}
+          </Btn>
+        )}
+        {isHost ? (
+          <Btn variant="orange" size="big" disabled={!canStart} onClick={() => request(C2S.startMatch, {})} data-testid="start-match">
+            ▶ {t.startMatch}
+          </Btn>
+        ) : (
+          <span className="hint">{t.waitingHost}</span>
+        )}
+        <span className="hint" style={{ width: '100%' }}>
+          {canStart ? t.allReadyAuto : t.needPlayers}
+        </span>
+      </div>
+      {showSettings && <SettingsModal onClose={() => setShowSettings(false)} />}
+    </div>
+  );
+}

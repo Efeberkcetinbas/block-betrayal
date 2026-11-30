@@ -1,0 +1,36 @@
+{
+  "name": "block-betrayal",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Block Betrayal — Trust nobody. Choose your path. Survive. A 3D multiplayer survival party game.",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "concurrently -k -n server,client -c magenta,cyan \"npm run dev -w @bb/server\" \"npm run dev -w @bb/client\"",
+    "dev:server": "npm run dev -w @bb/server",
+    "dev:client": "npm run dev -w @bb/client",
+    "build": "npm run build -w @bb/server && npm run build -w @bb/client",
+    "build:server": "npm run build -w @bb/server",
+    "build:client": "npm run build -w @bb/client",
+    "start": "npm run start -w @bb/server",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "test:all": "npm run typecheck && npm run test && npm run build && npm run test:e2e"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1",
+    "@types/node": "^22.10.0",
+    "concurrently": "^9.1.0",
+    "socket.io-client": "^4.8.1",
+    "typescript": "^5.7.0",
+    "vitest": "^3.2.4"
+  }
+}

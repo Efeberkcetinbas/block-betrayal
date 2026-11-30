@@ -1,0 +1,21 @@
+# Render Blueprint for the Block Betrayal game server (Socket.IO over HTTPS/WSS).
+# Render → New → Blueprint → select this repository. See README "Backend on Render".
+services:
+  - type: web
+    name: block-betrayal-server
+    runtime: node
+    plan: free
+    region: frankfurt
+    branch: main
+    # devDependencies (esbuild) are needed for the build step even with NODE_ENV=production.
+    buildCommand: npm ci --include=dev && npm run build:server
+    startCommand: npm start
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: ALLOWED_ORIGINS
+        value: https://efeberkcetinbas.github.io

@@ -1,0 +1,96 @@
+/**
+ * Offline practice: runs the very same GameEngine in the browser with bots.
+ * It is an extra mode and never replaces the real multiplayer server.
+ */
+import {
+  C2S,
+  GameEngine,
+  cryptoRng,
+  emptySchema,
+  lockSchema,
+  planSchema,
+  readySchema,
+  realScheduler,
+  removeBotSchema,
+  settingsSchema,
+  type AckResult,
+  type ErrorCode,
+  type RoomSettings,
+} from '@bb/shared';
+import type { Transport, TransportHandlers } from './transport';
+
+const LOCAL_ID = 'local-player';
+
+export class LocalTransport implements Transport {
+  readonly kind = 'practice' as const;
+  readonly engine: GameEngine;
+  readonly playerId = LOCAL_ID;
+
+  constructor(h: TransportHandlers, name: string, bots: number, settings: Partial<RoomSettings>) {
+    this.engine = new GameEngine({
+      code: 'PRACTICE',
+      settings: { ...settings, isPrivate: true, maxPlayers: 10 },
+      scheduler: realScheduler,
+      rng: cryptoRng,
+      output: {
+        // structuredClone mimics the network boundary (no shared mutable references).
+        toAll: (s) => h.onState(structuredClone(s)),
+        toPlayer: (id, p) => id === LOCAL_ID && h.onPrivate(structuredClone(p)),
+      },
+    });
+    h.onStatus('connected');
+    this.engine.addMember(LOCAL_ID, name);
+    for (let i = 0; i < bots; i++) this.engine.addBot(LOCAL_ID);
+  }
+
+  async request<T = null>(event: string, payload: unknown = {}): Promise<AckResult<T>> {
+    const e = this.engine;
+    const res = (err: ErrorCode | null): AckResult<T> => (err ? { ok: false, error: err } : ({ ok: true, data: null } as AckResult<T>));
+    const parse = <S>(schema: { safeParse(v: unknown): { success: boolean; data?: S } }) => {
+      const r = schema.safeParse(payload);
+      return r.success ? (r.data as S) : null;
+    };
+    switch (event) {
+      case C2S.setReady: {
+        const p = parse<{ ready: boolean }>(readySchema);
+        return p ? res(e.setLobbyReady(LOCAL_ID, p.ready)) : res('BAD_PAYLOAD');
+      }
+      case C2S.updateSettings: {
+        const p = parse<{ settings: Partial<RoomSettings> }>(settingsSchema);
+        return p ? res(e.updateSettings(LOCAL_ID, p.settings as never)) : res('BAD_PAYLOAD');
+      }
+      case C2S.addBot:
+        return res(e.addBot(LOCAL_ID));
+      case C2S.removeBot: {
+        const p = parse<{ playerId: string }>(removeBotSchema);
+        return p ? res(e.removeBot(LOCAL_ID, p.playerId)) : res('BAD_PAYLOAD');
+      }
+      case C2S.startMatch:
+        return res(e.startMatch(LOCAL_ID));
+      case C2S.setPlan:
+      case C2S.lockPlan: {
+        const p = parse<{ round: number; path: [number, number][]; targets?: [number, number][] }>(
+          event === C2S.setPlan ? planSchema : lockSchema,
+        );
+        return p ? res(e.setPlan(LOCAL_ID, p.round, p.path, p.targets, event === C2S.lockPlan)) : res('BAD_PAYLOAD');
+      }
+      case C2S.playAgain:
+        return res(e.playAgain(LOCAL_ID));
+      case C2S.toLobby:
+        return res(e.toLobby(LOCAL_ID));
+      case C2S.leaveRoom:
+        this.close();
+        return res(null);
+      case C2S.ping:
+        return parse(emptySchema) !== null || payload === undefined
+          ? ({ ok: true, data: { serverNow: Date.now() } } as AckResult<T>)
+          : res('BAD_PAYLOAD');
+      default:
+        return res('WRONG_PHASE');
+    }
+  }
+
+  close() {
+    this.engine.dispose();
+  }
+}

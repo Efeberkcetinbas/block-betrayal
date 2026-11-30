@@ -1,0 +1,253 @@
+import { createServer as createHttpServer, type Server as HttpServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import cors from 'cors';
+import express from 'express';
+import { Server, type Socket } from 'socket.io';
+import type { ZodType } from 'zod';
+import {
+  C2S,
+  S2C,
+  createRoomSchema,
+  emptySchema,
+  joinRoomSchema,
+  lockSchema,
+  planSchema,
+  quickPlaySchema,
+  readySchema,
+  removeBotSchema,
+  resumeSchema,
+  sanitizeName,
+  settingsSchema,
+  type AckResult,
+  type ClientToServerEvents,
+  type ErrorCode,
+  type GameEngine,
+  type JoinResult,
+  type RoomSettings,
+  type ServerToClientEvents,
+} from '@bb/shared';
+import { loadConfig, type ServerConfig } from './config';
+import { log } from './logger';
+import { PlayerManager, type Session } from './PlayerManager';
+import { RateLimiter } from './RateLimiter';
+import { RoomManager } from './RoomManager';
+
+type IO = Server<ClientToServerEvents, ServerToClientEvents>;
+type ClientSocket = Socket<ClientToServerEvents, ServerToClientEvents>;
+
+const roomChannel = (code: string) => `room:${code}`;
+const playerChannel = (id: string) => `player:${id}`;
+const fail = (error: ErrorCode): AckResult<never> => ({ ok: false, error });
+const ok = <T>(data: T): AckResult<T> => ({ ok: true, data });
+const VERSION = '0.1.0';
+
+export interface GameServer {
+  http: HttpServer;
+  io: IO;
+  rooms: RoomManager;
+  players: PlayerManager;
+  listen(port?: number): Promise<number>;
+  close(): Promise<void>;
+}
+
+export function createGameServer(overrides: Partial<ServerConfig> = {}): GameServer {
+  const config: ServerConfig = { ...loadConfig(), ...overrides };
+  const isAllowedOrigin = (origin: string | undefined) => {
+    if (!origin) return true; // non-browser clients (health checks, tests)
+    const o = origin.replace(/\/$/, '');
+    if (config.allowedOrigins.includes(o)) return true;
+    // Development: localhost and private LAN addresses (to test with phones on the same Wi-Fi).
+    return (
+      config.allowLocalhost &&
+      /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\]|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)(:\d+)?$/.test(o)
+    );
+  };
+  const corsOrigin = (origin: string | undefined, cb: (err: Error | null, allow?: boolean) => void) =>
+    cb(null, isAllowedOrigin(origin));
+
+  const app = express();
+  app.disable('x-powered-by');
+  app.use(cors({ origin: corsOrigin }));
+
+  const http = createHttpServer(app);
+  const io: IO = new Server(http, {
+    cors: { origin: corsOrigin, methods: ['GET', 'POST'] },
+    maxHttpBufferSize: 16_000,
+    pingInterval: 10_000,
+    pingTimeout: 8_000,
+    allowRequest: (req, cb) => cb(null, isAllowedOrigin(req.headers.origin)),
+  });
+
+  const rooms = new RoomManager(
+    (code) => ({
+      toAll: (state) => io.to(roomChannel(code)).emit(S2C.roomState, state),
+      toPlayer: (id, state) => io.to(playerChannel(id)).emit(S2C.privateState, state),
+    }),
+    config.timings,
+  );
+  const players = new PlayerManager(config.reconnectGraceMs);
+
+  app.get('/health', (_req, res) => {
+    res.json({ ok: true, name: 'block-betrayal-server', version: VERSION, uptime: Math.round(process.uptime()), rooms: rooms.size, players: players.count });
+  });
+  app.get('/', (_req, res) => {
+    res.type('text/plain').send('Block Betrayal game server is running. See /health.');
+  });
+
+  const expire = (s: Session) => {
+    const engine = rooms.get(s.roomCode);
+    players.remove(s);
+    if (engine) {
+      engine.removeMember(s.playerId);
+      rooms.cleanup(engine.code);
+    }
+  };
+
+  const leaveCurrent = (socket: ClientSocket) => {
+    const s = players.bySocketId(socket.id);
+    if (!s) return;
+    socket.leave(roomChannel(s.roomCode));
+    socket.leave(playerChannel(s.playerId));
+    expire(s);
+  };
+
+  const joinEngine = (socket: ClientSocket, engine: GameEngine, rawName: string): AckResult<JoinResult> => {
+    const name = sanitizeName(rawName);
+    if (!name) return fail('BAD_NAME');
+    if (engine.members.size >= engine.settings.maxPlayers) return fail('ROOM_FULL');
+    leaveCurrent(socket);
+    const s = players.create(engine.code, socket.id);
+    socket.join(roomChannel(engine.code));
+    socket.join(playerChannel(s.playerId));
+    const err = engine.addMember(s.playerId, name);
+    if (err) {
+      socket.leave(roomChannel(engine.code));
+      socket.leave(playerChannel(s.playerId));
+      players.remove(s);
+      rooms.cleanup(engine.code);
+      return fail(err);
+    }
+    log.info('join', engine.code, `members=${engine.members.size}`);
+    return ok({ playerId: s.playerId, token: s.token, code: engine.code });
+  };
+
+  io.on('connection', (socket: ClientSocket) => {
+    const limiter = new RateLimiter(config.rateLimit?.capacity ?? 40, config.rateLimit?.refillPerSec ?? 20);
+
+    function on<T>(event: keyof ClientToServerEvents, schema: ZodType<T>, handler: (data: T) => AckResult<unknown>) {
+      socket.on(event, ((payload: unknown, ack: unknown) => {
+        const reply = typeof ack === 'function' ? (ack as (r: AckResult<unknown>) => void) : () => {};
+        if (!limiter.take()) return reply(fail('RATE_LIMITED'));
+        const parsed = schema.safeParse(payload ?? undefined);
+        if (!parsed.success) return reply(fail('BAD_PAYLOAD'));
+        try {
+          reply(handler(parsed.data));
+        } catch (e) {
+          // Only the event name and message are logged — never payloads (they may contain secret plans).
+          log.error('handler failed', event, e instanceof Error ? e.message : 'unknown');
+          reply(fail('INTERNAL'));
+        }
+      }) as never);
+    }
+
+    /** Resolves the caller's session and room. */
+    const ctx = (): { s: Session; engine: GameEngine } | null => {
+      const s = players.bySocketId(socket.id);
+      const engine = s && rooms.get(s.roomCode);
+      return s && engine ? { s, engine } : null;
+    };
+    const withRoom = (fn: (c: { s: Session; engine: GameEngine }) => ErrorCode | null) => {
+      const c = ctx();
+      if (!c) return fail('NOT_IN_ROOM');
+      const err = fn(c);
+      return err ? fail(err) : ok(null);
+    };
+
+    on(C2S.ping, emptySchema, () => ok({ serverNow: Date.now() }));
+
+    on(C2S.createRoom, createRoomSchema, ({ name, settings }) => {
+      if (!sanitizeName(name)) return fail('BAD_NAME');
+      const engine = rooms.create(settings as Partial<RoomSettings> | undefined);
+      return joinEngine(socket, engine, name);
+    });
+
+    on(C2S.joinRoom, joinRoomSchema, ({ code, name }) => {
+      const engine = rooms.get(code);
+      if (!engine) return fail('ROOM_NOT_FOUND');
+      return joinEngine(socket, engine, name);
+    });
+
+    on(C2S.quickPlay, quickPlaySchema, ({ name }) => {
+      if (!sanitizeName(name)) return fail('BAD_NAME');
+      const engine = rooms.findQuickPlay() ?? rooms.create({ isPrivate: false });
+      return joinEngine(socket, engine, name);
+    });
+
+    on(C2S.listRooms, emptySchema, () => ok(rooms.list()));
+
+    on(C2S.leaveRoom, emptySchema, () => {
+      leaveCurrent(socket);
+      return ok(null);
+    });
+
+    on(C2S.resume, resumeSchema, ({ token }) => {
+      const s = players.byTokenValue(token);
+      const engine = s && rooms.get(s.roomCode);
+      if (!s || !engine || !engine.members.has(s.playerId)) return fail('BAD_TOKEN');
+      const current = players.bySocketId(socket.id);
+      if (current && current !== s) leaveCurrent(socket);
+      const previous = players.attach(s, socket.id);
+      if (previous) {
+        const old = io.sockets.sockets.get(previous);
+        old?.emit(S2C.kicked, { reason: 'resumed_elsewhere' });
+        old?.disconnect(true);
+      }
+      socket.join(roomChannel(engine.code));
+      socket.join(playerChannel(s.playerId));
+      engine.setConnected(s.playerId, true);
+      socket.emit(S2C.roomState, engine.publicState());
+      socket.emit(S2C.privateState, engine.privateState(s.playerId));
+      return ok({ playerId: s.playerId, token: s.token, code: engine.code });
+    });
+
+    on(C2S.setReady, readySchema, ({ ready }) => withRoom(({ s, engine }) => engine.setLobbyReady(s.playerId, ready)));
+    on(C2S.updateSettings, settingsSchema, ({ settings }) =>
+      withRoom(({ s, engine }) => engine.updateSettings(s.playerId, settings)),
+    );
+    on(C2S.addBot, emptySchema, () => withRoom(({ s, engine }) => engine.addBot(s.playerId)));
+    on(C2S.removeBot, removeBotSchema, ({ playerId }) => withRoom(({ s, engine }) => engine.removeBot(s.playerId, playerId)));
+    on(C2S.startMatch, emptySchema, () => withRoom(({ s, engine }) => engine.startMatch(s.playerId)));
+    on(C2S.setPlan, planSchema, (p) =>
+      withRoom(({ s, engine }) => engine.setPlan(s.playerId, p.round, p.path, p.targets, false)),
+    );
+    on(C2S.lockPlan, lockSchema, (p) =>
+      withRoom(({ s, engine }) => engine.setPlan(s.playerId, p.round, p.path, p.targets, true)),
+    );
+    on(C2S.playAgain, emptySchema, () => withRoom(({ s, engine }) => engine.playAgain(s.playerId)));
+    on(C2S.toLobby, emptySchema, () => withRoom(({ s, engine }) => engine.toLobby(s.playerId)));
+
+    socket.on('disconnect', () => {
+      const s = players.detach(socket.id, expire);
+      if (!s) return;
+      rooms.get(s.roomCode)?.setConnected(s.playerId, false);
+    });
+  });
+
+  return {
+    http,
+    io,
+    rooms,
+    players,
+    listen(port = config.port) {
+      return new Promise((resolve) => {
+        http.listen(port, () => resolve((http.address() as AddressInfo).port));
+      });
+    },
+    async close() {
+      rooms.disposeAll();
+      players.clear();
+      await new Promise<void>((resolve) => io.close(() => resolve()));
+      if (http.listening) await new Promise<void>((resolve) => http.close(() => resolve()));
+    },
+  };
+}
