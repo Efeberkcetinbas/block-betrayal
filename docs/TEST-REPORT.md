@@ -47,10 +47,17 @@ E2E tests use **independent Playwright browser contexts** against the production
 | Mobile layout | `e2e ui › mobile viewport…` (Pixel 7 emulation, touch d-pad, no overflow) |
 | Production build | E2E runs against `vite preview` of the production build |
 
+## Live deployment check (2026-12-01)
+
+- GitHub Actions on `main`: **CI green** (typecheck, Vitest 42/42, build, Playwright 6/6) and **Pages deploy green**.
+- Backend: `https://block-betrayal-server.onrender.com/health` → `{"ok":true,...}`.
+- Frontend: `https://efeberkcetinbas.github.io/block-betrayal/` built with `VITE_SERVER_URL` pointing at Render.
+- Manual end-to-end on the live site with two independent browser tabs: room created (private, 6-char code),
+  second tab joined through the invite link, both readied → match auto-started, exactly one tab showed the destroyer UI,
+  both locked → synchronized reveal and round result. Leaving cleaned the room (health: 0 rooms, 0 players).
+
 ## Not verified here (honest list)
 
-- **Internet deployment** — no GitHub push or Render deploy was possible from this environment (no valid GitHub
-  token / Render account). Workflows (`ci.yml`, `deploy-pages.yml`) and `render.yaml` are written but have **not run yet**.
 - **Windows** — npm scripts are cross-platform (no shell-specific syntax), but were executed on Linux only.
 - **Real phones / Safari / Firefox** — mobile was tested via Chromium device emulation only.
 - **Real GPU performance** — screenshots and E2E used software rendering (SwiftShader).

@@ -6,6 +6,8 @@ Boşlukta asılı voxel platformlarda geçen, 2–10 kişilik, gerçek zamanlı 
 Her tur hayatta kalanlardan biri gizlice **ebe (Destroyer)** olur ve bir bloğu yok eder. Herkes rotasını gizlice
 planlar; tüm hareketler aynı anda açığa çıkar; hedef bloktaki herkes — ebe dahil — aşağı düşer. Son kalan kazanır.
 
+🎮 **Oyna:** <https://efeberkcetinbas.github.io/block-betrayal/> · 🖥️ Sunucu: <https://block-betrayal-server.onrender.com/health>
+
 *English summary at the bottom.*
 
 ---
