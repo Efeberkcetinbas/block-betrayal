@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { C2S, DIRS, cellKey, isWalkable, reachable, type Cell } from '@bb/shared';
+import { C2S, DIRS, cellKey, isWalkable, manhattan, reachable, walkableCells, type Cell } from '@bb/shared';
 import { lock, makeRoom, pathTo, startServer, TestClient, toPlanning } from './helpers';
 import type { GameServer } from '../../apps/server/src/createServer';
 
@@ -39,9 +39,13 @@ describe('round rules (server-authoritative)', () => {
       expect(destroyers).toHaveLength(1);
       expect(server.rooms.get(cs[0].code)!._secretDestroyer()).toBe(destroyers[0].playerId);
       // Everyone stays; the destroyer aims at a cell nobody stands on, so all survive.
-      const occupied = new Set(cs.map((c) => cellKey(c.me.position!)));
-      const free = [...reachable(destroyers[0].me.position!, board(cs[0]), 20).keys()].find((k) => !occupied.has(k))!;
-      const [x, y] = free.split(',').map(Number);
+      // Target the free block farthest from everyone (robust even when holes isolate players).
+      const positions = cs.map((c) => c.me.position!);
+      const occupied = new Set(positions.map(cellKey));
+      const free = walkableCells(board(cs[0]))
+        .filter((c) => !occupied.has(cellKey(c)))
+        .sort((a, b) => Math.min(...positions.map((p) => manhattan(p, b))) - Math.min(...positions.map((p) => manhattan(p, a))))[0];
+      const [x, y] = free;
       for (const c of cs) await lock(c, [], c === destroyers[0] ? [[x, y]] : undefined);
       await Promise.all(cs.map((c) => c.waitPhase('ROUND_RESULT', round)));
     }
