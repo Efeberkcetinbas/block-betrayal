@@ -1,6 +1,7 @@
 export * from './constants';
 export * from './types';
 export * from './rules';
+export * from './movement';
 export * from './maps';
 export * from './schemas';
 export * from './events';

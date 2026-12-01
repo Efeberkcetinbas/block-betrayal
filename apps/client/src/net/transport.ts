@@ -1,10 +1,12 @@
-import type { AckResult, PrivateState, PublicRoomState } from '@bb/shared';
+import type { AckResult, MoveSnapshot, PrivateState, PublicRoomState } from '@bb/shared';
 
 export type ConnStatus = 'connecting' | 'connected' | 'reconnecting' | 'disconnected' | 'failed';
 
 export interface TransportHandlers {
   onState(s: PublicRoomState): void;
   onPrivate(p: PrivateState): void;
+  /** Own authoritative movement snapshot (never anyone else's). */
+  onMove(m: MoveSnapshot): void;
   onStatus(s: ConnStatus): void;
   onKicked(reason: string): void;
 }
@@ -13,6 +15,8 @@ export interface TransportHandlers {
 export interface Transport {
   readonly kind: 'online' | 'practice';
   request<T = null>(event: string, payload?: unknown): Promise<AckResult<T>>;
+  /** Fire-and-forget message (movement inputs). */
+  send(event: string, payload: unknown): void;
   close(): void;
 }
 

@@ -2,8 +2,8 @@
  * Network event contract shared by server, online client and offline practice transport.
  * Client -> server events always carry an ack callback returning AckResult.
  */
-import type { AckResult, JoinResult, PrivateState, PublicRoomState, RoomSummary } from './types';
-import type { PlanPayload, SettingsPatch } from './schemas';
+import type { AckResult, JoinResult, MoveSnapshot, PrivateState, PublicRoomState, RoomSummary } from './types';
+import type { MoveBatchPayload, SettingsPatch, TargetPayload } from './schemas';
 
 export const C2S = {
   createRoom: 'room:create',
@@ -17,8 +17,8 @@ export const C2S = {
   addBot: 'lobby:addBot',
   removeBot: 'lobby:removeBot',
   startMatch: 'match:start',
-  setPlan: 'plan:set',
-  lockPlan: 'plan:lock',
+  moveInput: 'move:input',
+  setTargets: 'target:set',
   playAgain: 'match:playAgain',
   toLobby: 'match:toLobby',
   ping: 'time:ping',
@@ -27,6 +27,7 @@ export const C2S = {
 export const S2C = {
   roomState: 'room:state',
   privateState: 'player:private',
+  moveState: 'player:move',
   kicked: 'room:kicked',
 } as const;
 
@@ -44,8 +45,9 @@ export interface ClientToServerEvents {
   [C2S.addBot]: (p: Record<string, never> | undefined, ack: Ack) => void;
   [C2S.removeBot]: (p: { playerId: string }, ack: Ack) => void;
   [C2S.startMatch]: (p: Record<string, never> | undefined, ack: Ack) => void;
-  [C2S.setPlan]: (p: PlanPayload, ack: Ack) => void;
-  [C2S.lockPlan]: (p: PlanPayload, ack: Ack) => void;
+  /** Fire-and-forget (no ack needed): fixed-tick inputs for client-side prediction. */
+  [C2S.moveInput]: (p: MoveBatchPayload, ack?: Ack) => void;
+  [C2S.setTargets]: (p: TargetPayload, ack: Ack) => void;
   [C2S.playAgain]: (p: Record<string, never> | undefined, ack: Ack) => void;
   [C2S.toLobby]: (p: Record<string, never> | undefined, ack: Ack) => void;
   [C2S.ping]: (p: Record<string, never> | undefined, ack: Ack<{ serverNow: number }>) => void;
@@ -54,5 +56,6 @@ export interface ClientToServerEvents {
 export interface ServerToClientEvents {
   [S2C.roomState]: (s: PublicRoomState) => void;
   [S2C.privateState]: (s: PrivateState) => void;
+  [S2C.moveState]: (s: MoveSnapshot) => void;
   [S2C.kicked]: (p: { reason: string }) => void;
 }

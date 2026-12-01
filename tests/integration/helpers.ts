@@ -1,23 +1,29 @@
 import { io, type Socket } from 'socket.io-client';
 import {
   C2S,
+  MOVE_CONFIG,
   S2C,
-  shortestPath,
+  TICK_MS,
+  initialMoveState,
+  stepMovement,
   type AckResult,
   type Cell,
   type JoinResult,
+  type MoveInput,
+  type MoveRules,
+  type MoveSnapshot,
+  type MoveState,
   type PhaseTimings,
   type PrivateState,
   type PublicRoomState,
+  type Vec2,
 } from '@bb/shared';
 import { createGameServer, type GameServer } from '../../apps/server/src/createServer';
 
 export const FAST: Partial<PhaseTimings> = {
   countdown: 150,
   roleAssignment: 120,
-  locked: 120,
-  revealPerStep: 20,
-  revealPadding: 40,
+  reveal: 60,
   destruction: 80,
   elimination: 40,
   roundResult: 80,
@@ -30,20 +36,34 @@ export async function startServer(opts: Parameters<typeof createGameServer>[0] =
   return { server, url: `http://127.0.0.1:${port}` };
 }
 
+/** Test-only shortcut for movement length (the schema minimum for players is 5 s). */
+export function setMoveSeconds(server: GameServer, code: string, secs: number) {
+  server.rooms.get(code)!.settings.moveSeconds = secs;
+}
+
 export interface Received {
   event: string;
   payload: unknown;
   at: number;
 }
 
+export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * A real Socket.IO client that plays like the browser: it sends fixed-tick INPUTS in real
+ * time and predicts its own position with the shared physics.
+ */
 export class TestClient {
   socket: Socket;
   states: PublicRoomState[] = [];
   privates: PrivateState[] = [];
+  moves: MoveSnapshot[] = [];
   received: Received[] = [];
   playerId = '';
   token = '';
   code = '';
+  seq = 0;
+  predicted: MoveState | null = null;
 
   constructor(
     readonly url: string,
@@ -57,6 +77,10 @@ export class TestClient {
     this.socket.onAny((event, payload) => this.received.push({ event, payload, at: Date.now() }));
     this.socket.on(S2C.roomState, (s: PublicRoomState) => this.states.push(s));
     this.socket.on(S2C.privateState, (p: PrivateState) => this.privates.push(p));
+    this.socket.on(S2C.moveState, (m: MoveSnapshot) => {
+      this.moves.push(m);
+      this.seq = Math.max(this.seq, m.seq);
+    });
   }
 
   async connected() {
@@ -86,7 +110,6 @@ export class TestClient {
     return r;
   }
 
-  /** Drop the connection and come back on a fresh socket using the reconnect token. */
   async reconnect() {
     this.socket.disconnect();
     this.socket = io(this.url, { transports: ['websocket'], forceNew: true, reconnection: false });
@@ -105,6 +128,75 @@ export class TestClient {
 
   get me() {
     return this.state.players.find((p) => p.id === this.playerId)!;
+  }
+
+  get lastMove() {
+    return this.moves[this.moves.length - 1];
+  }
+
+  rules(): MoveRules {
+    const s = this.state;
+    return { speed: MOVE_CONFIG.speeds[s.settings.moveSpeed], sprintEnabled: s.settings.sprint, board: { size: s.gridSize, holes: new Set(s.holes) } };
+  }
+
+  /** Reset prediction at the start of a movement phase. */
+  beginMove() {
+    const p = this.me.position!;
+    this.predicted = initialMoveState(p[0], p[1]);
+  }
+
+  input(x: number, y: number, r = false): MoveInput {
+    return { s: ++this.seq, x, y, r };
+  }
+
+  /** Send inputs (fire-and-forget like the browser) and predict locally. */
+  send(inputs: MoveInput[]) {
+    if (!this.predicted) this.beginMove();
+    for (const i of inputs) this.predicted = stepMovement(this.predicted!, i, this.rules());
+    this.socket.emit(C2S.moveInput, { round: this.state.round, inputs });
+  }
+
+  /** Hold a direction for N ticks in real time (2 inputs every 100 ms, like the client). */
+  async hold(x: number, y: number, ticks: number, sprint = false) {
+    for (let t = 0; t < ticks; t += 2) {
+      this.send([this.input(x, y, sprint), ...(t + 1 < ticks ? [this.input(x, y, sprint)] : [])]);
+      await sleep(TICK_MS * 2);
+    }
+  }
+
+  /** Walk to a point (block units) using real-time inputs; stops on it. */
+  async walkTo(target: Vec2, opts: { sprint?: boolean; timeout?: number } = {}) {
+    if (!this.predicted) this.beginMove();
+    const deadline = Date.now() + (opts.timeout ?? 8000);
+    while (Date.now() < deadline) {
+      const p = this.predicted!;
+      if (p.fallen) return;
+      const dx = target[0] - p.x;
+      const dy = target[1] - p.y;
+      const d = Math.hypot(dx, dy);
+      if (d < 0.04 && Math.hypot(p.vx, p.vy) < 0.05) return;
+      const batch: MoveInput[] = [];
+      for (let i = 0; i < 2; i++) {
+        const q = i === 0 ? p : stepMovement(p, batch[0], this.rules());
+        const ex = target[0] - q.x;
+        const ey = target[1] - q.y;
+        const dd = Math.hypot(ex, ey);
+        batch.push(dd < 0.04 ? this.input(0, 0) : this.input((ex / dd) * Math.min(1, dd / 0.35), (ey / dd) * Math.min(1, dd / 0.35), opts.sprint ?? false));
+      }
+      this.send(batch);
+      await sleep(TICK_MS * 2);
+    }
+    throw new Error(`${this.name}: walkTo timeout`);
+  }
+
+  /** Wait until the server acknowledged everything we sent. */
+  async settle(timeout = 3000) {
+    const end = Date.now() + timeout;
+    while (Date.now() < end) {
+      if (this.lastMove && (this.lastMove.seq >= this.seq || this.lastMove.fallen)) return this.lastMove;
+      await sleep(20);
+    }
+    throw new Error(`${this.name}: settle timeout`);
   }
 
   waitFor(pred: (s: PublicRoomState) => boolean, timeout = 15_000): Promise<PublicRoomState> {
@@ -144,8 +236,6 @@ export class TestClient {
   }
 }
 
-export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
 export async function makeRoom(url: string, n: number, settings: Record<string, unknown> = {}) {
   const clients = Array.from({ length: n }, (_, i) => new TestClient(url, `P${i + 1}`));
   await clients[0].create(settings);
@@ -157,27 +247,23 @@ export async function makeRoom(url: string, n: number, settings: Record<string, 
   return clients;
 }
 
-/** Host starts, everyone waits for PLANNING of the given round. Returns the destroyer client. */
-export async function toPlanning(clients: TestClient[], round = 1) {
+/** Host starts (round 1); everyone waits for MOVEMENT of `round`. Returns the destroyer client. */
+export async function toMovement(clients: TestClient[], round = 1) {
   if (round === 1) {
     const r = await clients[0].emit(C2S.startMatch, {});
     if (!r.ok) throw new Error(`start failed ${r.error}`);
   }
   const alive = clients.filter((c) => c.socket.connected);
-  await Promise.all(alive.map((c) => c.waitPhase('PLANNING', round)));
+  await Promise.all(alive.map((c) => c.waitPhase('MOVEMENT', round)));
   const privs = await Promise.all(alive.map((c) => c.waitPrivate((p) => p.round === round && p.role !== null)));
+  for (const c of alive) c.beginMove();
   const destroyers = alive.filter((_, i) => privs[i].role === 'destroyer');
   return { destroyer: destroyers[0], destroyers };
 }
 
-export function pathTo(c: TestClient, target: Cell, maxMoves = 4): Cell[] {
-  const s = c.state;
-  const from = c.me.position!;
-  const p = shortestPath(from, target, { size: s.gridSize, holes: new Set(s.holes) }, maxMoves);
-  if (!p) throw new Error(`no path ${from} -> ${target}`);
-  return p;
+export function setTargets(c: TestClient, targets: Cell[]) {
+  return c.emit(C2S.setTargets, { round: c.state.round, targets });
 }
 
-export async function lock(c: TestClient, path: Cell[] = [], targets?: Cell[]) {
-  return c.emit(C2S.lockPlan, { round: c.state.round, path, ...(targets ? { targets } : {}) });
-}
+/** Center of the block a position is on. */
+export const cellOf = (p: Vec2): Cell => [Math.round(p[0]), Math.round(p[1])];

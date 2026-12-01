@@ -1,111 +1,113 @@
 import {
   cellKey,
-  finalCell,
   resolveDestruction,
-  sameCell,
-  validatePath,
   validateTargets,
   walkableCells,
   type BoardInfo,
   type Rng,
 } from '../rules';
-import type { Cell, DestructionData, ErrorCode, RevealData } from '../types';
+import { MOVE_CONFIG, TICK_MS, initialMoveState, quantize, stepMovement, type MoveInput, type MoveRules, type MoveState } from '../movement';
+import type { Cell, DestructionData, ErrorCode, MoveSnapshot, RevealData, Vec2 } from '../types';
 
-export interface PlayerPlan {
-  path: Cell[];
-  targets: Cell[];
-  locked: boolean;
+export interface MoverState {
+  state: MoveState;
+  /** Last applied input sequence number (inputs with s <= lastSeq are ignored → idempotent). */
+  lastSeq: number;
+  /** Inputs applied so far this round (speed-hack budget). */
+  applied: number;
+  /** Set when the authoritative state changed since the last snapshot was sent. */
+  dirty: boolean;
 }
 
 export interface RoundOutcome {
-  finals: Record<string, Cell>;
+  finals: Record<string, Vec2>;
   reveal: RevealData;
   destruction: DestructionData;
   autoTarget: boolean;
 }
 
-const samePlan = (a: { path: Cell[]; targets: Cell[] }, b: { path: readonly Cell[]; targets: readonly Cell[] }) =>
-  a.path.length === b.path.length &&
-  a.targets.length === b.targets.length &&
-  a.path.every((c, i) => sameCell(c, b.path[i])) &&
-  a.targets.every((c, i) => sameCell(c, b.targets[i]));
-
-/** Holds the secret plans for exactly one round and resolves them. */
+/**
+ * Holds the secrets of exactly one round: who the destroyer is, everyone's live position
+ * and the target(s). Nothing here is broadcast until the serializer allows it.
+ */
 export class RoundManager {
-  readonly plans = new Map<string, PlayerPlan>();
+  readonly movers = new Map<string, MoverState>();
+  targets: Cell[] = [];
   outcome: RoundOutcome | null = null;
+  movementStartedAt = 0;
 
   constructor(
     readonly round: number,
     readonly destroyerId: string,
     readonly maxTargets: number,
-    readonly planningSeconds: number,
-    readonly starts: ReadonlyMap<string, Cell>,
+    readonly moveSeconds: number,
+    starts: ReadonlyMap<string, Vec2>,
   ) {
-    for (const id of starts.keys()) this.plans.set(id, { path: [], targets: [], locked: false });
+    for (const [id, p] of starts) {
+      this.movers.set(id, { state: initialMoveState(p[0], p[1]), lastSeq: 0, applied: 0, dirty: true });
+    }
   }
 
   isParticipant(id: string) {
-    return this.plans.has(id);
+    return this.movers.has(id);
   }
 
-  /** Validates and stores a plan. Pure replacement => idempotent for duplicates. */
-  submit(
-    id: string,
-    path: readonly Cell[],
-    targets: readonly Cell[],
-    board: BoardInfo,
-    maxMoves: number,
-    lock: boolean,
-  ): ErrorCode | null {
-    const plan = this.plans.get(id);
-    const start = this.starts.get(id);
-    if (!plan || !start) return 'NOT_IN_MATCH';
-    if (plan.locked) {
-      // A duplicated lock with the identical plan is accepted silently (idempotent).
-      return lock && samePlan(plan, { path, targets }) ? null : 'PLAN_LOCKED';
+  startMovement(now: number) {
+    this.movementStartedAt = now;
+  }
+
+  /**
+   * Applies a batch of inputs. The server never trusts positions: it only integrates the
+   * fixed-step inputs through the shared physics. Speed hacks are impossible because each
+   * input moves at most one tick at the allowed speed, and the number of inputs applied can
+   * never run ahead of real time (+ a small jitter burst).
+   */
+  applyInputs(id: string, inputs: readonly MoveInput[], rules: MoveRules, now: number): ErrorCode | null {
+    const m = this.movers.get(id);
+    if (!m) return 'NOT_IN_MATCH';
+    if (m.state.fallen) return 'NOT_ALIVE';
+    const budget = Math.floor((now - this.movementStartedAt) / TICK_MS) + MOVE_CONFIG.inputBurst;
+    for (const input of inputs) {
+      if (input.s <= m.lastSeq) continue; // duplicate / stale
+      if (m.applied >= budget) break; // ahead of real time → dropped (client gets reconciled)
+      m.state = stepMovement(m.state, input, rules);
+      m.lastSeq = input.s;
+      m.applied++;
+      m.dirty = true;
+      if (m.state.fallen) break;
     }
-    const pathCheck = validatePath(start, path, board, maxMoves);
-    if (!pathCheck.ok) return pathCheck.error;
-    if (targets.length) {
-      if (id !== this.destroyerId) return 'NOT_DESTROYER';
-      const tCheck = validateTargets(targets, board, this.maxTargets);
-      if (!tCheck.ok) return tCheck.error;
-    }
-    plan.path = path.map((c) => [c[0], c[1]] as const);
-    if (id === this.destroyerId) plan.targets = targets.map((c) => [c[0], c[1]] as const);
-    if (lock) plan.locked = true;
     return null;
   }
 
-  removeParticipant(id: string) {
-    // Leaving players keep their (already valid) plan so a leaving destroyer's
-    // target still applies; they are simply not counted for "everyone ready".
-    const plan = this.plans.get(id);
-    if (plan) plan.locked = true;
+  snapshot(id: string): MoveSnapshot | null {
+    const m = this.movers.get(id);
+    if (!m) return null;
+    const s = quantize(m.state);
+    return { round: this.round, seq: m.lastSeq, ...s };
   }
 
-  allLocked(activeIds: readonly string[]) {
-    return activeIds.every((id) => this.plans.get(id)?.locked);
+  setTargets(id: string, targets: readonly Cell[], board: BoardInfo): ErrorCode | null {
+    if (id !== this.destroyerId) return 'NOT_DESTROYER';
+    const check = validateTargets(targets, board, this.maxTargets);
+    if (!check.ok) return check.error;
+    this.targets = targets.map((c) => [c[0], c[1]] as const);
+    return null;
   }
 
-  lockedCount(activeIds: readonly string[]) {
-    return activeIds.filter((id) => this.plans.get(id)?.locked).length;
-  }
-
-  /** Locks every plan, fills defaults (stay put / random target) and computes the outcome. */
+  /** Locks every position, fills a random target if needed and computes the outcome. */
   finalize(board: BoardInfo, rng: Rng, activeIds: readonly string[]): RoundOutcome {
-    const finals: Record<string, Cell> = {};
-    const paths: Record<string, Cell[]> = {};
-    for (const [id, plan] of this.plans) {
-      plan.locked = true;
-      const start = this.starts.get(id)!;
-      if (!activeIds.includes(id)) continue; // removed players are not resolved
-      finals[id] = finalCell(start, plan.path);
-      paths[id] = [start, ...plan.path];
+    const finals: Record<string, Vec2> = {};
+    const fellDuringMove: string[] = [];
+    const standing: Record<string, Vec2> = {};
+    for (const id of activeIds) {
+      const m = this.movers.get(id);
+      if (!m) continue;
+      const s = quantize(m.state);
+      finals[id] = [s.x, s.y];
+      if (m.state.fallen) fellDuringMove.push(id);
+      else standing[id] = [s.x, s.y];
     }
-    const dPlan = this.plans.get(this.destroyerId);
-    const chosen = dPlan ? [...dPlan.targets] : [];
+    const chosen = [...this.targets];
     let autoTarget = false;
     if (chosen.length < this.maxTargets) {
       const taken = new Set(chosen.map(cellKey));
@@ -114,12 +116,13 @@ export class RoundManager {
         chosen.push(pool.splice(rng(pool.length), 1)[0]);
         autoTarget = true;
       }
-      if (dPlan) dPlan.targets = chosen;
     }
+    this.targets = chosen;
+    const after = { size: board.size, holes: new Set([...board.holes, ...chosen.map(cellKey)]) };
     this.outcome = {
       finals,
-      reveal: { round: this.round, paths },
-      destruction: { round: this.round, targets: chosen, eliminated: resolveDestruction(finals, chosen) },
+      reveal: { round: this.round, finals, fellDuringMove: fellDuringMove.sort() },
+      destruction: { round: this.round, targets: chosen, eliminated: resolveDestruction(standing, after) },
       autoTarget,
     };
     return this.outcome;

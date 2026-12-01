@@ -1,12 +1,13 @@
 /**
  * Authoritative per-room game state machine:
  *
- * LOBBY → COUNTDOWN → ROLE_ASSIGNMENT → PLANNING → LOCKED → REVEAL → DESTRUCTION
+ * LOBBY → COUNTDOWN → ROLE_ASSIGNMENT → MOVEMENT → REVEAL → DESTRUCTION
  *       → ELIMINATION → ROUND_RESULT → (ROLE_ASSIGNMENT | GAME_OVER)
  *
  * The engine is transport-agnostic: it receives already-validated payload shapes and
- * emits PUBLIC state to everyone and PRIVATE state to one player via EngineOutput.
- * It owns the single round timer of a room.
+ * emits PUBLIC state to everyone, PRIVATE state and live movement snapshots to one player
+ * via EngineOutput. It owns the single round (phase) timer of a room; during MOVEMENT a
+ * fixed-rate simulation tick drives bots and sends each player only their own position.
  */
 import {
   BOT_NAMES,
@@ -17,21 +18,24 @@ import {
   PLAYER_COLORS,
   type PhaseTimings,
 } from '../constants';
-import { planningSecondsForRound, targetsForRound, type Rng } from '../rules';
+import { moveSecondsForRound, targetsForRound, type Rng } from '../rules';
+import { MOVE_CONFIG, TICK_MS, type MoveInput, type MoveRules } from '../movement';
 import type {
   Cell,
   DestroyerHistoryEntry,
   ErrorCode,
   GameOverData,
+  MoveSnapshot,
   MapId,
   Phase,
   PrivateState,
   PublicRoomState,
   RankingEntry,
   RoomSettings,
+  Vec2,
 } from '../types';
 import type { SettingsPatch } from '../schemas';
-import { BotManager, botViewFromPublic } from './BotManager';
+import { BotManager, botViewFromPublic, type BotBrain } from './BotManager';
 import type { Scheduler, TimerHandle } from './infra';
 import { MapManager, type Board } from './MapManager';
 import { RoleManager } from './RoleManager';
@@ -46,7 +50,7 @@ export interface Member {
   connected: boolean;
   inMatch: boolean;
   alive: boolean;
-  position: Cell | null;
+  position: Vec2 | null;
   lobbyReady: boolean;
   eliminatedRound: number | null;
   joinOrder: number;
@@ -55,6 +59,8 @@ export interface Member {
 export interface EngineOutput {
   toAll(state: PublicRoomState): void;
   toPlayer(playerId: string, state: PrivateState): void;
+  /** Live movement snapshot for ONE player (their own position only). */
+  toPlayerMove(playerId: string, snapshot: MoveSnapshot): void;
 }
 
 export interface EngineOptions {
@@ -70,13 +76,14 @@ export const DEFAULT_SETTINGS: RoomSettings = {
   maxPlayers: MAX_PLAYERS,
   map: 'grass',
   gridSize: 7,
-  planningSeconds: 12,
-  maxMoves: 4,
+  moveSeconds: 12,
+  moveSpeed: MOVE_CONFIG.defaultSpeed,
+  sprint: true,
   isPrivate: false,
   suddenDeath: false,
 };
 
-const ROUND_PHASES: Phase[] = ['ROLE_ASSIGNMENT', 'PLANNING', 'LOCKED', 'REVEAL', 'DESTRUCTION', 'ELIMINATION', 'ROUND_RESULT'];
+const ROUND_PHASES: Phase[] = ['ROLE_ASSIGNMENT', 'MOVEMENT', 'REVEAL', 'DESTRUCTION', 'ELIMINATION', 'ROUND_RESULT'];
 
 export class GameEngine {
   readonly code: string;
@@ -101,6 +108,10 @@ export class GameEngine {
   private readonly maps: MapManager;
   private readonly bots: BotManager;
   private timer: TimerHandle | null = null;
+  /** Simulation tick (MOVEMENT only). Not a round timer: it never changes phases. */
+  private tickTimer: TimerHandle | null = null;
+  private tickCount = 0;
+  private brains = new Map<string, BotBrain>();
   private joinCounter = 0;
   private botCounter = 0;
   private disposed = false;
@@ -157,18 +168,15 @@ export class GameEngine {
     const m = this.members.get(id);
     if (!m) return;
     this.members.delete(id);
-    if (m.inMatch && m.alive && this.phase !== 'LOBBY' && this.phase !== 'GAME_OVER') {
-      this.current?.removeParticipant(id);
-    }
+    this.brains.delete(id);
     if (this.hostId === id) this.hostId = this.pickNewHost();
     if (this.phase === 'LOBBY') this.board = this.previewBoard();
 
     // If too few living players remain before the round is resolved, end immediately.
-    if (['COUNTDOWN', 'ROLE_ASSIGNMENT', 'PLANNING', 'LOCKED'].includes(this.phase) && this.aliveIds().length <= 1) {
+    if (['COUNTDOWN', 'ROLE_ASSIGNMENT', 'MOVEMENT'].includes(this.phase) && this.aliveIds().length <= 1) {
       this.endMatch();
       return;
     }
-    if (this.phase === 'PLANNING') this.maybeAllLocked();
     if (this.phase === 'LOBBY') this.maybeAutoStart();
     this.broadcast();
   }
@@ -183,7 +191,10 @@ export class GameEngine {
     }
     if (connected && !this.hostId && !m.isBot) this.hostId = id;
     this.broadcast();
-    if (connected) this.sendPrivate(id);
+    if (connected) {
+      this.sendPrivate(id);
+      this.sendMove(id);
+    }
   }
 
   setLobbyReady(id: string, ready: boolean): ErrorCode | null {
@@ -247,7 +258,7 @@ export class GameEngine {
       m.alive = true;
       m.eliminatedRound = null;
       m.lobbyReady = m.isBot;
-      m.position = spawns[i];
+      m.position = [spawns[i][0], spawns[i][1]];
     });
     this.setPhase('COUNTDOWN', this.timings.countdown);
     return null;
@@ -265,28 +276,46 @@ export class GameEngine {
     return null;
   }
 
-  setPlan(id: string, round: number, path: Cell[], targets: Cell[] | undefined, lock: boolean): ErrorCode | null {
+  /** Validates the caller's right to act in the current movement phase. */
+  private movementCheck(id: string, round: number): ErrorCode | null {
     const m = this.members.get(id);
     if (!m) return 'NOT_IN_ROOM';
     if (!m.inMatch) return 'NOT_IN_MATCH';
     if (!m.alive) return 'NOT_ALIVE';
-    if (this.phase !== 'PLANNING' || !this.current) return 'WRONG_PHASE';
+    if (this.phase !== 'MOVEMENT' || !this.current) return 'WRONG_PHASE';
     if (round !== this.round) return 'WRONG_ROUND';
-    // Timer is authoritative: if the deadline has passed, the plan can no longer change.
-    if (this.phaseEndsAt !== null && this.scheduler.now() > this.phaseEndsAt + 50) return 'WRONG_PHASE';
-    const err = this.current.submit(id, path, targets ?? [], this.board, this.settings.maxMoves, lock);
-    if (err) return err;
-    this.sendPrivate(id);
-    if (lock) {
-      this.broadcast();
-      this.maybeAllLocked();
-    }
+    // The timer is authoritative: nothing changes after the deadline.
+    if (this.phaseEndsAt !== null && this.scheduler.now() > this.phaseEndsAt) return 'WRONG_PHASE';
     return null;
+  }
+
+  /** Fixed-tick movement inputs from a human player (never positions). */
+  applyMoveInputs(id: string, round: number, inputs: MoveInput[]): ErrorCode | null {
+    const err = this.movementCheck(id, round);
+    if (err) return err;
+    return this.current!.applyInputs(id, inputs, this.moveRules(), this.scheduler.now());
+  }
+
+  /** Destroyer selects / changes the target block(s) until the movement time runs out. */
+  setTargets(id: string, round: number, targets: Cell[]): ErrorCode | null {
+    const err = this.movementCheck(id, round);
+    if (err) return err;
+    const res = this.current!.setTargets(id, targets, this.board);
+    if (!res) this.sendPrivate(id);
+    return res;
+  }
+
+  moveRules(): MoveRules {
+    return { speed: MOVE_CONFIG.speeds[this.settings.moveSpeed] ?? MOVE_CONFIG.speeds.normal, sprintEnabled: this.settings.sprint, board: this.board };
   }
 
   dispose() {
     this.disposed = true;
     this.clearTimer();
+  }
+
+  moveSnapshot(id: string): MoveSnapshot | null {
+    return this.phase === 'MOVEMENT' ? this.current?.snapshot(id) ?? null : null;
   }
 
   // ───────────────────────────── views ─────────────────────────────
@@ -323,6 +352,8 @@ export class GameEngine {
   private clearTimer() {
     if (this.timer) this.scheduler.clearTimeout(this.timer);
     this.timer = null;
+    if (this.tickTimer) this.scheduler.clearTimeout(this.tickTimer);
+    this.tickTimer = null;
   }
 
   private onPhaseTimeout(expected: Phase) {
@@ -331,11 +362,9 @@ export class GameEngine {
       case 'COUNTDOWN':
         return this.beginRound();
       case 'ROLE_ASSIGNMENT':
-        return this.beginPlanning();
-      case 'PLANNING':
-        return this.lockAll();
-      case 'LOCKED':
-        return this.beginReveal();
+        return this.beginMovement();
+      case 'MOVEMENT':
+        return this.endMovement();
       case 'REVEAL':
         return this.beginDestruction();
       case 'DESTRUCTION':
@@ -354,41 +383,64 @@ export class GameEngine {
     if (alive.length <= 1) return this.endMatch();
     this.round++;
     const destroyerId = this.roles.pickDestroyer(alive);
-    const starts = new Map<string, Cell>();
+    const starts = new Map<string, Vec2>();
     for (const id of alive) starts.set(id, this.members.get(id)!.position!);
     this.current = new RoundManager(
       this.round,
       destroyerId,
       targetsForRound(this.round, this.settings.suddenDeath),
-      planningSecondsForRound(this.settings.planningSeconds, this.round, this.settings.suddenDeath),
+      moveSecondsForRound(this.settings.moveSeconds, this.round, this.settings.suddenDeath),
       starts,
     );
+    // Everyone sees everyone's start position during this phase (public positions).
     this.setPhase('ROLE_ASSIGNMENT', this.timings.roleAssignment);
   }
 
-  private beginPlanning() {
+  private beginMovement() {
     const cur = this.current!;
-    this.setPhase('PLANNING', cur.planningSeconds * 1000);
-    // Bots decide using the public state only.
+    this.tickCount = 0;
+    this.brains.clear();
+    // Bots decide from the public state only (start positions everyone has just seen).
     const pub = this.publicState();
     for (const id of this.aliveIds()) {
-      const m = this.members.get(id)!;
-      if (!m.isBot) continue;
+      if (!this.members.get(id)!.isBot) continue;
       const view = botViewFromPublic(pub, id, id === cur.destroyerId ? 'destroyer' : 'runner');
       if (!view) continue;
-      const plan = this.bots.plan(view);
-      cur.submit(id, plan.path, plan.targets, this.board, this.settings.maxMoves, true);
+      const targets = this.bots.pickTargets(view);
+      if (targets.length) cur.setTargets(id, targets, this.board);
+      this.brains.set(id, this.bots.brain(view, cur.targets.length && id === cur.destroyerId ? cur.targets : [], cur.moveSeconds));
     }
-    this.broadcast();
-    this.maybeAllLocked();
+    cur.startMovement(this.scheduler.now());
+    this.setPhase('MOVEMENT', cur.moveSeconds * 1000);
+    this.scheduleTick();
   }
 
-  private maybeAllLocked() {
-    if (this.phase !== 'PLANNING' || !this.current) return;
-    if (this.current.allLocked(this.aliveIds())) this.lockAll();
+  private scheduleTick() {
+    this.tickTimer = this.scheduler.setTimeout(() => this.tick(), TICK_MS);
   }
 
-  private lockAll() {
+  /** Fixed-rate simulation tick: bots move; each human receives ONLY their own snapshot. */
+  private tick() {
+    this.tickTimer = null;
+    if (this.disposed || this.phase !== 'MOVEMENT' || !this.current) return;
+    this.tickCount++;
+    const cur = this.current;
+    const rules = this.moveRules();
+    const now = this.scheduler.now();
+    for (const [id, brain] of this.brains) {
+      const mover = cur.movers.get(id);
+      if (!mover || mover.state.fallen) continue;
+      cur.applyInputs(id, [brain.next(mover.state, this.tickCount)], rules, now);
+    }
+    for (const [id, mover] of cur.movers) {
+      if (!mover.dirty) continue;
+      mover.dirty = false;
+      this.sendMove(id);
+    }
+    this.scheduleTick();
+  }
+
+  private endMovement() {
     const cur = this.current!;
     const outcome = cur.finalize(this.board, this.rng, this.aliveIds());
     const destroyer = this.members.get(cur.destroyerId);
@@ -399,17 +451,13 @@ export class GameEngine {
       targets: outcome.destruction.targets,
       autoTarget: outcome.autoTarget,
     });
-    this.setPhase('LOCKED', this.timings.locked);
-  }
-
-  private beginReveal() {
-    const outcome = this.current!.outcome!;
-    for (const [id, cell] of Object.entries(outcome.finals)) {
+    // Movement is locked: everyone becomes visible at their true final position.
+    for (const [id, pos] of Object.entries(outcome.finals)) {
       const m = this.members.get(id);
-      if (m) m.position = cell;
+      if (m) m.position = pos;
     }
-    const longest = Math.max(0, ...Object.values(outcome.reveal.paths).map((p) => p.length - 1));
-    this.setPhase('REVEAL', longest * this.timings.revealPerStep + this.timings.revealPadding);
+    this.brains.clear();
+    this.setPhase('REVEAL', this.timings.reveal);
   }
 
   private beginDestruction() {
@@ -420,7 +468,7 @@ export class GameEngine {
 
   private beginElimination() {
     const outcome = this.current!.outcome!;
-    for (const id of outcome.destruction.eliminated) {
+    for (const id of [...outcome.reveal.fellDuringMove, ...outcome.destruction.eliminated]) {
       const m = this.members.get(id);
       if (!m) continue;
       m.alive = false;
@@ -525,6 +573,13 @@ export class GameEngine {
   broadcast() {
     if (this.disposed) return;
     this.output.toAll(this.publicState());
+  }
+
+  private sendMove(id: string) {
+    const m = this.members.get(id);
+    const snap = this.moveSnapshot(id);
+    if (!m || m.isBot || !snap || this.disposed) return;
+    this.output.toPlayerMove(id, snap);
   }
 
   sendPrivate(id: string) {

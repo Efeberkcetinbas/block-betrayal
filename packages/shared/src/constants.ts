@@ -12,22 +12,22 @@ export const MAX_ROUNDS = 99;
 export const GRID_SIZES = [5, 6, 7, 8] as const;
 export type GridSize = (typeof GRID_SIZES)[number];
 
-export const PLANNING_SECONDS_OPTIONS = [8, 10, 12, 15, 20, 30] as const;
-export const MAX_MOVES_OPTIONS = [2, 3, 4, 5, 6] as const;
+/** Length of the secret free-movement phase (seconds). */
+export const MOVE_SECONDS_OPTIONS = [8, 10, 12, 15, 20, 30] as const;
 
 /** Sudden death: starting at this round the destroyer gets extra targets and less time. */
 export const SUDDEN_DEATH_START_ROUND = 6;
 export const SUDDEN_DEATH_EVERY = 3;
 export const SUDDEN_DEATH_MAX_TARGETS = 4;
-export const SUDDEN_DEATH_MIN_PLANNING = 6;
+export const SUDDEN_DEATH_MIN_MOVE_SECONDS = 6;
 
-/** Phase durations in milliseconds (planning comes from room settings). */
+/** Phase durations in milliseconds (the movement phase comes from room settings). */
 export interface PhaseTimings {
   countdown: number;
+  /** Start positions of everyone are visible + secret role banner. */
   roleAssignment: number;
-  locked: number;
-  revealPerStep: number;
-  revealPadding: number;
+  /** Everyone appears at their true final position; dramatic pause before destruction. */
+  reveal: number;
   destruction: number;
   elimination: number;
   roundResult: number;
@@ -36,10 +36,8 @@ export interface PhaseTimings {
 
 export const DEFAULT_TIMINGS: PhaseTimings = {
   countdown: 3000,
-  roleAssignment: 2600,
-  locked: 3600,
-  revealPerStep: 480,
-  revealPadding: 700,
+  roleAssignment: 3200,
+  reveal: 1600,
   destruction: 2300,
   elimination: 1600,
   roundResult: 2600,

@@ -7,12 +7,12 @@ import {
   GameEngine,
   cryptoRng,
   emptySchema,
-  lockSchema,
-  planSchema,
+  moveBatchSchema,
   readySchema,
   realScheduler,
   removeBotSchema,
   settingsSchema,
+  targetSchema,
   type AckResult,
   type ErrorCode,
   type RoomSettings,
@@ -36,6 +36,7 @@ export class LocalTransport implements Transport {
         // structuredClone mimics the network boundary (no shared mutable references).
         toAll: (s) => h.onState(structuredClone(s)),
         toPlayer: (id, p) => id === LOCAL_ID && h.onPrivate(structuredClone(p)),
+        toPlayerMove: (id, m) => id === LOCAL_ID && h.onMove(structuredClone(m)),
       },
     });
     h.onStatus('connected');
@@ -67,12 +68,13 @@ export class LocalTransport implements Transport {
       }
       case C2S.startMatch:
         return res(e.startMatch(LOCAL_ID));
-      case C2S.setPlan:
-      case C2S.lockPlan: {
-        const p = parse<{ round: number; path: [number, number][]; targets?: [number, number][] }>(
-          event === C2S.setPlan ? planSchema : lockSchema,
-        );
-        return p ? res(e.setPlan(LOCAL_ID, p.round, p.path, p.targets, event === C2S.lockPlan)) : res('BAD_PAYLOAD');
+      case C2S.moveInput: {
+        const p = parse<{ round: number; inputs: { s: number; x: number; y: number; r: boolean }[] }>(moveBatchSchema);
+        return p ? res(e.applyMoveInputs(LOCAL_ID, p.round, p.inputs)) : res('BAD_PAYLOAD');
+      }
+      case C2S.setTargets: {
+        const p = parse<{ round: number; targets: [number, number][] }>(targetSchema);
+        return p ? res(e.setTargets(LOCAL_ID, p.round, p.targets)) : res('BAD_PAYLOAD');
       }
       case C2S.playAgain:
         return res(e.playAgain(LOCAL_ID));
@@ -88,6 +90,10 @@ export class LocalTransport implements Transport {
       default:
         return res('WRONG_PHASE');
     }
+  }
+
+  send(event: string, payload: unknown) {
+    void this.request(event, payload);
   }
 
   close() {

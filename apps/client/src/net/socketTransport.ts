@@ -75,6 +75,7 @@ export class SocketTransport implements Transport {
     });
     this.socket.on(S2C.roomState, (s) => h.onState(s));
     this.socket.on(S2C.privateState, (p) => h.onPrivate(p));
+    this.socket.on(S2C.moveState, (m) => h.onMove(m));
     this.socket.on(S2C.kicked, ({ reason }) => {
       sessionStore.clear();
       h.onKicked(reason);
@@ -92,6 +93,10 @@ export class SocketTransport implements Transport {
         .timeout(10_000)
         .emit(event, payload, (err: Error | null, res: AckResult<T>) => resolve(err ? { ok: false, error: 'INTERNAL' } : res));
     });
+  }
+
+  send(event: string, payload: unknown) {
+    if (this.socket.connected) (this.socket as unknown as Socket).emit(event, payload);
   }
 
   close() {

@@ -3,10 +3,10 @@ import {
   C2S,
   GRID_SIZES,
   MAP_IDS,
-  MAX_MOVES_OPTIONS,
   MAX_PLAYERS,
   MIN_PLAYERS,
-  PLANNING_SECONDS_OPTIONS,
+  MOVE_SECONDS_OPTIONS,
+  SPEED_PRESETS,
   WORLDS,
   type PublicPlayer,
   type RoomSettings,
@@ -152,8 +152,8 @@ export function Lobby() {
         <div className="setting-row">
           <span>{t.roundTime}</span>
           <div className="ctl">
-            <select className="select" disabled={disabled} value={s.planningSeconds} onChange={(e) => update({ planningSeconds: Number(e.target.value) })}>
-              {PLANNING_SECONDS_OPTIONS.map((v) => (
+            <select className="select" disabled={disabled} value={s.moveSeconds} onChange={(e) => update({ moveSeconds: Number(e.target.value) })}>
+              {MOVE_SECONDS_OPTIONS.map((v) => (
                 <option key={v} value={v}>
                   {v} {t.seconds}
                 </option>
@@ -162,9 +162,21 @@ export function Lobby() {
           </div>
         </div>
         <div className="setting-row">
-          <span>{t.maxMoves}</span>
+          <span>{t.moveSpeed}</span>
           <div className="ctl">
-            <Seg disabled={disabled} value={s.maxMoves} options={MAX_MOVES_OPTIONS.map((v) => ({ value: v, label: String(v) }))} onChange={(maxMoves) => update({ maxMoves })} />
+            <Seg
+              disabled={disabled}
+              value={s.moveSpeed}
+              options={SPEED_PRESETS.map((v) => ({ value: v, label: t.speeds[v] }))}
+              onChange={(moveSpeed) => update({ moveSpeed })}
+              testId="set-speed"
+            />
+          </div>
+        </div>
+        <div className="setting-row">
+          <span>{t.sprint}</span>
+          <div className="ctl">
+            <Seg disabled={disabled} value={s.sprint} options={[{ value: true, label: t.on }, { value: false, label: t.off }]} onChange={(sprint) => update({ sprint })} testId="set-sprint" />
           </div>
         </div>
         <div className="setting-row">

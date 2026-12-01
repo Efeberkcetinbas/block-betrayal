@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test';
-import { createRoom, isDestroyer, joinByCode, newPlayer, phaseText, planOneStep, waitPlanning, type Player } from './helpers';
+import { createRoom, holdKeys, isDestroyer, joinByCode, myPos, newPlayer, walkInward, waitMovement, type Player } from './helpers';
 
 test.describe('real online multiplayer (independent browser contexts)', () => {
-  test('two browsers create/join a room, play a full secret round and only the destroyer sees the destroyer UI', async ({ browser }) => {
+  test('two browsers play a secret real-time round: WASD movement, destroyer target, synchronized reveal', async ({ browser }) => {
     const a = await newPlayer(browser, 'Alice');
     const b = await newPlayer(browser, 'Bob');
     const code = await createRoom(a);
@@ -10,44 +10,47 @@ test.describe('real online multiplayer (independent browser contexts)', () => {
     await expect(a.page.getByTestId('player-row')).toHaveCount(2);
     await expect(b.page.getByTestId('player-row')).toHaveCount(2);
 
-    // Both ready -> the server starts automatically.
     await a.page.getByTestId('lobby-ready').click();
     await b.page.getByTestId('lobby-ready').click();
-    await Promise.all([waitPlanning(a), waitPlanning(b)]);
+    // Start positions of everyone are visible first, then the secret movement begins.
+    await Promise.all([a, b].map((p) => expect(p.page.getByTestId('role-banner')).toBeVisible({ timeout: 30_000 })));
+    await Promise.all([waitMovement(a), waitMovement(b)]);
 
     const roles = [await isDestroyer(a), await isDestroyer(b)];
     expect(roles.filter(Boolean)).toHaveLength(1);
     const destroyer = roles[0] ? a : b;
     const runner = roles[0] ? b : a;
-    await expect(destroyer.page.getByTestId('destroyer-strip')).toBeVisible();
-    await expect(runner.page.getByTestId('destroyer-strip')).toHaveCount(0);
 
-    // Plan: runner moves with the keyboard, destroyer picks a target in target mode.
-    await planOneStep(runner);
-    await destroyer.page.keyboard.press('KeyT');
-    await destroyer.page.keyboard.press('KeyW');
-    await destroyer.page.waitForTimeout(300);
-    const used = await runner.page.locator('[data-testid=pips] i.used').count();
-    expect(used).toBeGreaterThanOrEqual(1);
+    // Continuous movement while keys are held.
+    const before = await myPos(runner);
+    await walkInward(runner, 700);
+    const after = await myPos(runner);
+    expect(Math.hypot(after[0] - before[0], after[1] - before[1])).toBeGreaterThan(0.5);
+    // The destroyer clicks a block (mouse is only for targeting).
+    const canvas = destroyer.page.locator('canvas');
+    const box = (await canvas.boundingBox())!;
+    await destroyer.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2 + 40);
+    await expect(destroyer.page.getByTestId('destroyer-strip')).toContainText('1/1');
+    await walkInward(destroyer, 400);
 
-    const lockStarted = Date.now();
-    await runner.page.getByTestId('btn-ready').click();
-    await destroyer.page.getByTestId('btn-ready').click();
-    // Everyone ready -> no need to wait for the 12 s timer.
-    await Promise.all([a, b].map((p) => expect(p.page.getByTestId('reveal-countdown')).toBeVisible({ timeout: 10_000 })));
-    expect(Date.now() - lockStarted).toBeLessThan(9000);
-    await Promise.all([a, b].map((p) => expect(p.page.getByTestId('round-result')).toBeVisible({ timeout: 30_000 })));
+    // Time runs out → everyone is revealed at the same moment, then the block is destroyed.
+    await Promise.all([a, b].map((p) => expect(p.page.getByTestId('reveal-flash')).toBeVisible({ timeout: 20_000 })));
+    await Promise.all([a, b].map((p) => expect(p.page.getByTestId('round-result')).toBeVisible({ timeout: 20_000 })));
 
-    // Security: the runner's browser never received the destroyer role or a target before destruction.
+    // Security: the runner's browser never received the destroyer role, a target before destruction,
+    // or anybody else's live position (live snapshots only ever describe the receiver).
     const destructionAt = runner.frames.find((f) => f.data.includes('"phase":"DESTRUCTION"'))?.at ?? Infinity;
+    const revealAt = runner.frames.find((f) => f.data.includes('"phase":"REVEAL"'))?.at ?? Infinity;
+    const destroyerFinal = destroyer.frames.filter((f) => f.data.startsWith('42["player:move"')).pop();
     for (const f of runner.frames) {
       expect(f.data).not.toContain('"role":"destroyer"');
       if (f.at < destructionAt) expect(f.data).not.toMatch(/"targets":\[\[/);
+      if (f.at < revealAt && destroyerFinal) {
+        const m = JSON.parse(destroyerFinal.data.slice(2))[1];
+        expect(f.data.includes(`"x":${m.x},"y":${m.y}`)).toBe(false);
+      }
     }
     expect(destroyer.frames.some((f) => f.data.includes('"role":"destroyer"'))).toBe(true);
-
-    // Both clients see the same synchronized round result (or game over).
-    await Promise.all([a, b].map((p) => expect(phaseText(p)).not.toContainText('Plan your path', { timeout: 30_000 })));
     await a.close();
     await b.close();
   });
@@ -91,10 +94,15 @@ test.describe('real online multiplayer (independent browser contexts)', () => {
 
     // Start the 10-player match: every browser reaches planning, exactly one destroyer.
     await players[0].page.getByTestId('start-match').click();
-    for (const p of players) await waitPlanning(p);
+    for (const p of players) await waitMovement(p);
     let destroyers = 0;
     for (const p of players) if (await isDestroyer(p)) destroyers++;
     expect(destroyers).toBe(1);
+    // All ten move at the same time.
+    const starts = await Promise.all(players.map((p) => myPos(p)));
+    await Promise.all(players.map((p) => holdKeys(p, ['KeyD'], 400)));
+    const ends = await Promise.all(players.map((p) => myPos(p)));
+    expect(ends.filter((e, i) => e[0] !== starts[i][0]).length).toBe(10);
     for (const p of [...players, late]) await p.close();
   });
 });

@@ -10,14 +10,14 @@ import {
   createRoomSchema,
   emptySchema,
   joinRoomSchema,
-  lockSchema,
-  planSchema,
+  moveBatchSchema,
   quickPlaySchema,
   readySchema,
   removeBotSchema,
   resumeSchema,
   sanitizeName,
   settingsSchema,
+  targetSchema,
   type AckResult,
   type ClientToServerEvents,
   type ErrorCode,
@@ -82,6 +82,8 @@ export function createGameServer(overrides: Partial<ServerConfig> = {}): GameSer
     (code) => ({
       toAll: (state) => io.to(roomChannel(code)).emit(S2C.roomState, state),
       toPlayer: (id, state) => io.to(playerChannel(id)).emit(S2C.privateState, state),
+      // Live position goes ONLY to its owner's private channel.
+      toPlayerMove: (id, snap) => io.to(playerChannel(id)).emit(S2C.moveState, snap),
     }),
     config.timings,
   );
@@ -207,6 +209,8 @@ export function createGameServer(overrides: Partial<ServerConfig> = {}): GameSer
       engine.setConnected(s.playerId, true);
       socket.emit(S2C.roomState, engine.publicState());
       socket.emit(S2C.privateState, engine.privateState(s.playerId));
+      const snap = engine.moveSnapshot(s.playerId);
+      if (snap) socket.emit(S2C.moveState, snap);
       return ok({ playerId: s.playerId, token: s.token, code: engine.code });
     });
 
@@ -217,12 +221,9 @@ export function createGameServer(overrides: Partial<ServerConfig> = {}): GameSer
     on(C2S.addBot, emptySchema, () => withRoom(({ s, engine }) => engine.addBot(s.playerId)));
     on(C2S.removeBot, removeBotSchema, ({ playerId }) => withRoom(({ s, engine }) => engine.removeBot(s.playerId, playerId)));
     on(C2S.startMatch, emptySchema, () => withRoom(({ s, engine }) => engine.startMatch(s.playerId)));
-    on(C2S.setPlan, planSchema, (p) =>
-      withRoom(({ s, engine }) => engine.setPlan(s.playerId, p.round, p.path, p.targets, false)),
-    );
-    on(C2S.lockPlan, lockSchema, (p) =>
-      withRoom(({ s, engine }) => engine.setPlan(s.playerId, p.round, p.path, p.targets, true)),
-    );
+    // Inputs only — the server integrates them; clients can never send positions.
+    on(C2S.moveInput, moveBatchSchema, (p) => withRoom(({ s, engine }) => engine.applyMoveInputs(s.playerId, p.round, p.inputs)));
+    on(C2S.setTargets, targetSchema, (p) => withRoom(({ s, engine }) => engine.setTargets(s.playerId, p.round, p.targets)));
     on(C2S.playAgain, emptySchema, () => withRoom(({ s, engine }) => engine.playAgain(s.playerId)));
     on(C2S.toLobby, emptySchema, () => withRoom(({ s, engine }) => engine.toLobby(s.playerId)));
 

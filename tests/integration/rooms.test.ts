@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { C2S, type RoomSummary } from '@bb/shared';
-import { makeRoom, startServer, TestClient, toPlanning } from './helpers';
+import { makeRoom, setMoveSeconds, startServer, TestClient, toMovement } from './helpers';
 import type { GameServer } from '../../apps/server/src/createServer';
 
 let server: GameServer;
@@ -36,20 +36,25 @@ describe('room system (real socket.io clients)', () => {
 
   it('ten real clients play a full round and are all resolved by the server', async () => {
     const clients = track(await makeRoom(url, 10, { gridSize: 8 }));
-    const { destroyers } = await toPlanning(clients);
+    setMoveSeconds(server, clients[0].code, 3);
+    const { destroyers } = await toMovement(clients);
     expect(destroyers).toHaveLength(1);
-    await Promise.all(clients.map((c) => c.emit(C2S.lockPlan, { round: 1, path: [] })));
+    // All ten move at the same time with real-time inputs.
+    await Promise.all(clients.map((c, i) => c.hold(i % 2 ? 0.6 : -0.6, i % 3 ? 0.5 : -0.5, 20, i % 4 === 0)));
+    const finals = await Promise.all(clients.map((c) => c.settle()));
     await Promise.all(clients.map((c) => c.waitPhase('ROUND_RESULT', 1)));
     const results = clients.map((c) => c.state.destruction);
     expect(new Set(results.map((r) => JSON.stringify(r))).size).toBe(1);
     expect(results[0]!.targets).toHaveLength(1);
+    const reveal = clients[0].states.find((s) => s.phase === 'REVEAL')!.reveal!;
+    clients.forEach((c, i) => expect(reveal.finals[c.playerId]).toEqual([finals[i].x, finals[i].y]));
   });
 
   it('runs several rooms at the same time without mixing state', async () => {
     const roomA = track(await makeRoom(url, 3));
     const roomB = track(await makeRoom(url, 2));
     expect(roomA[0].code).not.toBe(roomB[0].code);
-    await toPlanning(roomA);
+    await toMovement(roomA);
     // Room B is untouched by room A's match.
     expect(roomB[0].state.phase).toBe('LOBBY');
     const idsA = new Set(roomA[0].state.players.map((p) => p.id));
@@ -57,7 +62,7 @@ describe('room system (real socket.io clients)', () => {
       for (const s of c.states) for (const p of s.players) expect(idsA.has(p.id)).toBe(false);
       for (const s of c.states) expect(s.code).toBe(roomB[0].code);
     }
-    await toPlanning(roomB);
+    await toMovement(roomB);
     expect(roomA[0].state.code).not.toBe(roomB[0].state.code);
   });
 
@@ -104,14 +109,14 @@ describe('room system (real socket.io clients)', () => {
 
   it('late joiners during a match wait as spectators and are not part of the match', async () => {
     const clients = track(await makeRoom(url, 2, { maxPlayers: 4 }));
-    await toPlanning(clients);
+    await toMovement(clients);
     const late = track([new TestClient(url, 'Spec')])[0];
     const r = await late.join(clients[0].code);
     expect(r.ok).toBe(true);
     const me = (await late.waitFor((s) => s.players.length === 3)).players.find((p) => p.id === late.playerId)!;
     expect(me.inMatch).toBe(false);
     expect(me.alive).toBe(false);
-    const lockAttempt = await late.emit(C2S.lockPlan, { round: 1, path: [] });
+    const lockAttempt = await late.emit(C2S.moveInput, { round: 1, inputs: [{ s: 1, x: 1, y: 0, r: false }] });
     expect(lockAttempt).toEqual({ ok: false, error: 'NOT_IN_MATCH' });
   });
 

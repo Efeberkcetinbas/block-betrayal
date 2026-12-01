@@ -1,17 +1,18 @@
 /**
  * Pure game rules. No I/O, no timers, no randomness except through an injected RNG.
- * Used by the authoritative server engine, the offline practice engine and the client
- * (for local previews only — the client is never trusted).
+ * Movement physics lives in movement.ts. Used by the authoritative server engine,
+ * the offline practice engine and the client (which is never trusted).
  */
 import {
   NAME_MAX,
   NAME_MIN,
   SUDDEN_DEATH_EVERY,
   SUDDEN_DEATH_MAX_TARGETS,
-  SUDDEN_DEATH_MIN_PLANNING,
+  SUDDEN_DEATH_MIN_MOVE_SECONDS,
   SUDDEN_DEATH_START_ROUND,
 } from './constants';
-import type { Cell, ErrorCode } from './types';
+import { isSupported } from './movement';
+import type { Cell, ErrorCode, Vec2 } from './types';
 
 export type Rng = (maxExclusive: number) => number;
 
@@ -42,24 +43,6 @@ export const isWalkable = (c: Cell, board: BoardInfo) => inBounds(c, board.size)
 
 export type RuleCheck = { ok: true } | { ok: false; error: ErrorCode };
 
-/**
- * A path is the list of cells a player steps onto, excluding the start cell.
- * An empty path means "stay where you are".
- */
-export function validatePath(start: Cell, path: readonly Cell[], board: BoardInfo, maxMoves: number): RuleCheck {
-  if (!Array.isArray(path)) return { ok: false, error: 'INVALID_PATH' };
-  if (path.length > maxMoves) return { ok: false, error: 'TOO_MANY_MOVES' };
-  let prev = start;
-  for (const step of path) {
-    if (!isWalkable(step, board)) return { ok: false, error: 'INVALID_PATH' };
-    if (!isAdjacent(prev, step)) return { ok: false, error: 'INVALID_PATH' };
-    prev = step;
-  }
-  return { ok: true };
-}
-
-export const finalCell = (start: Cell, path: readonly Cell[]): Cell => (path.length ? path[path.length - 1] : start);
-
 export function validateTargets(targets: readonly Cell[], board: BoardInfo, maxTargets: number): RuleCheck {
   if (targets.length > maxTargets) return { ok: false, error: 'TOO_MANY_TARGETS' };
   const seen = new Set<string>();
@@ -72,11 +55,14 @@ export function validateTargets(targets: readonly Cell[], board: BoardInfo, maxT
   return { ok: true };
 }
 
-/** Everyone whose FINAL cell is a destroyed target falls. Passing over a target is safe. */
-export function resolveDestruction(finals: Record<string, Cell>, targets: readonly Cell[]): string[] {
-  const t = new Set(targets.map(cellKey));
+/**
+ * After the target blocks are removed, everyone whose footprint is no longer touching a
+ * walkable block falls. Standing on a neighbouring block is safe; so is having walked over
+ * the target earlier — only the final, locked position counts.
+ */
+export function resolveDestruction(finals: Record<string, Vec2>, boardAfter: BoardInfo): string[] {
   return Object.entries(finals)
-    .filter(([, c]) => t.has(cellKey(c)))
+    .filter(([, p]) => !isSupported(p[0], p[1], boardAfter))
     .map(([id]) => id)
     .sort();
 }
@@ -184,9 +170,9 @@ export function targetsForRound(round: number, suddenDeath: boolean): number {
   return Math.min(SUDDEN_DEATH_MAX_TARGETS, 1 + extra);
 }
 
-export function planningSecondsForRound(base: number, round: number, suddenDeath: boolean): number {
+export function moveSecondsForRound(base: number, round: number, suddenDeath: boolean): number {
   if (!suddenDeath || round < SUDDEN_DEATH_START_ROUND) return base;
-  return Math.max(SUDDEN_DEATH_MIN_PLANNING, Math.min(base, Math.round(base * 0.66)));
+  return Math.max(SUDDEN_DEATH_MIN_MOVE_SECONDS, Math.min(base, Math.round(base * 0.66)));
 }
 
 // eslint-disable-next-line no-control-regex

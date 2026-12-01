@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import {
   C2S,
-  finalCell,
+  MOVE_CONFIG,
   type AckResult,
   type BoardInfo,
   type Cell,
@@ -15,7 +15,7 @@ import { LocalTransport } from '../net/localTransport';
 import { SocketTransport, sessionStore } from '../net/socketTransport';
 import { resolveServerUrl, type ConnStatus, type Transport, type TransportHandlers } from '../net/transport';
 import { audio } from '../audio/AudioManager';
-import { clickCell, stepDir, toggleTarget } from '../game/planning';
+import { movement } from '../game/movement';
 import { useSettings } from './settings';
 
 export interface Toast {
@@ -35,9 +35,8 @@ interface GameState {
   clockOffset: number;
   /** Local timestamp at which the current phase started (for synced animations). */
   phaseStartLocal: number;
-  draftPath: Cell[];
+  /** Destroyer only: locally selected target(s), synced to the server. */
   draftTargets: Cell[];
-  targetMode: boolean;
   toasts: Toast[];
   busy: boolean;
   connectError: 'not_configured' | 'failed' | null;
@@ -52,16 +51,11 @@ interface GameState {
   toast(text: string, kind?: Toast['kind']): void;
   cancelConnect(): void;
 
-  // planning
   board(): BoardInfo | null;
-  myStart(): Cell | null;
-  canPlan(): boolean;
+  canTarget(): boolean;
+  /** Mouse/tap on a block: ONLY used by the destroyer to pick the target. */
   clickCell(cell: Cell): void;
-  move(dir: Cell): void;
-  undo(): void;
-  clearPlan(): void;
-  setTargetMode(on: boolean): void;
-  lockPlan(): Promise<void>;
+  clearTargets(): void;
 }
 
 let toastId = 0;
@@ -81,13 +75,17 @@ export const useGame = create<GameState>((set, get) => {
         ...(phaseChanged ? { phaseStartLocal: Date.now() - Math.max(0, elapsed) } : {}),
       });
       if (phaseChanged) onPhase(prev, s);
+      syncMovement();
     },
     onPrivate(p) {
       const prev = get().priv;
       const newRound = !prev || prev.round !== p.round || (prev.role === null && p.role !== null);
       set({ priv: p, playerId: p.playerId });
-      if (newRound || p.locked) set({ draftPath: [...p.path], draftTargets: [...p.targets] });
-      if (newRound) set({ targetMode: false });
+      if (newRound) set({ draftTargets: [...p.targets] });
+      syncMovement();
+    },
+    onMove(m) {
+      movement.onSnapshot(m);
     },
     onStatus(status) {
       set({ status, statusSince: Date.now() });
@@ -125,9 +123,12 @@ export const useGame = create<GameState>((set, get) => {
       case 'ROLE_ASSIGNMENT':
         // Same sound for every role so nobody in the same room can hear who the destroyer is.
         audio.play('role');
-        set({ draftPath: [], draftTargets: [], targetMode: false });
+        set({ draftTargets: [] });
         break;
-      case 'LOCKED':
+      case 'MOVEMENT':
+        audio.play('go');
+        break;
+      case 'REVEAL':
         audio.play('confirm');
         break;
       case 'DESTRUCTION':
@@ -135,7 +136,7 @@ export const useGame = create<GameState>((set, get) => {
         setTimeout(() => audio.play('crumble'), 900);
         break;
       case 'ELIMINATION': {
-        const fallen = s.destruction?.eliminated ?? [];
+        const fallen = [...(s.reveal?.fellDuringMove ?? []), ...(s.destruction?.eliminated ?? [])];
         if (fallen.length) audio.play('fall');
         if (me && fallen.includes(me.id)) setTimeout(() => audio.play('eliminated'), 300);
         break;
@@ -151,11 +152,34 @@ export const useGame = create<GameState>((set, get) => {
   const scheduleSync = () => {
     if (syncTimer) clearTimeout(syncTimer);
     syncTimer = setTimeout(() => {
-      const { room, draftPath, draftTargets, priv } = get();
-      if (!room || room.phase !== 'PLANNING' || !priv || priv.locked) return;
-      get().request(C2S.setPlan, { round: room.round, path: draftPath, ...(priv.role === 'destroyer' ? { targets: draftTargets } : {}) }, true);
-    }, 140);
+      const { room, draftTargets, priv } = get();
+      if (!room || room.phase !== 'MOVEMENT' || priv?.role !== 'destroyer') return;
+      get().request(C2S.setTargets, { round: room.round, targets: draftTargets }, true);
+    }, 120);
   };
+
+  /** Starts/stops local prediction when the secret movement phase begins/ends. */
+  function syncMovement() {
+    const { room, playerId, transport, priv } = get();
+    const me = room?.players.find((p) => p.id === playerId);
+    const should = !!room && !!transport && room.phase === 'MOVEMENT' && !!me?.inMatch && !!me.alive && !!me.position && priv?.round === room.round && priv.role !== null;
+    if (should) {
+      movement.start(
+        room!.round,
+        me!.position![0],
+        me!.position![1],
+        {
+          speed: MOVE_CONFIG.speeds[room!.settings.moveSpeed] ?? MOVE_CONFIG.speeds.normal,
+          sprintEnabled: room!.settings.sprint,
+          board: { size: room!.gridSize, holes: new Set(room!.holes) },
+        },
+        transport!,
+      );
+    } else if (movement.active && (!room || room.phase !== 'MOVEMENT')) {
+      movement.stop();
+    }
+  }
+  movement.onStep = () => audio.play('step');
 
   const join = async (fn: () => Promise<AckResult<JoinResult>>) => {
     set({ busy: true });
@@ -185,9 +209,7 @@ export const useGame = create<GameState>((set, get) => {
     playerId: null,
     clockOffset: 0,
     phaseStartLocal: Date.now(),
-    draftPath: [],
     draftTargets: [],
-    targetMode: false,
     toasts: [],
     busy: false,
     connectError: null,
@@ -254,7 +276,8 @@ export const useGame = create<GameState>((set, get) => {
       if (transport?.kind === 'practice') transport.close();
       sessionStore.clear();
       history.replaceState(null, '', location.pathname);
-      set({ room: null, priv: null, playerId: null, draftPath: [], draftTargets: [], ...(transport?.kind === 'practice' ? { transport: null, mode: null, status: 'idle' as const } : {}) });
+      movement.stop();
+      set({ room: null, priv: null, playerId: null, draftTargets: [], ...(transport?.kind === 'practice' ? { transport: null, mode: null, status: 'idle' as const } : {}) });
       audio.setWorld(null);
     },
 
@@ -277,103 +300,40 @@ export const useGame = create<GameState>((set, get) => {
       return r ? { size: r.gridSize, holes: new Set(r.holes) } : null;
     },
 
-    myStart() {
-      const { room, playerId } = get();
-      return room?.players.find((p) => p.id === playerId)?.position ?? null;
-    },
-
-    canPlan() {
+    canTarget() {
       const { room, priv } = get();
-      return !!room && room.phase === 'PLANNING' && !!priv && priv.role !== null && !priv.locked && priv.round === room.round;
+      return !!room && room.phase === 'MOVEMENT' && priv?.role === 'destroyer' && priv.round === room.round;
     },
 
     clickCell(cell) {
       const s = get();
-      if (!s.canPlan()) return;
+      if (!s.canTarget()) return;
       const board = s.board()!;
-      const room = s.room!;
-      if (s.targetMode && s.priv?.role === 'destroyer') {
-        const next = toggleTarget(s.draftTargets, cell, s.priv.maxTargets, board);
-        if (next) {
-          set({ draftTargets: next });
-          audio.play('select');
-          scheduleSync();
-        } else audio.play('deny');
-        return;
-      }
-      const start = s.myStart();
-      if (!start) return;
-      const next = clickCell(start, s.draftPath, cell, board, room.settings.maxMoves);
+      const next = toggleTarget(s.draftTargets, cell, s.priv!.maxTargets, board);
       if (next) {
-        set({ draftPath: next });
+        set({ draftTargets: next });
         audio.play('select');
         scheduleSync();
       } else audio.play('deny');
     },
 
-    move(dir) {
-      const s = get();
-      if (!s.canPlan()) return;
-      const board = s.board()!;
-      if (s.targetMode && s.priv?.role === 'destroyer') {
-        // Keyboard target cursor: move the (last) target from its current cell or from the route end.
-        const base = s.draftTargets[s.draftTargets.length - 1] ?? finalCell(s.myStart()!, s.draftPath);
-        const n: Cell = [base[0] + dir[0], base[1] + dir[1]];
-        if (n[0] < 0 || n[1] < 0 || n[0] >= board.size || n[1] >= board.size || board.holes.has(`${n[0]},${n[1]}`)) return audio.play('deny');
-        set({ draftTargets: [...s.draftTargets.slice(0, -1), n] });
-        audio.play('select');
-        scheduleSync();
-        return;
-      }
-      const start = s.myStart();
-      if (!start) return;
-      const next = stepDir(start, s.draftPath, dir, board, s.room!.settings.maxMoves);
-      if (next) {
-        set({ draftPath: next });
-        audio.play('step');
-        scheduleSync();
-      } else audio.play('deny');
-    },
-
-    undo() {
-      const s = get();
-      if (!s.canPlan()) return;
-      if (s.targetMode && s.draftTargets.length) set({ draftTargets: s.draftTargets.slice(0, -1) });
-      else set({ draftPath: s.draftPath.slice(0, -1) });
-      audio.play('select');
+    clearTargets() {
+      if (!get().canTarget()) return;
+      set({ draftTargets: [] });
       scheduleSync();
-    },
-
-    clearPlan() {
-      const s = get();
-      if (!s.canPlan()) return;
-      set({ draftPath: [], ...(s.targetMode ? { draftTargets: [] } : {}) });
-      audio.play('select');
-      scheduleSync();
-    },
-
-    setTargetMode(on) {
-      if (get().priv?.role !== 'destroyer') return;
-      set({ targetMode: on });
-      audio.play('select');
-    },
-
-    async lockPlan() {
-      const s = get();
-      if (!s.canPlan()) return;
-      if (syncTimer) clearTimeout(syncTimer);
-      const r = await s.request(C2S.lockPlan, {
-        round: s.room!.round,
-        path: s.draftPath,
-        ...(s.priv?.role === 'destroyer' ? { targets: s.draftTargets } : {}),
-      });
-      if (r.ok) {
-        audio.play('confirm');
-        set({ targetMode: false });
-      }
     },
   };
 });
+
+/** Select / change / toggle target blocks (replaces with a new block when only one is allowed). */
+function toggleTarget(targets: Cell[], cell: Cell, max: number, board: BoardInfo): Cell[] | null {
+  if (cell[0] < 0 || cell[1] < 0 || cell[0] >= board.size || cell[1] >= board.size || board.holes.has(`${cell[0]},${cell[1]}`)) return null;
+  const i = targets.findIndex((t) => t[0] === cell[0] && t[1] === cell[1]);
+  if (i >= 0) return targets.filter((_, j) => j !== i);
+  if (max <= 1) return [cell];
+  if (targets.length >= max) return [...targets.slice(1), cell];
+  return [...targets, cell];
+}
 
 /** Current server-synchronized time in ms. */
 export const serverNow = () => Date.now() + useGame.getState().clockOffset;

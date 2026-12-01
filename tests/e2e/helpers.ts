@@ -45,21 +45,34 @@ export async function joinByCode(p: Player, code: string) {
 
 export const phaseText = (p: Player) => p.page.getByTestId('phase');
 
-export async function waitPlanning(p: Player) {
-  await expect(p.page.getByTestId('plan-controls')).toBeVisible({ timeout: 30_000 });
-  await expect(phaseText(p)).toContainText('Plan your path', { timeout: 30_000 });
+export async function waitMovement(p: Player) {
+  await expect(p.page.getByTestId('move-controls')).toBeVisible({ timeout: 30_000 });
+  await expect(phaseText(p)).toContainText('Move in secret', { timeout: 30_000 });
 }
 
 export async function isDestroyer(p: Player) {
-  return (await p.page.getByTestId('btn-target').count()) > 0;
+  return (await p.page.getByTestId('destroyer-strip').count()) > 0;
 }
 
-/** Plans one valid step: tries every direction (spawns on the edge make some directions invalid). */
-export async function planOneStep(p: Player) {
-  for (const key of ['KeyD', 'KeyS', 'KeyA', 'KeyW']) {
-    await p.page.keyboard.press(key);
-    await p.page.waitForTimeout(150);
-    if ((await p.page.locator('[data-testid=pips] i.used').count()) > 0) return;
-  }
-  throw new Error(`${p.name}: no valid move found`);
+/** My own predicted position (exposed only for my own character). */
+export async function myPos(p: Player): Promise<[number, number]> {
+  const el = p.page.getByTestId('my-pos');
+  return [Number(await el.getAttribute('data-x')), Number(await el.getAttribute('data-y'))];
+}
+
+/** Hold keys for a duration (continuous movement). */
+export async function holdKeys(p: Player, keys: string[], ms: number) {
+  for (const k of keys) await p.page.keyboard.down(k);
+  await p.page.waitForTimeout(ms);
+  for (const k of [...keys].reverse()) await p.page.keyboard.up(k);
+}
+
+/** Moves toward the board center for a while, whatever the spawn (never walks off the edge). */
+export async function walkInward(p: Player, ms = 600) {
+  const [x, y] = await myPos(p);
+  const size = Number(await p.page.getByTestId('my-pos').getAttribute('data-size')) || 7;
+  const c = (size - 1) / 2;
+  // The default camera looks roughly along -z: W = -y, S = +y, A = -x, D = +x.
+  const keys = [x < c ? 'KeyD' : 'KeyA', y < c ? 'KeyS' : 'KeyW'];
+  await holdKeys(p, keys, ms);
 }

@@ -3,15 +3,17 @@
  *
  * Security contract:
  *  - toPublic() never contains the destroyer identity, any target before DESTRUCTION,
- *    or any planned path before REVEAL. Destroyer history is only part of GAME_OVER.
- *  - toPrivate() contains secrets for exactly one player (their own role/plan).
+ *    or any live position during MOVEMENT (players keep their last revealed position until
+ *    REVEAL). Destroyer history is only part of GAME_OVER.
+ *  - toPrivate() contains secrets for exactly one player (their own role/targets).
+ *  - Live movement snapshots (GameEngine.moveSnapshot) go to their owner only.
  */
 import type { Phase, PrivateState, PublicPlayer, PublicRoomState } from '../types';
 import type { GameEngine } from './GameEngine';
 
 const REVEAL_VISIBLE: Phase[] = ['REVEAL', 'DESTRUCTION', 'ELIMINATION', 'ROUND_RESULT'];
 const DESTRUCTION_VISIBLE: Phase[] = ['DESTRUCTION', 'ELIMINATION', 'ROUND_RESULT'];
-const ROLE_VISIBLE: Phase[] = ['ROLE_ASSIGNMENT', 'PLANNING', 'LOCKED', 'REVEAL', 'DESTRUCTION', 'ELIMINATION', 'ROUND_RESULT'];
+const ROLE_VISIBLE: Phase[] = ['ROLE_ASSIGNMENT', 'MOVEMENT', 'REVEAL', 'DESTRUCTION', 'ELIMINATION', 'ROUND_RESULT'];
 
 export const StateSerializer = {
   toPublic(engine: GameEngine, now: number): PublicRoomState {
@@ -34,12 +36,6 @@ export const StateSerializer = {
       }));
 
     const outcome = cur?.outcome ?? null;
-    const readyCount =
-      engine.phase === 'LOBBY'
-        ? players.filter((p) => p.lobbyReady).length
-        : engine.phase === 'PLANNING' && cur
-          ? cur.lockedCount(aliveIds)
-          : aliveIds.length;
 
     return {
       code: engine.code,
@@ -54,10 +50,9 @@ export const StateSerializer = {
       gridSize: engine.board.size,
       holes: [...engine.board.holes].sort(),
       players,
-      readyCount,
       aliveCount: aliveIds.length,
       targetsThisRound: cur?.maxTargets ?? 1,
-      planningSecondsThisRound: cur?.planningSeconds ?? engine.settings.planningSeconds,
+      moveSecondsThisRound: cur?.moveSeconds ?? engine.settings.moveSeconds,
       reveal: outcome && REVEAL_VISIBLE.includes(engine.phase) ? structuredClone(outcome.reveal) : null,
       destruction: outcome && DESTRUCTION_VISIBLE.includes(engine.phase) ? structuredClone(outcome.destruction) : null,
       gameOver: engine.phase === 'GAME_OVER' && engine.gameOver ? structuredClone(engine.gameOver) : null,
@@ -69,15 +64,12 @@ export const StateSerializer = {
     const cur = engine.current;
     const m = engine.members.get(playerId);
     const participates = !!(cur && m && m.inMatch && cur.isParticipant(playerId) && ROLE_VISIBLE.includes(engine.phase));
-    const plan = participates ? cur!.plans.get(playerId)! : null;
     const isDestroyer = participates && cur!.destroyerId === playerId;
     return {
       playerId,
       round: engine.round,
       role: participates ? (isDestroyer ? 'destroyer' : 'runner') : null,
-      path: plan ? plan.path.map((c) => [c[0], c[1]] as const) : [],
-      targets: plan && isDestroyer ? plan.targets.map((c) => [c[0], c[1]] as const) : [],
-      locked: plan?.locked ?? false,
+      targets: isDestroyer ? cur!.targets.map((c) => [c[0], c[1]] as const) : [],
       maxTargets: isDestroyer ? cur!.maxTargets : 0,
     };
   },

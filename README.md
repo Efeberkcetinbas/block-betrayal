@@ -3,8 +3,9 @@
 > **Trust nobody. Choose your path. Survive.**
 
 Boşlukta asılı voxel platformlarda geçen, 2–10 kişilik, gerçek zamanlı **3D multiplayer survival party game**.
-Her tur hayatta kalanlardan biri gizlice **ebe (Destroyer)** olur ve bir bloğu yok eder. Herkes rotasını gizlice
-planlar; tüm hareketler aynı anda açığa çıkar; hedef bloktaki herkes — ebe dahil — aşağı düşer. Son kalan kazanır.
+Her tur hayatta kalanlardan biri gizlice **ebe (Destroyer)** olur. Herkes 12 saniye boyunca **WASD ile özgürce ve
+görünmez şekilde** hareket eder; ebe bu sırada fareyle yok edeceği bloğu seçer. Süre bitince herkes gerçek konumunda
+belirir, hedef blok parçalanır ve üstündeki herkes — ebe dahil — düşer. Son kalan kazanır.
 
 🎮 **Oyna:** <https://efeberkcetinbas.github.io/block-betrayal/> · 🖥️ Sunucu: <https://block-betrayal-server.onrender.com/health>
 
@@ -17,21 +18,24 @@ planlar; tüm hareketler aynı anda açığa çıkar; hedef bloktaki herkes — 
 | Alan | Durum |
 | --- | --- |
 | Server-authoritative multiplayer (Node.js + Express + Socket.IO) | ✅ |
-| Gizli ebe, gizli rota planlama, eş zamanlı reveal, blok yıkımı, elenme | ✅ |
-| State machine: `LOBBY → COUNTDOWN → ROLE_ASSIGNMENT → PLANNING → LOCKED → REVEAL → DESTRUCTION → ELIMINATION → ROUND_RESULT → NEXT_ROUND / GAME_OVER` | ✅ |
-| Public / private state ayrımı (gizli bilgi yetkisiz istemciye **hiç gönderilmez**) | ✅ test edildi |
+| **Gerçek zamanlı serbest hareket:** WASD / oklar, çapraz hareket (normalize), Shift sprint (1,5×, 3 sn stamina), akıcı ivmelenme | ✅ |
+| Client-side prediction + server reconciliation, 20 Hz sabit tick, input sequence numaraları | ✅ |
+| Hız/teleport hilesi engeli: istemci sadece input gönderir, sunucu gerçek zamandan hızlı input uygulamaz | ✅ test edildi |
+| Gizli ebe, görünmez hareket, ebenin fareyle hedef seçimi, eş zamanlı reveal, blok yıkımı, destek tabanlı elenme | ✅ |
+| State machine: `LOBBY → COUNTDOWN → ROLE_ASSIGNMENT → MOVEMENT → REVEAL → DESTRUCTION → ELIMINATION → ROUND_RESULT → NEXT_ROUND / GAME_OVER` | ✅ |
+| Gizlilik ağ seviyesinde: hareket sırasında başkalarının konumu, rolü ve hedef **hiçbir istemciye gönderilmez** | ✅ test edildi |
 | Oda sistemi: oluştur, 6 haneli kodla katıl, davet linki, açık oda listesi, özel oda, Quick Play, hazır, ayrıl, oda sahibi devri | ✅ |
-| Oda ayarları: maks. oyuncu, harita / rastgele, harita boyutu (Otomatik/5–8), tur süresi, maks. hareket, gizlilik, sudden-death, botlar | ✅ |
+| Oda ayarları: maks. oyuncu, harita / rastgele, harita boyutu (Otomatik/5–8), hareket süresi, yürüme hızı, sprint aç/kapa, gizlilik, sudden-death, botlar | ✅ |
 | 30 sn yeniden bağlanma, zamanlayıcı durmaz, sayfa yenileyince odaya geri dönüş | ✅ |
 | 6 dünya: Grass, Lava, Frozen, Cyber, Desert, Space (her birinin palet, gökyüzü, ışık, deniz, parçacık, ortam sesi, düzen verisi) | ✅ |
-| Blok karakterler: yürüme, bekleme, düşme, zafer animasyonları; isim etiketleri | ✅ |
+| Blok karakterler: bekleme, yürüme, koşma, sprint (öne eğilme), yumuşak dönüş, düşme, zafer animasyonları | ✅ |
 | İzometrik kamera, yakınlaştırma, döndürme (sağ tık / iki parmak / ⟲⟳ / Q-E) | ✅ |
-| PC: WASD / ok tuşları / fare · Mobil: bloğa dokunma + sanal yön tuşları | ✅ |
-| Pratik modu: 1–9 bot, tamamen tarayıcıda, aynı oyun motoru | ✅ |
+| PC: WASD + Shift (kamera açısına göre) · Mobil: sanal joystick + sprint butonu · Ebe: fare/dokunma ile hedef | ✅ |
+| Pratik modu: 1–9 bot, tamamen tarayıcıda, aynı oyun motoru; botlar da serbest hareket eder ve sprint atar | ✅ |
 | Türkçe / İngilizce arayüz, geçilebilir öğretici, Nasıl Oynanır | ✅ |
 | Özgün sentezlenmiş müzik ve efektler (Web Audio), ses seviyeleri, autoplay uyumlu | ✅ |
 | Rate limiting, Zod payload doğrulama, CORS, isim kontrolü, reconnect token, idempotent mesajlar | ✅ |
-| Vitest (42 test) + Playwright (6 E2E, bağımsız browser context'leri) | ✅ |
+| Vitest (49 test) + Playwright (6 E2E, bağımsız browser context'leri) | ✅ |
 | GitHub Actions: CI + GitHub Pages deploy · Render blueprint | ✅ |
 
 Hesap gerekmez; takma ad tarayıcıda saklanır. Lisanslı asset, ücretli API veya veritabanı kullanılmaz.
@@ -111,18 +115,24 @@ Test amaçlı farklı bir backend: `...?server=https://baska-sunucu.example.com`
 
 ## 🎮 Nasıl oynanır
 
-1. **Gizli rol:** Her tur hayatta kalanlardan biri rastgele ebe olur. Ebe ekranında *YOU ARE THE DESTROYER*,
-   diğerlerinde *CHOOSE YOUR PATH* görünür. Ebe hiçbir şekilde diğerlerinden ayırt edilemez.
-2. **Planlama (varsayılan 12 sn):** En fazla 4 hareket (ileri/geri/sağ/sol). Kendi rotanız dışında kimsenin rotasını göremezsiniz.
-   Ebe ayrıca 🎯 **Hedef** modunda yok edilecek bloğu seçer (kendi rotası üzerindeki bloğu da seçebilir).
-3. **HAZIR:** Planınız sunucuda kilitlenir. Herkes hazırsa süre beklenmez.
-4. **3… 2… 1… REVEAL!** Tüm hareketler eş zamanlı oynar, ardından hedef blok çatlar, titrer ve parçalanır.
-5. Hedef blokta **duran** herkes düşer (ebe dahil). Üzerinden geçip başka yerde duran düşmez. Yıkılan bloklar geri gelmez.
+1. **Başlangıç + gizli rol (≈3 sn):** Herkes birbirinin başlangıç yerini kısa süre görür. Hayatta kalanlardan biri
+   rastgele ebe olur: ebe ekranında *YOU ARE THE DESTROYER*, diğerlerinde *CHOOSE YOUR PATH* yazar.
+2. **Gizli serbest hareket (varsayılan 12 sn):** Diğer oyuncular tamamen görünmez olur. Karakterini WASD ile
+   istediğin kadar blok yürüt, `Shift` ile sprint at (stamina sınırlı). Kenardan ya da bir boşluğa yürürsen düşersin,
+   ama bunu tur sonuna kadar kimse öğrenmez.
+3. **Ebe hedef seçer:** Hareket ederken fareyle (mobilde dokunarak) yok edeceği bloğu seçer ve süre bitene kadar
+   değiştirebilir. Kırmızı işaret sadece ebenin ekranında görünür.
+4. **REVEAL!** Süre biter, hareketler sunucuda kilitlenir ve herkes gerçek son konumunda belirir. Kimse kaçamaz.
+5. **Yıkım:** ~1 sn sonra hedef blok kırmızı parlar, çatlar ve düşer. Ayağının altında artık blok kalmayan herkes
+   düşer (ebe dahil). Komşu bloğa hâlâ basan kurtulur. Yıkılan bloklar geri gelmez.
 6. Son kalan kazanır; herkes aynı turda düşerse **beraberlik**.
 
-**Kontroller** — PC: `WASD`/oklar veya bloğa tıklama · `Backspace` geri al · `C` temizle · `T` hedef modu ·
-`Enter` HAZIR · sağ tık sürükle döndür · tekerlek yakınlaştır · `Q`/`E` 90° döndür.
-Mobil: bloğa dokun veya yön tuşları · iki parmak döndür/yakınlaştır.
+**Kontroller:**
+- PC: `WASD`/oklar basılı tut = hareket · `Shift` = sprint · ebe: bloğa tıkla = hedef · `Q`/`E` veya sağ tık sürükle = kamerayı döndür · tekerlek = yakınlaştır.
+- Mobil: sol alttaki joystick = hareket · ⚡ butonu = sprint · ebe: bloğa dokun · iki parmak = döndür/yakınlaştır.
+
+Hızlar (yürüme 2,0 / 2,6 / 3,2 blok/sn, sprint 1,5×, 3 sn stamina, yenilenme) tek bir yerden yönetilir:
+`packages/shared/src/movement.ts` → `MOVE_CONFIG`.
 
 ---
 
@@ -145,19 +155,23 @@ Sorumluluklar ayrı modüllerde: `GameEngine` (state machine + tek yetkili zaman
 `RoomManager`, `PlayerManager`, `RateLimiter` (`apps/server/src`). Oyun kuralları UI bileşenlerinde değil,
 saf fonksiyonlar olarak `packages/shared/src/rules.ts` içindedir. Ayrıntılar: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-**Güvenlik modeli** özetle: ebenin kimliği, hedefler ve diğer oyuncuların planları yalnızca sunucu belleğinde durur;
-`StateSerializer` faz kapılı public state üretir, private state yalnızca ilgili oyuncunun kanalına gider.
+**Hareket modeli:** istemci 20 Hz'de yalnızca input gönderir (`{seq, yön, sprint}`); sunucu aynı deterministik
+`stepMovement` fonksiyonuyla gerçek konumu hesaplar ve her oyuncuya **sadece kendi** konumunu (+ son işlenen seq)
+gönderir; istemci kendi karakterini anında tahmin eder ve sunucu cevabıyla uzlaştırır.
+
+**Güvenlik modeli** özetle: ebenin kimliği, hedefler ve herkesin canlı konumu yalnızca sunucu belleğinde durur;
+`StateSerializer` faz kapılı public state üretir, private state ve hareket anlık görüntüleri yalnızca ilgili oyuncunun kanalına gider.
 Ayrıntılar: [docs/SECURITY.md](docs/SECURITY.md).
 
 ---
 
 ## 🧪 Test sonuçları
 
-Son çalıştırma ([docs/TEST-REPORT.md](docs/TEST-REPORT.md)): **Vitest 42/42 ✅**, **Playwright 6/6 ✅**, production build ✅.
-Kapsam: 2 ve 10 gerçek istemci, 11. oyuncu reddi, eşzamanlı odalar, tek ebe, rol/rota/hedef sızıntısı,
-spectator güvenliği, normal oyuncunun hedef seçememesi, hareket sınırı, yıkılmış bloktan geçememe, geçersiz rota/hedef,
-kilitli plan, senkron geri sayım, herkes hazırken erken başlama, elenmeler, ebenin kendi hedefinde düşmesi,
-aynı blokta çoklu elenme, kalıcı yıkım, kazanan, beraberlik, yeniden bağlanma, rematch, mobil görünüm, CORS, rate limit.
+Son çalıştırma ([docs/TEST-REPORT.md](docs/TEST-REPORT.md)): **Vitest 49/49 ✅**, **Playwright 6/6 ✅**, production build ✅.
+Kapsam: WASD ile kesintisiz hareket, sınırsız adım, çapraz hız, sprint/stamina, platformdan ve yıkılmış bloğa düşme,
+gizli konumların ağdan sızmaması, süre sonunda kilit, doğru konumlarda reveal, ebenin kendi hedefinde düşmesi,
+çoklu elenme, beraberlik, hız/teleport hilesi, 2 ve 10 gerçek oyuncu, 11. oyuncu reddi, yeniden bağlanma,
+spectator güvenliği, mobil joystick, CORS, rate limit.
 
 ---
 
@@ -172,9 +186,10 @@ aynı blokta çoklu elenme, kalıcı yıkım, kazanan, beraberlik, yeniden bağl
 ## English summary
 
 Block Betrayal is a real-time 3D multiplayer party game for 2–10 players (React, Three.js/R3F, Zustand, Node.js,
-Express, Socket.IO). Each round a hidden **destroyer** picks one block to destroy while everyone secretly plans up
-to four moves; all moves are revealed simultaneously and whoever stands on the target falls — including the destroyer.
-The server is authoritative and never sends secret information to unauthorized clients.
+Express, Socket.IO). Each round a hidden **destroyer** secretly clicks one block to destroy while everyone moves
+freely and invisibly with WASD (Shift to sprint, limited stamina) for 12 seconds. When time is up everyone appears at
+their true position and whoever stands on the target falls — including the destroyer. Movement is server-authoritative
+(inputs only, client-side prediction + reconciliation) and nobody's live position is ever sent to other clients.
 
 ```bash
 npm install && npm run dev        # http://localhost:5173/block-betrayal/

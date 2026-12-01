@@ -2,7 +2,8 @@ import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import * as THREE from 'three';
-import { DEFAULT_TIMINGS, type Cell, type PublicPlayer } from '@bb/shared';
+import type { PublicPlayer } from '@bb/shared';
+import { movement } from '../game/movement';
 import { useGame } from '../store/game';
 import { CRUMBLE_BREAK_AT } from './Board';
 import { cellToWorld } from './coords';
@@ -15,7 +16,6 @@ const G = {
   arm: new THREE.BoxGeometry(0.13, 0.4, 0.14).translate(0, -0.18, 0),
   head: new THREE.BoxGeometry(0.44, 0.4, 0.42),
   eye: new THREE.BoxGeometry(0.075, 0.1, 0.02),
-  ring: new THREE.RingGeometry(0.28, 0.4, 24).rotateX(-Math.PI / 2),
 };
 const eyeMat = new THREE.MeshBasicMaterial({ color: '#141026' });
 const matCache = new Map<string, { main: THREE.MeshStandardMaterial; dark: THREE.MeshStandardMaterial; light: THREE.MeshStandardMaterial }>();
@@ -77,85 +77,119 @@ export function CharacterModel({ color, ghost = false, refs, shadows }: { color:
   );
 }
 
-const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
-
-/** Animate limbs: walking swing, idle, victory. */
-export function animateLimbs(r: CharacterRefs, t: number, walking: boolean, victory: boolean, falling: boolean) {
-  const swing = walking ? Math.sin(t * 16) * 0.7 : Math.sin(t * 2) * 0.05;
-  if (r.legL) r.legL.rotation.x = walking ? swing : 0;
-  if (r.legR) r.legR.rotation.x = walking ? -swing : 0;
-  if (r.armL) r.armL.rotation.x = victory ? Math.PI * 0.9 + Math.sin(t * 10) * 0.2 : falling ? -2.6 : -swing;
-  if (r.armR) r.armR.rotation.x = victory ? Math.PI * 0.9 - Math.sin(t * 10) * 0.2 : falling ? -2.6 : swing;
-  if (r.armL) r.armL.rotation.z = falling ? -0.5 : victory ? -0.3 : 0;
-  if (r.armR) r.armR.rotation.z = falling ? 0.5 : victory ? 0.3 : 0;
+/**
+ * Limb animation driven by a stride phase. `amp` 0 = idle, ~0.55 walk, ~0.8 run, ~1.05 sprint.
+ */
+export function animateLimbs(r: CharacterRefs, stride: number, amp: number, t: number, victory: boolean, falling: boolean) {
+  const swing = Math.sin(stride) * amp;
+  const idle = Math.sin(t * 2) * 0.05 * (1 - Math.min(1, amp * 3));
+  if (r.legL) r.legL.rotation.x = swing;
+  if (r.legR) r.legR.rotation.x = -swing;
+  if (r.armL) r.armL.rotation.x = victory ? Math.PI * 0.9 + Math.sin(t * 10) * 0.2 : falling ? -2.6 : -swing * 0.9 + idle;
+  if (r.armR) r.armR.rotation.x = victory ? Math.PI * 0.9 - Math.sin(t * 10) * 0.2 : falling ? -2.6 : swing * 0.9 - idle;
+  if (r.armL) r.armL.rotation.z = falling ? -0.5 : victory ? -0.3 : -0.05;
+  if (r.armR) r.armR.rotation.z = falling ? 0.5 : victory ? 0.3 : 0.05;
 }
 
+const angleLerp = (a: number, b: number, k: number) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
+
+/**
+ * A player's character. During the secret MOVEMENT phase only the local player's avatar is
+ * mounted at all (others are not rendered and their positions are not even known); it follows
+ * the predicted state. In every other phase avatars stand at their public positions.
+ */
 export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPlayer; size: number; isMe: boolean; shadows: boolean }) {
   const refs = useRef<CharacterRefs>({ root: null, legL: null, legR: null, armL: null, armR: null });
   const group = useRef<THREE.Group>(null);
-  const facing = useRef(0);
+  const lean = useRef<THREE.Group>(null);
+  const anim = useRef({ facing: 0, stride: 0, amp: 0, speed: 0, appear: 0, fallStart: 0 });
   const seed = useMemo(() => Math.random() * 10, []);
 
-  useFrame(() => {
+  useFrame((_, dtRaw) => {
     const g = group.current;
     const st = useGame.getState();
     const room = st.room;
     if (!g || !room || !player.position) return;
+    const dt = Math.min(dtRaw, 0.05);
+    const a = anim.current;
     const now = Date.now();
     const elapsed = now - st.phaseStartLocal;
     const t = now / 1000 + seed;
-    let from: Cell = player.position;
-    let to: Cell = player.position;
-    let k = 0;
-    let walking = false;
-    const path = room.reveal?.paths[player.id];
-    if (room.phase === 'REVEAL' && path && path.length) {
-      const f = Math.max(0, elapsed / DEFAULT_TIMINGS.revealPerStep);
-      const i = Math.floor(f);
-      if (i >= path.length - 1) from = to = path[path.length - 1];
-      else {
-        from = path[i];
-        to = path[i + 1];
-        k = f - i;
-        walking = true;
-      }
-    }
-    const a = cellToWorld(from, size);
-    const b = cellToWorld(to, size);
-    const ek = k * k * (3 - 2 * k);
-    let x = lerp(a[0], b[0], ek);
-    let z = lerp(a[2], b[2], ek);
-    let y = walking ? Math.sin(k * Math.PI) * 0.28 : Math.abs(Math.sin(t * 2)) * 0.015;
-    if (walking && (b[0] !== a[0] || b[2] !== a[2])) facing.current = Math.atan2(b[0] - a[0], b[2] - a[2]);
 
-    // Falling with the destroyed block.
+    let px = player.position[0];
+    let py = player.position[1];
+    let vx = 0;
+    let vy = 0;
+    let sprinting = false;
     let falling = false;
-    let spin = 0;
+    let fallT = 0;
+
+    const live = isMe && room.phase === 'MOVEMENT' && movement.active;
+    if (live) {
+      const r = movement.renderState();
+      px = r.x;
+      py = r.y;
+      vx = r.vx;
+      vy = r.vy;
+      sprinting = r.sprinting;
+      if (r.fallen) {
+        if (!a.fallStart) a.fallStart = now;
+        falling = true;
+        fallT = (now - a.fallStart) / 1000;
+      }
+    } else {
+      a.fallStart = 0;
+    }
+    // Players who stepped off during the secret phase fall as soon as the reveal shows them.
+    if (room.phase === 'REVEAL' && room.reveal?.fellDuringMove.includes(player.id)) {
+      falling = true;
+      fallT = elapsed / 1000;
+    }
+    // Players whose block crumbles fall when it breaks.
     if (room.phase === 'DESTRUCTION' && room.destruction?.eliminated.includes(player.id)) {
       const tf = elapsed / 1000 - CRUMBLE_BREAK_AT;
       if (tf > 0) {
         falling = true;
-        y = -0.5 * 9.8 * tf * tf + 0.6 * tf;
-        spin = tf * 5;
-      } else {
-        // Panic wobble before the block gives way.
-        x += Math.sin(t * 40) * 0.02;
-      }
+        fallT = tf;
+      } else px += Math.sin(t * 40) * 0.02; // panic wobble
+    }
+
+    // Smooth gait: speed → stride frequency and amplitude; facing follows velocity.
+    const speed = Math.hypot(vx, vy);
+    a.speed += (speed - a.speed) * Math.min(1, dt * 12);
+    const targetAmp = a.speed < 0.15 ? 0 : sprinting ? 1.05 : a.speed > 2.2 ? 0.8 : 0.55;
+    a.amp += (targetAmp - a.amp) * Math.min(1, dt * 10);
+    a.stride += dt * (4 + a.speed * 3.4);
+    if (speed > 0.2) a.facing = angleLerp(a.facing, Math.atan2(vx, vy), Math.min(1, dt * 14));
+
+    const [wx, , wz] = cellToWorld([px, py], size);
+    let y = a.amp > 0.05 ? Math.abs(Math.sin(a.stride)) * 0.06 * a.amp : Math.abs(Math.sin(t * 2)) * 0.012;
+    let spin = 0;
+    if (falling) {
+      y = -0.5 * 9.8 * fallT * fallT + 0.5 * fallT;
+      spin = fallT * 5;
     }
     const victory = room.phase === 'GAME_OVER' && room.gameOver?.winnerId === player.id;
     if (victory) {
       y = Math.abs(Math.sin(t * 5)) * 0.45;
-      facing.current += 0.03;
+      a.facing += 0.03;
     }
-    g.position.set(x, y, z);
-    g.rotation.set(falling ? spin * 0.6 : 0, facing.current, falling ? spin * 0.3 : 0);
+    // Pop-in when everybody becomes visible at the reveal.
+    const showing = room.phase === 'REVEAL' && !isMe ? Math.min(1, elapsed / 220) : 1;
+    a.appear += (showing - a.appear) * 0.5;
+    g.scale.setScalar(room.phase === 'REVEAL' && !isMe ? 0.6 + 0.4 * showing + Math.sin(showing * Math.PI) * 0.12 : 1);
+    g.position.set(wx, y, wz);
+    g.rotation.set(falling ? spin * 0.6 : 0, a.facing, falling ? spin * 0.3 : 0);
+    if (lean.current) lean.current.rotation.x = falling ? 0 : (sprinting ? 0.28 : 0.12) * Math.min(1, a.speed / 2.6) * (a.amp > 0.05 ? 1 : 0);
     g.visible = y > -14;
-    animateLimbs(refs.current, t, walking, victory, falling);
+    animateLimbs(refs.current, a.stride, a.amp, t, victory, falling);
   });
 
   return (
     <group ref={group}>
-      <CharacterModel color={player.color} refs={refs} shadows={shadows} />
+      <group ref={lean}>
+        <CharacterModel color={player.color} refs={refs} shadows={shadows} />
+      </group>
       <Html position={[0, 1.62, 0]} center zIndexRange={[30, 0]} style={{ pointerEvents: 'none' }}>
         <div className={`nametag${isMe ? ' me' : ''}${player.connected ? '' : ' dc'}`} style={{ borderColor: player.color }}>
           {player.isBot && <span className="tag-bot">BOT</span>}
@@ -164,18 +198,6 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
       </Html>
     </group>
   );
-}
-
-/** Faint marker where a hidden opponent was last seen (public information only). */
-export function LastSeenMarker({ player, size }: { player: PublicPlayer; size: number }) {
-  const mat = useMemo(() => new THREE.MeshBasicMaterial({ color: player.color, transparent: true, opacity: 0.35, depthWrite: false }), [player.color]);
-  const ref = useRef<THREE.Mesh>(null);
-  useFrame(() => {
-    if (ref.current) mat.opacity = 0.22 + Math.sin(Date.now() / 400) * 0.08;
-  });
-  if (!player.position) return null;
-  const [x, , z] = cellToWorld(player.position, size);
-  return <mesh ref={ref} geometry={G.ring} material={mat} position={[x, 0.02, z]} />;
 }
 
 /** Simple idle/dancing characters for menus and the lobby (no game state). */
@@ -189,7 +211,7 @@ export function IdleCharacter({ color, position, dance = false, shadows }: { col
     const hop = dance ? Math.max(0, Math.sin(t * 3)) * 0.35 : 0;
     g.current.position.set(position[0], position[1] + hop, position[2]);
     g.current.rotation.y = dance ? Math.sin(t * 0.7) * 1.2 : Math.sin(t * 0.4) * 0.4;
-    animateLimbs(refs.current, t, dance && hop > 0.05, false, false);
+    animateLimbs(refs.current, t * 9, dance && hop > 0.05 ? 0.6 : 0, t, false, false);
   });
   return (
     <group ref={g}>

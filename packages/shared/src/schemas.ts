@@ -1,7 +1,7 @@
 /** Runtime validation for every client -> server payload. */
 import { z } from 'zod';
 import { MAX_PLAYERS, MIN_PLAYERS, NAME_MAX, ROOM_CODE_LENGTH } from './constants';
-
+import { MOVE_CONFIG } from './movement';
 
 const coord = z.number().int().min(0).max(15);
 export const cellSchema = z.tuple([coord, coord]);
@@ -19,8 +19,9 @@ export const settingsPatchSchema = z
     maxPlayers: z.number().int().min(MIN_PLAYERS).max(MAX_PLAYERS),
     map: z.enum(['grass', 'lava', 'frozen', 'cyber', 'desert', 'space', 'random']),
     gridSize: z.union([z.literal('auto'), z.literal(5), z.literal(6), z.literal(7), z.literal(8)]),
-    planningSeconds: z.number().int().min(5).max(60),
-    maxMoves: z.number().int().min(1).max(6),
+    moveSeconds: z.number().int().min(5).max(60),
+    moveSpeed: z.enum(['slow', 'normal', 'fast']),
+    sprint: z.boolean(),
     isPrivate: z.boolean(),
     suddenDeath: z.boolean(),
   })
@@ -41,18 +42,28 @@ export const readySchema = z.object({ ready: z.boolean() }).strict();
 export const settingsSchema = z.object({ settings: settingsPatchSchema }).strict();
 export const removeBotSchema = z.object({ playerId: z.string().min(1).max(40) }).strict();
 
-export const planSchema = z
+const roundSchema = z.number().int().min(1).max(1000);
+
+/** One fixed-tick movement input: direction in board axes (clamped to |v| ≤ 1 by physics) + sprint. */
+export const moveInputSchema = z
   .object({
-    round: z.number().int().min(1).max(1000),
-    path: z.array(cellSchema).max(8),
-    targets: z.array(cellSchema).max(6).optional(),
+    s: z.number().int().min(1).max(1_000_000),
+    x: z.number().min(-1).max(1),
+    y: z.number().min(-1).max(1),
+    r: z.boolean(),
   })
   .strict();
 
-export const lockSchema = planSchema;
+export const moveBatchSchema = z
+  .object({ round: roundSchema, inputs: z.array(moveInputSchema).min(1).max(MOVE_CONFIG.maxInputsPerMessage) })
+  .strict();
+
+export const targetSchema = z.object({ round: roundSchema, targets: z.array(cellSchema).max(6) }).strict();
+
 export const emptySchema = z.object({}).strict().optional();
 
 export type CreateRoomPayload = z.infer<typeof createRoomSchema>;
 export type JoinRoomPayload = z.infer<typeof joinRoomSchema>;
-export type PlanPayload = z.infer<typeof planSchema>;
+export type MoveBatchPayload = z.infer<typeof moveBatchSchema>;
+export type TargetPayload = z.infer<typeof targetSchema>;
 export type SettingsPatch = z.infer<typeof settingsPatchSchema>;

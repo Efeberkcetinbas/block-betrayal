@@ -1,13 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { C2S, DIRS, isWalkable, reachable, type Cell, type PrivateState, type PublicRoomState } from '@bb/shared';
-import { lock, makeRoom, startServer, TestClient, toPlanning } from './helpers';
+import { C2S, type MoveSnapshot, type PrivateState, type PublicRoomState, type Vec2 } from '@bb/shared';
+import { makeRoom, setMoveSeconds, setTargets, sleep, startServer, TestClient, toMovement } from './helpers';
 import type { GameServer } from '../../apps/server/src/createServer';
 
 let server: GameServer;
 let url: string;
 const all: TestClient[] = [];
-const PRE_REVEAL = ['LOBBY', 'COUNTDOWN', 'ROLE_ASSIGNMENT', 'PLANNING', 'LOCKED'];
+const PRE_REVEAL = ['LOBBY', 'COUNTDOWN', 'ROLE_ASSIGNMENT', 'MOVEMENT'];
 const PRE_DESTRUCTION = [...PRE_REVEAL, 'REVEAL'];
+const numbersOf = (p: Vec2) => [String(p[0]), String(p[1])];
 
 beforeAll(async () => {
   ({ server, url } = await startServer());
@@ -17,120 +18,102 @@ afterAll(async () => {
   await server.close();
 });
 
-/** Plans a distinct 2+ step path for a client (so the serialized path is recognisable in payloads). */
-function twoStepPath(c: TestClient, used: Set<string>): Cell[] {
-  const s = c.state;
-  const b = { size: s.gridSize, holes: new Set(s.holes) };
-  const from = c.me.position!;
-  for (const [dx, dy] of DIRS) {
-    const a: Cell = [from[0] + dx, from[1] + dy];
-    if (!isWalkable(a, b)) continue;
-    for (const [ex, ey] of DIRS) {
-      const z: Cell = [a[0] + ex, a[1] + ey];
-      const key = JSON.stringify([a, z]);
-      if (isWalkable(z, b) && !(z[0] === from[0] && z[1] === from[1]) && !used.has(key)) {
-        used.add(key);
-        return [a, z];
-      }
-    }
-  }
-  throw new Error('no path');
-}
-
 describe('multiplayer information security', () => {
-  it('never sends the secret role, targets or other players\' plans to unauthorized clients', async () => {
-    const cs = await makeRoom(url, 5, { gridSize: 7, planningSeconds: 30 });
+  it('never sends live positions, the secret role or the target to anyone who must not know them', async () => {
+    const cs = await makeRoom(url, 5, { gridSize: 7 });
     all.push(...cs);
+    setMoveSeconds(server, cs[0].code, 6);
     const spectator = new TestClient(url, 'Spy');
     all.push(spectator);
-
-    const { destroyer } = await toPlanning(cs);
+    const { destroyer } = await toMovement(cs);
     expect((await spectator.join(cs[0].code)).ok).toBe(true);
+    const startPositions = new Map(cs.map((c) => [c.playerId, c.me.position!]));
 
-    const paths = new Map<string, Cell[]>();
-    const used = new Set<string>();
-    for (const c of cs) paths.set(c.playerId, twoStepPath(c, used));
-    const runners = cs.filter((c) => c !== destroyer);
-    const target: Cell = paths.get(runners[0].playerId)![1];
+    // Everyone walks to a unique, odd-looking spot; the destroyer picks a target.
+    const spots: Vec2[] = [
+      [1.137, 1.271],
+      [5.163, 1.349],
+      [3.291, 3.417],
+      [1.373, 5.229],
+      [5.311, 5.187],
+    ];
+    const target: [number, number] = [3, 3];
+    await setTargets(destroyer, [target]);
+    await Promise.all(cs.map((c, i) => c.walkTo(spots[i])));
+    const finals = new Map<string, Vec2>();
     for (const c of cs) {
-      const r = await c.emit(C2S.setPlan, { round: 1, path: paths.get(c.playerId), ...(c === destroyer ? { targets: [target] } : {}) });
-      expect(r.ok).toBe(true);
+      const m = await c.settle();
+      finals.set(c.playerId, [m.x, m.y]);
     }
-    // Hold the lock a moment so any leak would have time to propagate.
-    await new Promise((r) => setTimeout(r, 200));
-    for (const c of cs) await lock(c, paths.get(c.playerId), c === destroyer ? [target] : undefined);
-    await Promise.all([...cs, spectator].map((c) => c.waitPhase('ROUND_RESULT', 1)));
+    await Promise.all([...cs, spectator].map((c) => c.waitPhase('ROUND_RESULT', 1, 10_000)));
 
     for (const c of [...cs, spectator]) {
       const revealAt = c.received.find((m) => m.event === 'room:state' && (m.payload as PublicRoomState).phase === 'REVEAL')!.at;
       const destructionAt = c.received.find((m) => m.event === 'room:state' && (m.payload as PublicRoomState).phase === 'DESTRUCTION')!.at;
-
       for (const m of c.received) {
         const json = JSON.stringify(m.payload);
         if (m.event === 'player:private') {
           const p = m.payload as PrivateState;
-          // Private payloads only ever describe the receiving player.
-          expect(p.playerId).toBe(c.playerId);
+          expect(p.playerId).toBe(c.playerId); // private payloads only ever describe the receiver
           if (c !== destroyer) {
             expect(p.role).not.toBe('destroyer');
             expect(p.targets).toEqual([]);
           }
         }
+        if (m.event === 'player:move') {
+          // Only my own position: it must match my own trajectory, never someone else's.
+          const snap = m.payload as MoveSnapshot;
+          expect(c).not.toBe(spectator);
+          const mine = c.moves.some((x) => x.seq === snap.seq && x.x === snap.x && x.y === snap.y);
+          expect(mine).toBe(true);
+        }
         if (m.event === 'room:state') {
           const s = m.payload as PublicRoomState;
-          // Public state never names the destroyer while a match is running.
           expect(json).not.toMatch(/destroyer/i);
           if (PRE_REVEAL.includes(s.phase)) expect(s.reveal).toBeNull();
           if (PRE_DESTRUCTION.includes(s.phase)) expect(s.destruction).toBeNull();
+          // During the secret phase the public state only ever has the START positions.
+          if (s.phase === 'MOVEMENT') for (const p of s.players) if (startPositions.has(p.id)) expect(p.position).toEqual(startPositions.get(p.id));
         }
-        // Nobody (except the owner) sees a plan before the reveal...
         if (m.at < revealAt) {
-          for (const [pid, path] of paths) {
+          for (const [pid, pos] of finals) {
             if (pid === c.playerId) continue;
-            expect(json.includes(JSON.stringify(path))).toBe(false);
+            const [x, y] = numbersOf(pos);
+            expect(json.includes(x) && json.includes(y)).toBe(false);
           }
         }
-        // ...and only the destroyer sees the target before destruction.
         if (m.at < destructionAt && c !== destroyer) expect(json).not.toMatch(/"targets":\[\[/);
       }
     }
-    // The spectator got no role at all.
-    expect(spectator.privates.every((p) => p.role === null && p.path.length === 0)).toBe(true);
-    // Every client received the same reveal at the same phase.
-    const reveals = cs.map((c) => JSON.stringify(c.states.find((s) => s.phase === 'REVEAL')!.reveal));
-    expect(new Set(reveals).size).toBe(1);
+    expect(spectator.privates.every((p) => p.role === null)).toBe(true);
+    expect(spectator.moves).toHaveLength(0);
+    // Every client got the same reveal with everyone's true final position.
+    const reveals = cs.map((c) => c.states.find((s) => s.phase === 'REVEAL')!.reveal!);
+    expect(new Set(reveals.map((r) => JSON.stringify(r))).size).toBe(1);
+    for (const [pid, pos] of finals) expect(reveals[0].finals[pid]).toEqual(pos);
   });
 
-  it('eliminated players become spectators without access to secret planning data', async () => {
+  it('eliminated players become spectators: no role, no movement, no live data', async () => {
     const cs = await makeRoom(url, 3, { gridSize: 5 });
     all.push(...cs);
-    const { destroyer } = await toPlanning(cs);
-    const [victim, other] = cs.filter((c) => c !== destroyer);
-    await lock(victim, []);
-    await lock(other, []);
-    await lock(destroyer, [], [victim.me.position!]);
-    await victim.waitPhase('PLANNING', 2);
+    setMoveSeconds(server, cs[0].code, 2);
+    const { destroyer } = await toMovement(cs);
+    const victim = cs.find((c) => c !== destroyer)!;
+    const p = victim.me.position!;
+    await setTargets(destroyer, [[Math.round(p[0]), Math.round(p[1])]]);
+    await victim.waitPhase('MOVEMENT', 2, 10_000);
     const before = victim.received.length;
-    await new Promise((r) => setTimeout(r, 150));
+    await sleep(300);
     expect(victim.priv.role).toBeNull();
-    expect(await victim.emit(C2S.lockPlan, { round: 2, path: [] })).toEqual({ ok: false, error: 'NOT_ALIVE' });
+    expect(await victim.emit(C2S.moveInput, { round: 2, inputs: [victim.input(1, 0)] })).toEqual({ ok: false, error: 'NOT_ALIVE' });
     for (const m of victim.received.slice(before)) {
+      expect(m.event).not.toBe('player:move');
       if (m.event === 'player:private') expect((m.payload as PrivateState).role).toBeNull();
       if (m.event === 'room:state') expect((m.payload as PublicRoomState).reveal).toBeNull();
     }
   });
 
-  it('ignores client claims about position, death, role or winner', async () => {
-    const cs = await makeRoom(url, 2, { gridSize: 5 });
-    all.push(...cs);
-    await toPlanning(cs);
-    const c = cs[0];
-    expect(await c.emit(C2S.setPlan, { round: 1, path: [], position: [0, 0] })).toEqual({ ok: false, error: 'BAD_PAYLOAD' });
-    expect(await c.emit(C2S.setPlan, { round: 1, path: [], role: 'destroyer' })).toEqual({ ok: false, error: 'BAD_PAYLOAD' });
-    expect(c.me.alive).toBe(true);
-  });
-
-  it('bots plan from public information only', async () => {
+  it('bots act from public information only', async () => {
     const { BotManager, botViewFromPublic, cryptoRng } = await import('@bb/shared');
     const cs = await makeRoom(url, 1);
     all.push(...cs);
@@ -139,16 +122,18 @@ describe('multiplayer information security', () => {
     const bot = s.players.find((p) => p.isBot)!;
     expect(bot.name.startsWith('BOT ')).toBe(true);
     await cs[0].emit(C2S.startMatch, {});
-    const planning = await cs[0].waitFor((st) => st.phase === 'PLANNING' && st.readyCount === 3);
-    const view = botViewFromPublic(planning, bot.id, 'destroyer')!;
-    // The view is a strict subset of the public state: no plans, no roles of others.
-    expect(Object.keys(view).sort()).toEqual(['board', 'maxMoves', 'maxTargets', 'others', 'role', 'self', 'selfId']);
-    const plan = new BotManager(cryptoRng).plan(view);
-    expect(plan.targets.length).toBeLessThanOrEqual(view.maxTargets);
-    expect(plan.path.length).toBeLessThanOrEqual(view.maxMoves);
-    expect(reachable(view.self, view.board, 4).size).toBeGreaterThan(0);
-    // Bots are locked by the server right away; the human decides last.
-    expect(planning.aliveCount).toBe(4);
+    const moving = await cs[0].waitPhase('MOVEMENT', 1);
+    const view = botViewFromPublic(moving, bot.id, 'destroyer')!;
+    // The view is a strict subset of the public state: start positions, board and rules only.
+    expect(Object.keys(view).sort()).toEqual(['board', 'maxTargets', 'others', 'role', 'self', 'selfId']);
+    expect(new BotManager(cryptoRng).pickTargets(view).length).toBeLessThanOrEqual(view.maxTargets);
+    // Bots really move during the round (server-simulated with the same physics).
+    const rev = await cs[0].waitPhase('REVEAL', 1, 20_000);
+    const moved = moving.players.filter((p) => p.isBot).some((p) => {
+      const f = rev.reveal!.finals[p.id];
+      return f && Math.hypot(f[0] - p.position![0], f[1] - p.position![1]) > 0.3;
+    });
+    expect(moved).toBe(true);
   });
 
   it('rate limits floods of messages', async () => {

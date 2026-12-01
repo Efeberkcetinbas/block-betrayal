@@ -3,13 +3,13 @@
 Guidance for AI coding agents and contributors.
 
 ## Layout
-- `packages/shared` — **source of truth** for types, rules (`rules.ts`), event contract (`events.ts`), Zod schemas
-  (`schemas.ts`), worlds (`maps.ts`) and the game engine (`engine/`). Consumed as TypeScript source by client,
+- `packages/shared` — **source of truth** for types, rules (`rules.ts`), movement physics + speeds (`movement.ts`,
+  `MOVE_CONFIG`), event contract (`events.ts`), Zod schemas (`schemas.ts`), worlds (`maps.ts`) and the game engine (`engine/`). Consumed as TypeScript source by client,
   server (bundled with esbuild) and tests.
 - `apps/server` — Express + Socket.IO wrapper: `createServer.ts` (handlers, validation, CORS, rate limit),
   `RoomManager`, `PlayerManager` (sessions, reconnect tokens, 30 s grace).
-- `apps/client` — React + R3F. `store/game.ts` (Zustand, transport-agnostic), `net/` (Socket.IO + offline practice
-  transport), `three/` (scene), `ui/` (screens), `i18n.ts` (TR/EN).
+- `apps/client` — React + R3F. `store/game.ts` (Zustand, transport-agnostic), `game/movement.ts` (fixed-tick input,
+  prediction, reconciliation), `net/` (Socket.IO + offline practice transport), `three/` (scene), `ui/` (screens), `i18n.ts` (TR/EN).
 - `tests/integration` (Vitest, real socket clients), `tests/e2e` (Playwright, independent browser contexts).
 
 ## Commands
@@ -24,20 +24,25 @@ npm run build
 
 ## Non-negotiable invariants
 1. **Server-authoritative.** Never trust client positions, deaths, roles, scores or winners. Clients only send
-   their own plan (`path`, and `targets` if destroyer) plus lobby actions.
-2. **Secrets never leave the server early.** All payloads come from `StateSerializer`:
-   - public: no destroyer identity before `GAME_OVER`; `reveal` only from `REVEAL`; `destruction` only from `DESTRUCTION`;
-   - private: only to `player:<id>` channel and only that player's role/plan.
+   movement INPUTS (`move:input` — seq, direction ≤ 1, sprint flag), the destroyer's `targets`, and lobby actions.
+   Positions are always computed with the shared `stepMovement`; input count is capped by real time (anti speed-hack).
+2. **Secrets never leave the server early.** All payloads come from `StateSerializer` / `GameEngine.moveSnapshot`:
+   - public: no destroyer identity before `GAME_OVER`; no live positions during `MOVEMENT` (start positions only);
+     `reveal` only from `REVEAL`; `destruction` only from `DESTRUCTION`;
+   - private + `player:move` snapshots: only to the `player:<id>` channel and only about that player.
+   - The client must not render other players during `MOVEMENT` (no model, shadow, name tag or sound).
    Do not add fields to public state without checking `tests/integration/security.test.ts`.
 3. **No secret-dependent shared sounds/visuals.** Role reveal uses the same sound for everyone.
-4. **One timer per room** (`GameEngine.setPhase`). Never add independent round timers.
+4. **One phase timer per room** (`GameEngine.setPhase`). The 20 Hz simulation tick exists only during `MOVEMENT`
+   and never changes phases. Never add independent round timers.
 5. **Rules live in `packages/shared/src/rules.ts`**, not in React components.
-6. **Validate every client payload** with a Zod schema (`.strict()`), keep handlers idempotent (plans are full
-   replacements, duplicate identical locks are accepted).
-7. **Never log payloads** (they can contain secret plans). Log event names and room codes only.
-8. Bots plan from `botViewFromPublic()` only.
+6. **Validate every client payload** with a Zod schema (`.strict()`), keep handlers idempotent (inputs with an
+   already-applied seq are ignored; targets are full replacements).
+7. **Never log payloads** (they can contain secret positions or targets). Log event names and room codes only.
+8. Bots decide from `botViewFromPublic()` only and move through the same validated inputs.
 9. Assets must be original or properly licensed (currently all procedural).
 10. Windows-friendly npm scripts (no `rm -rf`, no inline `FOO=bar`).
+11. **All speeds live in `MOVE_CONFIG`.** Client prediction and server must use the same physics.
 
 ## Adding things
 - **New world:** add an entry to `WORLDS` in `maps.ts` (+ enum in `schemas.ts` + i18n name). Sea/particle kinds in

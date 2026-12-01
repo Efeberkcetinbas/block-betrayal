@@ -7,10 +7,10 @@ import { MAP_IDS, layoutHoles, WORLDS, type Cell, type MapId } from '@bb/shared'
 import { useGame } from '../store/game';
 import { useSettings } from '../store/settings';
 import { Board } from './Board';
-import { IdleCharacter, LastSeenMarker, PlayerAvatar } from './Characters';
+import { IdleCharacter, PlayerAvatar } from './Characters';
 import { cellToWorld, viewState } from './coords';
 import { Environment } from './Environment';
-import { PlanOverlay } from './PlanOverlay';
+import { TargetOverlay } from './TargetOverlay';
 
 export type SceneMode = 'menu' | 'lobby' | 'game';
 
@@ -141,23 +141,24 @@ function LobbyContent({ shadows }: { shadows: boolean }) {
 function GameContent({ shadows }: { shadows: boolean }) {
   const room = useGame((s) => s.room)!;
   const playerId = useGame((s) => s.playerId);
+  const priv = useGame((s) => s.priv);
   const phaseStartLocal = useGame((s) => s.phaseStartLocal);
   const clickCell = useGame((s) => s.clickCell);
   const [hover, setHover] = useState<Cell | null>(null);
   const size = room.gridSize;
   const phase = room.phase;
-  const hideOthers = phase === 'ROLE_ASSIGNMENT' || phase === 'PLANNING' || phase === 'LOCKED';
   const crumbling = phase === 'DESTRUCTION' && room.destruction ? room.destruction.targets : [];
-  const me = room.players.find((p) => p.id === playerId);
-  const spectating = !me || !me.inMatch || !me.alive;
+  // Mouse/tap on blocks is ONLY for the destroyer's target, and only while moving.
+  const targeting = phase === 'MOVEMENT' && priv?.role === 'destroyer' && priv.round === room.round;
 
   const visible = room.players.filter((p) => {
     if (!p.inMatch || !p.position) return false;
-    if (p.alive) return !hideOthers || p.id === playerId;
+    // Secret movement: other players are not rendered at all (no model, shadow, name or sound).
+    if (phase === 'MOVEMENT') return p.id === playerId && p.alive;
+    if (p.alive) return true;
     // Eliminated players are only drawn while they fall.
     return phase === 'DESTRUCTION' && room.destruction?.eliminated.includes(p.id);
   });
-  const lastSeen = hideOthers ? room.players.filter((p) => p.inMatch && p.alive && p.id !== playerId) : [];
 
   return (
     <>
@@ -169,16 +170,13 @@ function GameContent({ shadows }: { shadows: boolean }) {
         shadows={shadows}
         crumbling={crumbling}
         crumbleStart={phaseStartLocal}
-        onCellClick={spectating ? undefined : clickCell}
-        onCellHover={spectating ? undefined : setHover}
+        onCellClick={targeting ? clickCell : undefined}
+        onCellHover={targeting ? setHover : undefined}
       />
       {visible.map((p) => (
         <PlayerAvatar key={`${p.id}-${room.matchId}`} player={p} size={size} isMe={p.id === playerId} shadows={shadows} />
       ))}
-      {lastSeen.map((p) => (
-        <LastSeenMarker key={`ls-${p.id}`} player={p} size={size} />
-      ))}
-      <PlanOverlay size={size} hover={hover} />
+      <TargetOverlay size={size} hover={targeting ? hover : null} />
       <CameraRig size={size} autoRotate={phase === 'GAME_OVER'} />
     </>
   );

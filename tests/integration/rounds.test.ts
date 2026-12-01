@@ -1,26 +1,27 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { C2S, DIRS, cellKey, isWalkable, manhattan, reachable, walkableCells, type Cell } from '@bb/shared';
-import { lock, makeRoom, pathTo, startServer, TestClient, toPlanning } from './helpers';
+import { C2S, MOVE_CONFIG, TICK_MS, cellKey, walkableCells, type Cell, type Vec2 } from '@bb/shared';
+import { cellOf, makeRoom, setMoveSeconds, setTargets, sleep, startServer, TestClient, toMovement } from './helpers';
 import type { GameServer } from '../../apps/server/src/createServer';
 
 let server: GameServer;
 let url: string;
 const all: TestClient[] = [];
-const room = async (n: number, settings: Record<string, unknown> = {}) => {
-  const cs = await makeRoom(url, n, { gridSize: 5, ...settings });
+const room = async (n: number, settings: Record<string, unknown> = {}, moveSeconds = 3) => {
+  const cs = await makeRoom(url, n, { gridSize: 6, ...settings });
   all.push(...cs);
+  setMoveSeconds(server, cs[0].code, moveSeconds);
   return cs;
 };
-const board = (c: TestClient) => ({ size: c.state.gridSize, holes: new Set(c.state.holes) });
-const neighbor = (c: TestClient, from: Cell): Cell =>
-  DIRS.map(([dx, dy]) => [from[0] + dx, from[1] + dy] as Cell).find((n) => isWalkable(n, board(c)))!;
-/** A cell both players can reach within 4 moves. */
-const meetingCell = (a: TestClient, b: TestClient): Cell => {
-  const ra = reachable(a.me.position!, board(a), 4);
-  const rb = reachable(b.me.position!, board(b), 4);
-  const k = [...ra.keys()].find((key) => rb.has(key))!;
-  const [x, y] = k.split(',').map(Number);
-  return [x, y];
+const SPEED = MOVE_CONFIG.speeds.normal;
+const dist = (a: Vec2, b: Vec2) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+/** A free block far from everybody. */
+const farFreeCell = (cs: TestClient[]): Cell => {
+  const s = cs[0].state;
+  const positions = cs.map((c) => c.me.position!);
+  const occupied = new Set(positions.map((p) => cellKey(cellOf(p))));
+  return walkableCells({ size: s.gridSize, holes: new Set(s.holes) })
+    .filter((c) => !occupied.has(cellKey(c)))
+    .sort((a, b) => Math.min(...positions.map((p) => dist(p, b))) - Math.min(...positions.map((p) => dist(p, a))))[0];
 };
 
 beforeAll(async () => {
@@ -31,182 +32,251 @@ afterAll(async () => {
   await server.close();
 });
 
-describe('round rules (server-authoritative)', () => {
-  it('picks exactly one destroyer every round', async () => {
-    const cs = await room(4, { gridSize: 6 });
-    for (let round = 1; round <= 3; round++) {
-      const { destroyers } = await toPlanning(cs.filter((c) => c.me.alive || round === 1), round);
-      expect(destroyers).toHaveLength(1);
-      expect(server.rooms.get(cs[0].code)!._secretDestroyer()).toBe(destroyers[0].playerId);
-      // Everyone stays; the destroyer aims at a cell nobody stands on, so all survive.
-      // Target the free block farthest from everyone (robust even when holes isolate players).
-      const positions = cs.map((c) => c.me.position!);
-      const occupied = new Set(positions.map(cellKey));
-      const free = walkableCells(board(cs[0]))
-        .filter((c) => !occupied.has(cellKey(c)))
-        .sort((a, b) => Math.min(...positions.map((p) => manhattan(p, b))) - Math.min(...positions.map((p) => manhattan(p, a))))[0];
-      const [x, y] = free;
-      for (const c of cs) await lock(c, [], c === destroyers[0] ? [[x, y]] : undefined);
-      await Promise.all(cs.map((c) => c.waitPhase('ROUND_RESULT', round)));
+describe('free real-time movement (server-authoritative)', () => {
+  it('moves continuously while a key is held, stops when released, with no step limit', async () => {
+    const cs = await room(2, { gridSize: 8 }, 12);
+    await toMovement(cs);
+    const c = cs[0];
+    // Walk a long loop (12+ blocks): far more than the old 4-step limit.
+    const xs = [2, 5, 5, 2, 2];
+    const ys = [2, 2, 5, 5, 2];
+    for (let i = 0; i < xs.length; i++) await c.walkTo([xs[i], ys[i]], { timeout: 6000 });
+    const snap = await c.settle();
+    expect(snap.fallen).toBe(false);
+    expect(dist([snap.x, snap.y], [2, 2])).toBeLessThan(0.1);
+    // Server snapshots move smoothly: never more than one tick's distance per input applied (no teleports).
+    for (let i = 1; i < c.moves.length; i++) {
+      const a = c.moves[i - 1];
+      const b = c.moves[i];
+      const maxStep = SPEED * MOVE_CONFIG.sprintMultiplier * (TICK_MS / 1000) * Math.max(1, b.seq - a.seq) + 1e-6;
+      expect(dist([a.x, a.y], [b.x, b.y])).toBeLessThanOrEqual(maxStep);
     }
+    expect(c.moves.length).toBeGreaterThan(20);
   });
 
-  it('rejects targets from a normal player, too many moves, invalid paths and wrong rounds', async () => {
-    const cs = await room(3);
-    const { destroyer } = await toPlanning(cs);
+  it('diagonal movement is never faster than straight movement', async () => {
+    const cs = await room(2, { gridSize: 8 }, 6);
+    await toMovement(cs);
+    const [a, b] = cs;
+    await Promise.all([a.walkTo([2, 3]), b.walkTo([2, 1])]);
+    const a0 = await a.settle();
+    const b0 = await b.settle();
+    await Promise.all([a.hold(1, 0, 16), b.hold(1, 1, 16)]); // straight vs. both axes pressed
+    const a1 = await a.settle();
+    const b1 = await b.settle();
+    const straight = dist([a0.x, a0.y], [a1.x, a1.y]);
+    const diagonal = dist([b0.x, b0.y], [b1.x, b1.y]);
+    expect(straight).toBeGreaterThan(1);
+    // Positions are quantized to 1e-4 on the wire, hence the tiny tolerance.
+    expect(diagonal).toBeLessThanOrEqual(straight + 5e-4);
+    expect(Math.abs(b1.x - b0.x - (b1.y - b0.y))).toBeLessThan(1e-3); // truly diagonal
+  });
+
+  it('sprint is 1.5× faster, drains stamina in 3 s, then falls back to walking; it can be disabled', async () => {
+    const cs = await room(2, { gridSize: 8 }, 9);
+    await toMovement(cs);
+    const c = cs[0];
+    await c.walkTo([0.5, 0.5]);
+    const s0 = await c.settle();
+    expect(s0.stamina).toBeCloseTo(MOVE_CONFIG.staminaMax, 1);
+    await c.hold(1, 0, 20, true); // 1 s sprint
+    const s1 = await c.settle();
+    expect(s1.stamina).toBeLessThan(MOVE_CONFIG.staminaMax - 0.9);
+    expect(Math.hypot(s1.vx, s1.vy)).toBeCloseTo(SPEED * MOVE_CONFIG.sprintMultiplier, 1);
+    // Keep holding sprint for > 3 s in total: the bar runs dry (exact curve is unit-tested).
+    await c.hold(0, 1, 24, true);
+    await c.hold(0, -1, 30, true);
+    const s2 = await c.settle();
+    expect(s2.stamina).toBeLessThan(0.2);
+    expect(s2.fallen).toBe(false);
+
+    const cs2 = await room(2, { gridSize: 8, sprint: false }, 5);
+    await toMovement(cs2);
+    const d = cs2[0];
+    await d.walkTo([1, 3.5]);
+    await d.hold(1, 0, 12, true);
+    const n = await d.settle();
+    expect(Math.hypot(n.vx, n.vy)).toBeLessThanOrEqual(SPEED + 0.01);
+    expect(n.stamina).toBeCloseTo(MOVE_CONFIG.staminaMax, 1);
+  });
+
+  it('walking off the platform makes you fall; nobody else learns it before the reveal', async () => {
+    const cs = await room(3, { gridSize: 5 }, 3);
+    await toMovement(cs);
+    const [jumper, other] = cs;
+    const p = jumper.me.position!;
+    await jumper.hold(p[0] <= 2 ? -1 : 1, 0, 40);
+    await sleep(150);
+    expect(jumper.lastMove.fallen).toBe(true);
+    expect(await jumper.emit(C2S.moveInput, { round: 1, inputs: [jumper.input(1, 0)] })).toEqual({ ok: false, error: 'NOT_ALIVE' });
+    const reveal = await other.waitPhase('REVEAL', 1);
+    expect(reveal.reveal!.fellDuringMove).toContain(jumper.playerId);
+    for (const s of other.states.filter((st) => st.phase === 'MOVEMENT')) {
+      expect(s.players.find((pl) => pl.id === jumper.playerId)!.alive).toBe(true);
+      expect(s.reveal).toBeNull();
+    }
+    const elim = await other.waitPhase('ELIMINATION', 1);
+    expect(elim.players.find((pl) => pl.id === jumper.playerId)!.alive).toBe(false);
+  });
+
+  it('locks movement when time is up and reveals everyone at their true final position', async () => {
+    const cs = await room(3, { gridSize: 6 }, 3);
+    await toMovement(cs);
+    const targets: Vec2[] = [
+      [1.3, 1.6],
+      [4.2, 2.7],
+      [2.6, 4.4],
+    ];
+    await Promise.all(cs.map((c, i) => c.walkTo(targets[i])));
+    const finals = await Promise.all(cs.map((c) => c.settle()));
+    const rev = await cs[0].waitPhase('REVEAL', 1, 8000);
+    cs.forEach((c, i) => {
+      expect(rev.reveal!.finals[c.playerId]).toEqual([finals[i].x, finals[i].y]);
+      expect(rev.players.find((pl) => pl.id === c.playerId)!.position).toEqual([finals[i].x, finals[i].y]);
+    });
+    expect((await cs[1].emit(C2S.moveInput, { round: 1, inputs: [cs[1].input(1, 0)] })).ok).toBe(false);
+    const reveals = cs.map((c) => JSON.stringify(c.states.find((s) => s.phase === 'REVEAL')!.reveal));
+    expect(new Set(reveals).size).toBe(1);
+  });
+
+  it('target rules: only the destroyer may target, can change it until time is up, invalid blocks are refused', async () => {
+    const cs = await room(3, { gridSize: 6 }, 3);
+    const { destroyer } = await toMovement(cs);
     const runner = cs.find((c) => c !== destroyer)!;
-    const pos = runner.me.position!;
-    const free = neighbor(runner, pos);
-    expect(await runner.emit(C2S.setPlan, { round: 1, path: [], targets: [free] })).toEqual({ ok: false, error: 'NOT_DESTROYER' });
-    // 5 moves (back and forth) exceeds the 4-move limit.
-    const back: Cell[] = [free, pos, free, pos, free];
-    expect(await runner.emit(C2S.setPlan, { round: 1, path: back })).toEqual({ ok: false, error: 'TOO_MANY_MOVES' });
-    // Teleport / diagonal / out of bounds.
-    const far: Cell = [(pos[0] + 2) % 5, pos[1]];
-    expect(await runner.emit(C2S.setPlan, { round: 1, path: [far] })).toEqual({ ok: false, error: 'INVALID_PATH' });
-    const diag: Cell = [pos[0] === 0 ? 1 : pos[0] - 1, pos[1] === 0 ? 1 : pos[1] - 1];
-    expect(await runner.emit(C2S.setPlan, { round: 1, path: [diag] })).toEqual({ ok: false, error: 'INVALID_PATH' });
-    expect(await runner.emit(C2S.setPlan, { round: 1, path: [[9, 9]] })).toEqual({ ok: false, error: 'INVALID_PATH' });
-    expect(await runner.emit(C2S.setPlan, { round: 2, path: [] })).toEqual({ ok: false, error: 'WRONG_ROUND' });
-    expect(await runner.emit(C2S.setPlan, { round: 1, path: 'up' })).toEqual({ ok: false, error: 'BAD_PAYLOAD' });
-    // Destroyer: too many targets / invalid target.
-    const dPos = destroyer.me.position!;
-    const t1 = neighbor(destroyer, dPos);
-    expect(await destroyer.emit(C2S.setPlan, { round: 1, path: [], targets: [t1, dPos] })).toEqual({ ok: false, error: 'TOO_MANY_TARGETS' });
-    expect(await destroyer.emit(C2S.setPlan, { round: 1, path: [], targets: [[7, 7]] })).toEqual({ ok: false, error: 'INVALID_TARGET' });
-    expect(await destroyer.emit(C2S.setPlan, { round: 1, path: [], targets: [t1] })).toEqual({ ok: true, data: null });
+    expect(await setTargets(runner, [[1, 1]])).toEqual({ ok: false, error: 'NOT_DESTROYER' });
+    expect(await setTargets(destroyer, [[1, 1], [2, 2]])).toEqual({ ok: false, error: 'TOO_MANY_TARGETS' });
+    expect(await setTargets(destroyer, [[16, 1]])).toEqual({ ok: false, error: 'BAD_PAYLOAD' });
+    expect(await setTargets(destroyer, [[5, 7]])).toEqual({ ok: false, error: 'INVALID_TARGET' });
+    expect(await setTargets(destroyer, [[1, 1]])).toEqual({ ok: true, data: null });
+    const final = farFreeCell(cs);
+    expect(await setTargets(destroyer, [final])).toEqual({ ok: true, data: null });
+    const p = await destroyer.waitPrivate((pr) => pr.targets.length === 1 && cellKey(pr.targets[0]) === cellKey(final));
+    expect(p.targets).toEqual([final]);
+    const d = await runner.waitPhase('DESTRUCTION', 1, 8000);
+    expect(d.destruction!.targets).toEqual([final]);
+    expect(await setTargets(destroyer, [[1, 1]])).toEqual({ ok: false, error: 'WRONG_PHASE' });
   });
 
-  it('a locked plan cannot be changed; duplicate identical locks are idempotent', async () => {
-    const cs = await room(3, { planningSeconds: 30 });
-    const { destroyer } = await toPlanning(cs);
-    const runner = cs.find((c) => c !== destroyer)!;
-    const step = neighbor(runner, runner.me.position!);
-    expect((await lock(runner, [step])).ok).toBe(true);
-    expect(await lock(runner, [step])).toEqual({ ok: true, data: null });
-    expect(await lock(runner, [])).toEqual({ ok: false, error: 'PLAN_LOCKED' });
-    expect(await runner.emit(C2S.setPlan, { round: 1, path: [] })).toEqual({ ok: false, error: 'PLAN_LOCKED' });
-    const priv = await runner.waitPrivate((p) => p.locked);
-    expect(priv.path).toEqual([step]);
-  });
-
-  it('shows the same countdown deadline to every client and starts early when everyone is ready', async () => {
-    const cs = await room(4, { planningSeconds: 30, gridSize: 6 });
-    await toPlanning(cs);
-    const deadlines = cs.map((c) => c.state.phaseEndsAt);
-    expect(new Set(deadlines).size).toBe(1);
-    expect(deadlines[0]! - cs[0].state.serverNow).toBeGreaterThan(25_000);
-    const t0 = Date.now();
-    await Promise.all(cs.map((c) => lock(c, [])));
-    await Promise.all(cs.map((c) => c.waitPhase('LOCKED', 1)));
-    expect(Date.now() - t0).toBeLessThan(3000);
-    const lockedDeadlines = cs.map((c) => c.state.phaseEndsAt);
-    expect(new Set(lockedDeadlines).size).toBe(1);
-  });
-
-  it('eliminates players on the target block; passing over it is safe; destroyed blocks never return', async () => {
-    const cs = await room(3, { gridSize: 6 });
-    const { destroyer } = await toPlanning(cs);
-    const [victim, passer] = cs.filter((c) => c !== destroyer);
-    const target = victim.me.position!;
-    // Passer walks over the target if reachable and ends elsewhere.
-    const b = board(passer);
-    const toTarget = reachable(passer.me.position!, b, 3).has(cellKey(target)) ? pathTo(passer, target, 3) : null;
-    let passerPath: Cell[] = [];
-    if (toTarget) {
-      const after = DIRS.map(([dx, dy]) => [target[0] + dx, target[1] + dy] as Cell).find(
-        (n) => isWalkable(n, b) && cellKey(n) !== cellKey(destroyer.me.position!),
-      )!;
-      passerPath = [...toTarget, after];
-    }
-    await lock(victim, []);
-    await lock(passer, passerPath);
-    // Destroyer moves away from the target if standing on it.
-    await lock(destroyer, [], [target]);
-    const res = await victim.waitPhase('ROUND_RESULT', 1);
-    expect(res.destruction!.targets).toEqual([target]);
-    expect(res.destruction!.eliminated).toContain(victim.playerId);
-    expect(res.destruction!.eliminated).not.toContain(passer.playerId);
-    expect(res.holes).toContain(cellKey(target));
-    expect(res.players.find((p) => p.id === victim.playerId)!.alive).toBe(false);
-    if (res.aliveCount >= 2) {
-      const next = await passer.waitPhase('PLANNING', 2);
-      expect(next.holes).toContain(cellKey(target));
-      // Cannot walk through or target a destroyed block.
-      const adj = DIRS.map(([dx, dy]) => [target[0] + dx, target[1] + dy] as Cell).find((n) =>
-        cs.some((c) => c.me.alive && cellKey(c.me.position!) === cellKey(n)),
-      );
-      if (adj) {
-        const walker = cs.find((c) => c.me.alive && cellKey(c.me.position!) === cellKey(adj))!;
-        expect(await walker.emit(C2S.setPlan, { round: 2, path: [target] })).toEqual({ ok: false, error: 'INVALID_PATH' });
-      }
-      const { destroyer: d2 } = await toPlanning(cs.filter((c) => c.me.alive), 2);
-      expect(await d2.emit(C2S.setPlan, { round: 2, path: [], targets: [target] })).toEqual({ ok: false, error: 'INVALID_TARGET' });
-    }
-  });
-
-  it('the destroyer falls when standing on their own target, and several players can fall on one block', async () => {
-    const cs = await room(3, { gridSize: 5 });
-    const { destroyer } = await toPlanning(cs);
+  it('everyone standing on the target falls (destroyer too, several at once); crossing it is safe', async () => {
+    const cs = await room(3, { gridSize: 6 }, 4);
+    const { destroyer } = await toMovement(cs);
     const [r1, r2] = cs.filter((c) => c !== destroyer);
-    // Destroyer and r1 meet; r2 stays. Destroyer targets the meeting cell.
-    const meet = meetingCell(destroyer, r1);
-    await lock(r1, pathTo(r1, meet));
-    await lock(r2, []);
-    await lock(destroyer, pathTo(destroyer, meet), [meet]);
-    const res = await r2.waitPhase('ROUND_RESULT', 1);
+    const T: Cell = [2, 2];
+    await setTargets(destroyer, [T]);
+    await Promise.all([
+      r1.walkTo([2.2, 1.8]),
+      destroyer.walkTo([1.8, 2.2]),
+      (async () => {
+        await r2.walkTo([2, 2]);
+        await r2.walkTo([3.5, 2]);
+      })(),
+    ]);
+    const res = await r2.waitPhase('ROUND_RESULT', 1, 10_000);
+    expect(res.destruction!.targets).toEqual([T]);
     expect(res.destruction!.eliminated.sort()).toEqual([destroyer.playerId, r1.playerId].sort());
-    // Only one player left -> match ends with r2 as the winner.
+    expect(res.holes).toContain('2,2');
     const over = await r2.waitPhase('GAME_OVER');
     expect(over.gameOver!.winnerId).toBe(r2.playerId);
-    expect(over.gameOver!.draw).toBe(false);
     expect(over.gameOver!.destroyerHistory[0].playerId).toBe(destroyer.playerId);
     expect(over.gameOver!.rankings[0].playerId).toBe(r2.playerId);
   });
 
+  it('a footprint still touching the neighbouring block keeps you up; holes are permanent and make you fall', async () => {
+    const cs = await room(3, { gridSize: 6 }, 3);
+    const { destroyer } = await toMovement(cs);
+    const [r1, r2] = cs.filter((c) => c !== destroyer);
+    await setTargets(destroyer, [[3, 3]]);
+    // r1 stands right at the edge of block (2,3), next to the target (3,3): still supported.
+    await Promise.all([r1.walkTo([2.45, 3]), r2.walkTo([4.5, 0.6]), destroyer.walkTo([0.6, 0.6])]);
+    const res = await r1.waitPhase('ROUND_RESULT', 1, 8000);
+    expect(res.destruction!.eliminated).toEqual([]);
+    expect(res.players.find((pl) => pl.id === r1.playerId)!.alive).toBe(true);
+    await toMovement(cs, 2);
+    expect(r1.state.holes).toContain('3,3');
+    await r1.hold(1, 0, 16);
+    await sleep(150);
+    expect(r1.lastMove.fallen).toBe(true);
+    expect(r1.lastMove.x).toBeGreaterThan(2.5);
+  });
+
   it('declares a draw when everybody falls in the same round', async () => {
-    const cs = await room(2, { gridSize: 5 });
-    const { destroyer } = await toPlanning(cs);
+    const cs = await room(2, { gridSize: 5 }, 3);
+    const { destroyer } = await toMovement(cs);
     const runner = cs.find((c) => c !== destroyer)!;
-    const meet = meetingCell(destroyer, runner);
-    await lock(runner, pathTo(runner, meet));
-    await lock(destroyer, pathTo(destroyer, meet), [meet]);
-    const over = await runner.waitPhase('GAME_OVER');
+    await setTargets(destroyer, [[2, 2]]);
+    await Promise.all([runner.walkTo([2, 2]), destroyer.walkTo([2.1, 2.1])]);
+    const over = await runner.waitPhase('GAME_OVER', undefined, 10_000);
     expect(over.gameOver!.draw).toBe(true);
     expect(over.gameOver!.winnerId).toBeNull();
-    expect(over.aliveCount).toBe(0);
   });
 
-  it('when time runs out: last server-side plan is used, no plan = stay, missing target = random valid target', async () => {
-    const cs = await room(3, { gridSize: 5 });
-    server.rooms.get(cs[0].code)!.settings.planningSeconds = 1; // test-only shortcut (schema minimum is 5)
-    const { destroyer } = await toPlanning(cs);
-    const [mover, idle] = cs.filter((c) => c !== destroyer);
-    const startIdle = idle.me.position!;
-    const step = neighbor(mover, mover.me.position!);
-    expect((await mover.emit(C2S.setPlan, { round: 1, path: [step] })).ok).toBe(true); // not locked
-    const rev = await idle.waitPhase('REVEAL', 1, 5000);
-    expect(rev.reveal!.paths[mover.playerId]).toEqual([mover.states.find((s) => s.phase === 'PLANNING')!.players.find((p) => p.id === mover.playerId)!.position, step]);
-    expect(rev.reveal!.paths[idle.playerId]).toEqual([startIdle]);
-    const des = await idle.waitPhase('DESTRUCTION', 1);
-    expect(des.destruction!.targets).toHaveLength(1);
+  it('picks exactly one destroyer every round, and a random target when none was chosen', async () => {
+    const cs = await room(4, { gridSize: 7 }, 1);
+    for (let round = 1; round <= 3; round++) {
+      const { destroyers } = await toMovement(cs, round);
+      expect(destroyers).toHaveLength(1);
+      expect(server.rooms.get(cs[0].code)!._secretDestroyer()).toBe(destroyers[0].playerId);
+      if (round < 3) await setTargets(destroyers[0], [farFreeCell(cs)]);
+      const d = await cs[0].waitPhase('DESTRUCTION', round, 8000);
+      expect(d.destruction!.targets).toHaveLength(1);
+      await Promise.all(cs.map((c) => c.waitPhase('ROUND_RESULT', round)));
+    }
+    expect(server.rooms.get(cs[0].code)!.destroyerHistory[2].autoTarget).toBe(true);
   });
 
-  it('starts a new match with Play Again and can return to the lobby', async () => {
-    const cs = await room(2, { gridSize: 5 });
-    const { destroyer } = await toPlanning(cs);
+  it('starts a new match with Play Again', async () => {
+    const cs = await room(2, { gridSize: 5 }, 2);
+    const { destroyer } = await toMovement(cs);
     const runner = cs.find((c) => c !== destroyer)!;
-    await lock(runner, []);
-    await lock(destroyer, [], [runner.me.position!]);
-    await runner.waitPhase('GAME_OVER');
-    const host = cs[0];
-    const other = cs[1];
-    expect(await other.emit(C2S.playAgain, {})).toEqual({ ok: false, error: 'NOT_HOST' });
-    expect((await host.emit(C2S.playAgain, {})).ok).toBe(true);
-    const s = await other.waitPhase('COUNTDOWN');
-    expect(s.holes).not.toContain(cellKey(runner.states.find((x) => x.destruction)!.destruction!.targets[0]));
+    await setTargets(destroyer, [cellOf(runner.me.position!)]);
+    await runner.waitPhase('GAME_OVER', undefined, 8000);
+    expect(await cs[1].emit(C2S.playAgain, {})).toEqual({ ok: false, error: 'NOT_HOST' });
+    expect((await cs[0].emit(C2S.playAgain, {})).ok).toBe(true);
+    const s = await cs[1].waitPhase('COUNTDOWN');
+    expect(s.holes).toEqual([]);
     expect(s.players.every((p) => p.alive && p.inMatch)).toBe(true);
     expect(s.matchId).toBe(2);
-    await other.waitPhase('PLANNING', 1);
+    await cs[1].waitPhase('MOVEMENT', 1);
+  });
+});
+
+describe('anti-cheat', () => {
+  it('ignores input floods (speed hack): movement never runs ahead of real time', async () => {
+    const cs = await room(2, { gridSize: 8 }, 5);
+    await toMovement(cs);
+    const c = cs[0];
+    await sleep(100);
+    const t0 = Date.now();
+    const p0 = c.me.position!;
+    const dir = p0[0] < 4 ? 1 : -1;
+    for (let i = 0; i < 10; i++) c.socket.emit(C2S.moveInput, { round: 1, inputs: Array.from({ length: 12 }, () => c.input(dir, 0)) });
+    await sleep(200);
+    const snap = c.lastMove;
+    const elapsed = Date.now() - t0 + 300;
+    const maxTicks = Math.floor(elapsed / TICK_MS) + MOVE_CONFIG.inputBurst;
+    expect(Math.abs(snap.x - p0[0])).toBeLessThanOrEqual((maxTicks * SPEED * TICK_MS) / 1000 + 1e-6);
+    expect(snap.seq).toBeLessThan(60); // most of the 120 flooded inputs were dropped
+  });
+
+  it('rejects positions, out-of-range inputs and unknown fields; duplicate sequence numbers are ignored', async () => {
+    const cs = await room(2, { gridSize: 6 }, 4);
+    await toMovement(cs);
+    const c = cs[0];
+    expect(await c.emit(C2S.moveInput, { round: 1, inputs: [{ s: 1, x: 5, y: 0, r: false }] })).toEqual({ ok: false, error: 'BAD_PAYLOAD' });
+    expect(await c.emit(C2S.moveInput, { round: 1, inputs: [{ s: 1, x: 0, y: 0, r: false }], position: [0, 0] })).toEqual({ ok: false, error: 'BAD_PAYLOAD' });
+    expect(await c.emit(C2S.moveInput, { round: 1, inputs: [{ s: 1, x: 0, y: 0, r: false, px: 3 }] })).toEqual({ ok: false, error: 'BAD_PAYLOAD' });
+    expect(await c.emit(C2S.moveInput, { round: 2, inputs: [{ s: 1, x: 1, y: 0, r: false }] })).toEqual({ ok: false, error: 'WRONG_ROUND' });
+    expect(await c.emit(C2S.moveInput, { round: 1, inputs: Array.from({ length: 13 }, (_, i) => ({ s: i + 1, x: 0, y: 0, r: false })) })).toEqual({ ok: false, error: 'BAD_PAYLOAD' });
+    await sleep(200);
+    const dir = c.me.position![0] < 3 ? 1 : -1;
+    const batch = [{ s: 50, x: dir, y: 0, r: false }];
+    expect((await c.emit(C2S.moveInput, { round: 1, inputs: batch })).ok).toBe(true);
+    await sleep(100);
+    const once = c.lastMove;
+    expect(once.seq).toBe(50);
+    expect((await c.emit(C2S.moveInput, { round: 1, inputs: batch })).ok).toBe(true); // replayed duplicate
+    await sleep(100);
+    expect(c.lastMove.x).toBe(once.x);
+    expect(c.lastMove.seq).toBe(50);
   });
 });
