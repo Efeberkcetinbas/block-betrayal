@@ -37,7 +37,10 @@ describe('multiplayer information security', () => {
       [1.373, 5.229],
       [5.311, 5.187],
     ];
-    const target: [number, number] = [3, 3];
+    // A target cell nobody starts on, so its coordinates can only appear in a payload if the target leaks
+    // (start positions are integer cell centres and are legitimately public).
+    const starts = new Set([...startPositions.values()].map((p) => `${p[0]},${p[1]}`));
+    const target = ([[3, 3], [2, 4], [4, 2], [2, 2], [4, 4], [3, 5]] as [number, number][]).find((c) => !starts.has(`${c[0]},${c[1]}`))!;
     await setTargets(destroyer, [target]);
     await Promise.all(cs.map((c, i) => c.walkTo(spots[i])));
     const finals = new Map<string, Vec2>();
