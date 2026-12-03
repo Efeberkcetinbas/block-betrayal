@@ -1,24 +1,18 @@
 /**
  * Authoritative per-room game state machine:
  *
- * LOBBY → COUNTDOWN → ROLE_ASSIGNMENT → MOVEMENT → REVEAL → DESTRUCTION
- *       → ELIMINATION → ROUND_RESULT → (ROLE_ASSIGNMENT | GAME_OVER)
+ * LOBBY → COUNTDOWN → ROLE_ASSIGNMENT (observe) → MOVEMENT (secret) → FREEZE → REVEAL
+ *       → DANGER → COLLAPSE → ROUND_RESULT → (ROLE_ASSIGNMENT | GAME_OVER)
  *
  * The engine is transport-agnostic: it receives already-validated payload shapes and
  * emits PUBLIC state to everyone, PRIVATE state and live movement snapshots to one player
  * via EngineOutput. It owns the single round (phase) timer of a room; during MOVEMENT a
  * fixed-rate simulation tick drives bots and sends each player only their own position.
  */
-import {
-  BOT_NAMES,
-  DEFAULT_TIMINGS,
-  MAX_PLAYERS,
-  MAX_ROUNDS,
-  MIN_PLAYERS,
-  PLAYER_COLORS,
-  type PhaseTimings,
-} from '../constants';
-import { moveSecondsForRound, targetsForRound, type Rng } from '../rules';
+import { BOT_NAMES, DEFAULT_TIMINGS, MAX_PLAYERS, MIN_PLAYERS, PLAYER_COLORS, type PhaseTimings } from '../constants';
+import { type Rng } from '../rules';
+import { GameBalanceConfig } from '../balance';
+import { computeMoveSeconds, isMatchOverByLimit, pickAttackType, shouldStartSuddenDeath, shrinkRing, type TempoContext } from '../tempo';
 import { MOVE_CONFIG, TICK_MS, type MoveInput, type MoveRules } from '../movement';
 import type {
   Cell,
@@ -28,14 +22,16 @@ import type {
   MoveSnapshot,
   MapId,
   Phase,
+  PlayerStats,
   PrivateState,
   PublicRoomState,
   RankingEntry,
   RoomSettings,
+  RoundSummary,
   Vec2,
 } from '../types';
 import type { SettingsPatch } from '../schemas';
-import { BotManager, botViewFromPublic, type BotBrain } from './BotManager';
+import { BOT_PROFILES, BotManager, botViewFromPublic, type BotBrain, type BotProfile } from './BotManager';
 import type { Scheduler, TimerHandle } from './infra';
 import { MapManager, type Board } from './MapManager';
 import { RoleManager } from './RoleManager';
@@ -76,14 +72,19 @@ export const DEFAULT_SETTINGS: RoomSettings = {
   maxPlayers: MAX_PLAYERS,
   map: 'grass',
   gridSize: 7,
-  moveSeconds: 12,
+  moveSeconds: 0, // dynamic
   moveSpeed: MOVE_CONFIG.defaultSpeed,
   sprint: true,
   isPrivate: false,
-  suddenDeath: false,
+  suddenDeath: true,
+  attackMode: GameBalanceConfig.attacks.defaultMode,
+  targetLock: false,
+  botDifficulty: 'normal',
 };
 
-const ROUND_PHASES: Phase[] = ['ROLE_ASSIGNMENT', 'MOVEMENT', 'REVEAL', 'DESTRUCTION', 'ELIMINATION', 'ROUND_RESULT'];
+const emptyStats = (): PlayerStats => ({ roundsSurvived: 0, timesDestroyer: 0, eliminationsCaused: 0, blocksDestroyed: 0, selfHits: 0, fellOffEdge: 0 });
+
+const ROUND_PHASES: Phase[] = ['ROLE_ASSIGNMENT', 'MOVEMENT', 'FREEZE', 'REVEAL', 'DANGER', 'COLLAPSE', 'ROUND_RESULT'];
 
 export class GameEngine {
   readonly code: string;
@@ -99,6 +100,17 @@ export class GameEngine {
   current: RoundManager | null = null;
   destroyerHistory: DestroyerHistoryEntry[] = [];
   gameOver: GameOverData | null = null;
+  matchStartedAt: number | null = null;
+  suddenDeathActive = false;
+  suddenDeathRounds = 0;
+  /** Rounds in a row without eliminations. */
+  stallRounds = 0;
+  history: RoundSummary[] = [];
+  readonly stats = new Map<string, PlayerStats>();
+  targetLockAt: number | null = null;
+  /** Public observations for bots: distance each player moved per round (from revealed positions only). */
+  readonly observedMoves = new Map<string, number[]>();
+  private profiles = new Map<string, BotProfile>();
 
   private readonly scheduler: Scheduler;
   private readonly rng: Rng;
@@ -249,6 +261,18 @@ export class GameEngine {
     this.current = null;
     this.gameOver = null;
     this.destroyerHistory = [];
+    this.history = [];
+    this.stallRounds = 0;
+    this.suddenDeathActive = false;
+    this.suddenDeathRounds = 0;
+    this.targetLockAt = null;
+    this.stats.clear();
+    this.observedMoves.clear();
+    this.profiles.clear();
+    for (const m of participants) {
+      this.stats.set(m.id, emptyStats());
+      if (m.isBot) this.profiles.set(m.id, BOT_PROFILES[this.rng(BOT_PROFILES.length)]);
+    }
     const mapId = this.maps.resolveMap(this.settings.map);
     const size = this.maps.resolveSize(this.settings.gridSize, participants.length);
     this.board = this.maps.createBoard(mapId, size);
@@ -260,6 +284,7 @@ export class GameEngine {
       m.lobbyReady = m.isBot;
       m.position = [spawns[i][0], spawns[i][1]];
     });
+    this.matchStartedAt = this.scheduler.now() + this.timings.countdown;
     this.setPhase('COUNTDOWN', this.timings.countdown);
     return null;
   }
@@ -296,13 +321,18 @@ export class GameEngine {
     return this.current!.applyInputs(id, inputs, this.moveRules(), this.scheduler.now());
   }
 
-  /** Destroyer selects / changes the target block(s) until the movement time runs out. */
-  setTargets(id: string, round: number, targets: Cell[]): ErrorCode | null {
+  /** Destroyer places / moves / rotates / clears the attack until the movement time runs out. */
+  setTarget(id: string, round: number, anchor: Cell | null, rotation: number): ErrorCode | null {
     const err = this.movementCheck(id, round);
     if (err) return err;
-    const res = this.current!.setTargets(id, targets, this.board);
+    if (this.targetLockAt !== null && this.scheduler.now() >= this.targetLockAt && id === this.current!.destroyerId) return 'TARGET_LOCKED';
+    const res = this.current!.setTarget(id, anchor, rotation, this.board);
     if (!res) this.sendPrivate(id);
     return res;
+  }
+
+  matchSeconds(): number {
+    return this.matchStartedAt === null ? 0 : Math.max(0, (this.scheduler.now() - this.matchStartedAt) / 1000);
   }
 
   moveRules(): MoveRules {
@@ -365,12 +395,14 @@ export class GameEngine {
         return this.beginMovement();
       case 'MOVEMENT':
         return this.endMovement();
+      case 'FREEZE':
+        return this.beginReveal();
       case 'REVEAL':
-        return this.beginDestruction();
-      case 'DESTRUCTION':
-        return this.beginElimination();
-      case 'ELIMINATION':
-        return this.setPhase('ROUND_RESULT', this.timings.roundResult);
+        return this.setPhase('DANGER', this.timings.danger);
+      case 'DANGER':
+        return this.beginCollapse();
+      case 'COLLAPSE':
+        return this.endRound();
       case 'ROUND_RESULT':
         return this.nextRoundOrEnd();
       case 'GAME_OVER':
@@ -378,21 +410,46 @@ export class GameEngine {
     }
   }
 
+  private tempo(): TempoContext {
+    return {
+      alive: this.aliveIds().length,
+      board: this.board,
+      stallRounds: this.stallRounds,
+      matchSeconds: this.matchSeconds(),
+      round: this.round,
+      suddenDeath: this.suddenDeathActive,
+    };
+  }
+
   private beginRound() {
     const alive = this.aliveIds();
     if (alive.length <= 1) return this.endMatch();
     this.round++;
+    const ctx = this.tempo();
+    if (this.settings.suddenDeath && !this.suddenDeathActive && shouldStartSuddenDeath(ctx)) {
+      this.suddenDeathActive = true;
+      ctx.suddenDeath = true;
+    }
+    // Uniform, independent draw every round: the same player can be picked again.
     const destroyerId = this.roles.pickDestroyer(alive);
+    this.stats.get(destroyerId)!.timesDestroyer++;
     const starts = new Map<string, Vec2>();
     for (const id of alive) starts.set(id, this.members.get(id)!.position!);
+    if (this.suddenDeathActive) this.suddenDeathRounds++;
+    const sd = GameBalanceConfig.suddenDeath;
+    const shrinkNow = this.suddenDeathActive && sd.shrinkPlatform && (this.suddenDeathRounds - 1) % sd.shrinkEvery === 0;
+    const shrink = shrinkNow ? shrinkRing(this.board, alive.length) : [];
     this.current = new RoundManager(
       this.round,
       destroyerId,
-      targetsForRound(this.round, this.settings.suddenDeath),
-      moveSecondsForRound(this.settings.moveSeconds, this.round, this.settings.suddenDeath),
+      pickAttackType(this.settings.attackMode, this.suddenDeathActive, this.rng, alive.length),
+      computeMoveSeconds(ctx, this.settings.moveSeconds),
       starts,
+      shrink,
+      this.suddenDeathActive,
     );
-    // Everyone sees everyone's start position during this phase (public positions).
+    this.targetLockAt = null;
+    // Observation: everyone sees everyone's start position (and the announced shrink).
     this.setPhase('ROLE_ASSIGNMENT', this.timings.roleAssignment);
   }
 
@@ -404,14 +461,21 @@ export class GameEngine {
     const pub = this.publicState();
     for (const id of this.aliveIds()) {
       if (!this.members.get(id)!.isBot) continue;
-      const view = botViewFromPublic(pub, id, id === cur.destroyerId ? 'destroyer' : 'runner');
+      const isDestroyer = id === cur.destroyerId;
+      const view = botViewFromPublic(pub, id, isDestroyer ? 'destroyer' : 'runner', this.observedMoves);
       if (!view) continue;
-      const targets = this.bots.pickTargets(view);
-      if (targets.length) cur.setTargets(id, targets, this.board);
-      this.brains.set(id, this.bots.brain(view, cur.targets.length && id === cur.destroyerId ? cur.targets : [], cur.moveSeconds));
+      if (isDestroyer) {
+        const pick = this.bots.pickTarget(view, cur.attackType, this.settings.botDifficulty);
+        if (pick) cur.setTarget(id, pick.anchor, pick.rotation, this.board);
+      }
+      const avoid = [...cur.shrink, ...(isDestroyer && cur.target ? cur.target.cells : [])];
+      this.brains.set(id, this.bots.brain(view, avoid, cur.moveSeconds, this.profiles.get(id) ?? 'survivor', this.settings.botDifficulty));
     }
     cur.startMovement(this.scheduler.now());
-    this.setPhase('MOVEMENT', cur.moveSeconds * 1000);
+    const ms = cur.moveSeconds * 1000;
+    const lock = GameBalanceConfig.attacks.lockLastSeconds * 1000;
+    this.targetLockAt = this.settings.targetLock && lock > 0 ? this.scheduler.now() + ms - lock : null;
+    this.setPhase('MOVEMENT', ms);
     this.scheduleTick();
   }
 
@@ -440,6 +504,7 @@ export class GameEngine {
     this.scheduleTick();
   }
 
+  /** Time is up: the server locks every position. Nothing is public yet (FREEZE). */
   private endMovement() {
     const cur = this.current!;
     const outcome = cur.finalize(this.board, this.rng, this.aliveIds());
@@ -448,37 +513,77 @@ export class GameEngine {
       round: cur.round,
       playerId: cur.destroyerId,
       name: destroyer?.name ?? '—',
+      attackType: cur.attackType,
       targets: outcome.destruction.targets,
       autoTarget: outcome.autoTarget,
     });
-    // Movement is locked: everyone becomes visible at their true final position.
-    for (const [id, pos] of Object.entries(outcome.finals)) {
-      const m = this.members.get(id);
-      if (m) m.position = pos;
-    }
     this.brains.clear();
+    this.targetLockAt = null;
+    this.setPhase('FREEZE', this.timings.freeze);
+  }
+
+  /** Everyone becomes visible at their true final position. */
+  private beginReveal() {
+    const cur = this.current!;
+    for (const [id, pos] of Object.entries(cur.outcome!.finals)) {
+      const m = this.members.get(id);
+      if (!m) continue;
+      const start = cur.movers.has(id) ? m.position : null;
+      if (start) {
+        const list = this.observedMoves.get(id) ?? [];
+        list.push(Math.hypot(pos[0] - start[0], pos[1] - start[1]));
+        this.observedMoves.set(id, list.slice(-5));
+      }
+      m.position = pos;
+    }
     this.setPhase('REVEAL', this.timings.reveal);
   }
 
-  private beginDestruction() {
-    const outcome = this.current!.outcome!;
-    for (const t of outcome.destruction.targets) this.board.holes.add(`${t[0]},${t[1]}`);
-    this.setPhase('DESTRUCTION', this.timings.destruction);
+  private beginCollapse() {
+    const d = this.current!.outcome!.destruction;
+    for (const t of [...d.targets, ...d.shrink]) this.board.holes.add(`${t[0]},${t[1]}`);
+    this.setPhase('COLLAPSE', this.timings.collapse);
   }
 
-  private beginElimination() {
-    const outcome = this.current!.outcome!;
-    for (const id of [...outcome.reveal.fellDuringMove, ...outcome.destruction.eliminated]) {
+  /** Apply eliminations, stats and history, then show the round result. */
+  private endRound() {
+    const cur = this.current!;
+    const { reveal, destruction } = cur.outcome!;
+    const fallen = [...new Set([...reveal.fellDuringMove, ...destruction.eliminated])];
+    for (const id of fallen) {
       const m = this.members.get(id);
       if (!m) continue;
       m.alive = false;
       m.eliminatedRound = this.round;
     }
-    this.setPhase('ELIMINATION', this.timings.elimination);
+    for (const id of reveal.fellDuringMove) {
+      const st = this.stats.get(id);
+      if (st) st.fellOffEdge++;
+    }
+    const ds = this.stats.get(cur.destroyerId);
+    if (ds) {
+      ds.blocksDestroyed += destruction.targets.length;
+      ds.eliminationsCaused += destruction.eliminated.filter((id) => id !== cur.destroyerId).length;
+      if (destruction.eliminated.includes(cur.destroyerId)) ds.selfHits++;
+    }
+    for (const id of this.aliveIds()) {
+      const st = this.stats.get(id);
+      if (st) st.roundsSurvived++;
+    }
+    this.stallRounds = fallen.length ? 0 : this.stallRounds + 1;
+    this.history.push({
+      round: this.round,
+      attackType: cur.attackType,
+      suddenDeath: cur.suddenDeath,
+      eliminated: destruction.eliminated,
+      fellDuringMove: reveal.fellDuringMove,
+      blocksDestroyed: destruction.targets.length + destruction.shrink.length,
+    });
+    this.setPhase('ROUND_RESULT', this.timings.roundResult);
   }
 
   private nextRoundOrEnd() {
-    if (this.aliveIds().length <= 1 || this.round >= MAX_ROUNDS) return this.endMatch();
+    if (this.aliveIds().length <= 1 || isMatchOverByLimit(this.round, this.matchSeconds())) return this.endMatch();
     this.beginRound();
   }
 
@@ -495,24 +600,28 @@ export class GameEngine {
       const key = keyOf(m);
       if (key !== lastKey) place = i + 1;
       lastKey = key;
+      const stats = this.stats.get(m.id) ?? emptyStats();
       rankings.push({
         playerId: m.id,
         name: m.name,
         color: m.color,
         isBot: m.isBot,
         place,
-        roundsSurvived: m.alive ? this.round : Math.max(0, (m.eliminatedRound ?? 1) - 1),
+        roundsSurvived: stats.roundsSurvived,
         eliminatedRound: m.eliminatedRound,
+        stats: { ...stats },
       });
     });
     this.gameOver = {
       winnerId: winner?.id ?? null,
       draw: !winner,
       rounds: this.round,
+      durationMs: Math.round(this.matchSeconds() * 1000),
       rankings,
       destroyerHistory: this.destroyerHistory.map((h) => ({ ...h, name: this.members.get(h.playerId)?.name ?? h.name })),
     };
     this.current = null;
+    this.targetLockAt = null;
     this.setPhase('GAME_OVER', this.timings.gameOverAutoLobby);
   }
 
@@ -520,6 +629,9 @@ export class GameEngine {
     this.current = null;
     this.gameOver = null;
     this.round = 0;
+    this.history = [];
+    this.suddenDeathActive = false;
+    this.matchStartedAt = null;
     for (const m of this.members.values()) {
       m.inMatch = false;
       m.alive = false;

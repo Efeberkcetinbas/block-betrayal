@@ -66,4 +66,38 @@ test.describe('client UI', () => {
     expect(Math.hypot(x1 - x, y1 - y)).toBeGreaterThan(0.4);
     await p.close();
   });
+
+  test('camera: wheel zoom is smooth and clamped, zoom buttons work, platform stays framed', async ({ browser }) => {
+    const p = await newPlayer(browser, 'Cam');
+    await p.page.getByTestId('btn-practice').click();
+    await p.page.getByTestId('practice-start').click();
+    await waitMovement(p);
+    const zoom = () => p.page.evaluate(() => (window as unknown as { __bbZoom: number }).__bbZoom);
+    await expect.poll(zoom, { timeout: 5000 }).toBeGreaterThan(0.8);
+    const z0 = await zoom();
+    const box = (await p.page.locator('canvas').boundingBox())!;
+    await p.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    for (let i = 0; i < 4; i++) await p.page.mouse.wheel(0, -200);
+    await expect.poll(zoom, { timeout: 3000 }).toBeGreaterThan(z0 * 1.3);
+    for (let i = 0; i < 30; i++) await p.page.mouse.wheel(0, -400);
+    await p.page.waitForTimeout(800);
+    expect(await zoom()).toBeLessThanOrEqual(2.45); // clamped
+    for (let i = 0; i < 8; i++) await p.page.getByTestId('zoom-out').click();
+    await p.page.waitForTimeout(800);
+    expect(await zoom()).toBeLessThan(1.3);
+    await p.close();
+  });
+
+  test('settings: four quality levels and effect toggles, FPS counter can be shown', async ({ browser }) => {
+    const p = await newPlayer(browser, 'Gfx');
+    await p.page.getByTestId('btn-settings').click();
+    const quality = p.page.getByTestId('set-quality').getByRole('button');
+    await expect(quality).toHaveCount(4);
+    await quality.nth(2).click();
+    await p.page.getByTestId('set-show-fps').getByRole('button').nth(1).click();
+    const stored = await p.page.evaluate(() => JSON.parse(localStorage.getItem('block-betrayal-settings')!).state);
+    expect(stored.quality).toBe('high');
+    expect(stored.showFps).toBe(true);
+    await p.close();
+  });
 });

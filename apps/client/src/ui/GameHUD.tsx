@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { MOVE_CONFIG } from '@bb/shared';
+import { MOVE_CONFIG, ROTATIONS } from '@bb/shared';
 import { useT } from '../i18n';
-import { useGame } from '../store/game';
+import { serverNow, useGame } from '../store/game';
+import { useSettings } from '../store/settings';
 import { movement } from '../game/movement';
 import { viewState } from '../three/coords';
 import { audio } from '../audio/AudioManager';
@@ -23,7 +24,7 @@ const KEYMAP: Record<string, Dir> = {
   ArrowRight: 'right',
 };
 
-/** Held keys drive continuous movement; releasing stops it. */
+/** Held keys drive continuous movement; releasing stops it. R rotates the destroyer's attack. */
 function useKeyboard() {
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
@@ -33,6 +34,7 @@ function useKeyboard() {
         e.preventDefault();
         movement.keys.add(dir);
       } else if (e.key === 'Shift') movement.sprintHeld = true;
+      else if (!e.repeat && e.code === 'KeyR') useGame.getState().rotateAim();
       else if (!e.repeat && e.code === 'KeyQ') viewState.rotateRequest -= 1;
       else if (!e.repeat && e.code === 'KeyE') viewState.rotateRequest += 1;
     };
@@ -54,6 +56,7 @@ function useKeyboard() {
   }, []);
 }
 
+/** Top-center: big countdown + phase name; last-3-seconds warning. */
 function Timer() {
   const t = useT();
   const room = useGame((s) => s.room)!;
@@ -62,24 +65,25 @@ function Timer() {
   const moving = room.phase === 'MOVEMENT';
   const last = useRef(secs);
   useEffect(() => {
-    if (moving && secs !== last.current && secs <= 3 && secs > 0) audio.play('tick');
+    if (moving && secs !== last.current && secs <= 3 && secs > 0) {
+      audio.play('final3');
+      audio.setIntensity(3, room.suddenDeath);
+    }
     last.current = secs;
-  }, [secs, moving]);
+  }, [secs, moving, room.suddenDeath]);
+  const urgent = moving && secs <= 3;
   return (
     <div className="hud-top">
-      <div className="round-pill panel">
-        <span className="r">
-          {t.round} {Math.max(1, room.round)}
-        </span>
-        <span className={`timer${moving && secs <= 3 ? ' urgent' : ''}`} data-testid="timer">
-          {moving || room.phase === 'COUNTDOWN' ? secs : '—'}
+      <div className={`round-pill panel${urgent ? ' urgent' : ''}${room.suddenDeath ? ' sd' : ''}`}>
+        <span className={`timer${urgent ? ' urgent' : ''}`} data-testid="timer">
+          {moving || room.phase === 'COUNTDOWN' || room.phase === 'ROLE_ASSIGNMENT' ? Math.max(secs, 0) : '—'}
         </span>
         <span className="ph" data-testid="phase">
           {t.phase[room.phase]}
         </span>
         {moving && total > 0 && (
           <div className="timebar">
-            <i style={{ width: `${(remaining / total) * 100}%` }} />
+            <i style={{ width: `${Math.max(0, Math.min(1, remaining / total)) * 100}%` }} />
           </div>
         )}
       </div>
@@ -118,8 +122,7 @@ function Joystick() {
       dx /= len;
       dy /= len;
     }
-    // Small dead zone so a resting thumb does not drift.
-    const k = len < 0.15 ? 0 : 1;
+    const k = len < 0.15 ? 0 : 1; // dead zone
     movement.joystick = { x: dx * k, y: dy * k };
     setKnob({ x: dx, y: dy });
   };
@@ -154,6 +157,7 @@ function Joystick() {
 
 function SprintButton() {
   const t = useT();
+  const off = () => (movement.sprintHeld = false);
   return (
     <button
       className="sprint-btn"
@@ -162,58 +166,122 @@ function SprintButton() {
         e.preventDefault();
         movement.sprintHeld = true;
       }}
-      onPointerUp={() => (movement.sprintHeld = false)}
-      onPointerCancel={() => (movement.sprintHeld = false)}
-      onPointerLeave={() => (movement.sprintHeld = false)}
+      onPointerUp={off}
+      onPointerCancel={off}
+      onPointerLeave={off}
     >
       ⚡<span>{t.sprint}</span>
     </button>
   );
 }
 
-function MoveControls() {
+/** Bottom-left: stamina + the basic controls. */
+function MoveDock() {
+  const t = useT();
+  const room = useGame((s) => s.room)!;
+  return (
+    <div className="hud-bl panel" data-testid="move-controls">
+      {room.settings.sprint && <StaminaBar />}
+      <div className="hint-keys">
+        <span className="desk">
+          <kbd>W</kbd>
+          <kbd>A</kbd>
+          <kbd>S</kbd>
+          <kbd>D</kbd> {t.move}
+          {room.settings.sprint && (
+            <>
+              {' · '}
+              <kbd>Shift</kbd> {t.sprint}
+            </>
+          )}
+        </span>
+        <span className="touch">{t.joystickHint}</span>
+      </div>
+    </div>
+  );
+}
+
+/** Bottom-center: role info that only THIS player sees (from their private state). */
+function RolePanel() {
   const t = useT();
   const room = useGame((s) => s.room)!;
   const priv = useGame((s) => s.priv);
-  const draftTargets = useGame((s) => s.draftTargets);
-  useTick(150);
-  const isDestroyer = priv?.role === 'destroyer';
-  const fallen = movement.active && movement.state.fallen;
-  const pos = movement.active ? movement.state : null;
+  const draftTarget = useGame((s) => s.draftTarget);
+  const aimRotation = useGame((s) => s.aimRotation);
+  useTick(200);
+  const { remaining } = usePhaseRemaining();
+  if (movement.active && movement.state.fallen) return <div className="role-panel panel danger">💀 {t.youFellOff}</div>;
+  if (priv?.role === 'destroyer' && priv.round === room.round && priv.attackType) {
+    const locked = room.targetLockAt != null && serverNow() >= room.targetLockAt;
+    const rotations = ROTATIONS[priv.attackType];
+    return (
+      <div className="role-panel panel destroyer" data-testid="destroyer-strip">
+        <b>💀 {t.youAreDestroyer}</b>
+        <span className="attack-chip">
+          {t.attacks[priv.attackType]}
+          {rotations > 1 && (
+            <em>
+              {' '}
+              · ↻ {(aimRotation % rotations) + 1}/{rotations}
+            </em>
+          )}
+        </span>
+        <span className={draftTarget ? 'ok' : 'warn'} data-testid="target-status" data-set={String(!!draftTarget)}>
+          {locked ? `🔒 ${t.targetLockedLabel}` : draftTarget ? `✓ ${t.targetSet}` : t.targetNotSet}
+        </span>
+        <span className="hint">{t.targetHelp}</span>
+        {rotations > 1 && !locked && (
+          <Btn variant="ghost" size="small" onClick={() => useGame.getState().rotateAim()} data-testid="btn-rotate">
+            ↻ R
+          </Btn>
+        )}
+      </div>
+    );
+  }
   return (
-    <>
-      {isDestroyer && (
-        <div className="destroyer-strip" data-testid="destroyer-strip">
-          💀 {t.youAreDestroyer} · {draftTargets.length}/{priv!.maxTargets} {t.targetsChosen} · {t.clickToTarget}
-        </div>
-      )}
-      {fallen && <div className="status-strip danger">💀 {t.youFellOff}</div>}
-      <div className="hud-bottom panel" data-testid="move-controls">
-        {room.settings.sprint && <StaminaBar />}
-        <div className="hint-keys">
-          <span className="desk">
-            <kbd>W</kbd>
-            <kbd>A</kbd>
-            <kbd>S</kbd>
-            <kbd>D</kbd> {t.move}
-            {room.settings.sprint && (
-              <>
-                {' · '}
-                <kbd>Shift</kbd> {t.sprint}
-              </>
-            )}
-          </span>
-          <span className="touch">{t.joystickHint}</span>
-        </div>
+    <div className="role-panel panel runner" data-testid="runner-panel">
+      <b>🧭 {t.survive}</b>
+      <span className="hint">
+        {Math.ceil(remaining / 1000)}
+        {t.seconds} · {t.surviveSub}
+      </span>
+    </div>
+  );
+}
+
+function FpsMeter() {
+  useTick(500);
+  return (
+    <div className="fps panel" data-testid="fps" data-fps={viewState.fps}>
+      {viewState.fps} FPS
+    </div>
+  );
+}
+
+/** Spectators & eliminated players: what happened so far (all public, revealed data only). */
+function SpectatorPanel() {
+  const t = useT();
+  const room = useGame((s) => s.room)!;
+  const name = (id: string) => room.players.find((p) => p.id === id)?.name.replace(/^BOT /, '') ?? '—';
+  return (
+    <div className="spectator-panel panel" data-testid="spectator-panel">
+      <h3>👁 {t.roundHistory}</h3>
+      <div className="hist-list">
+        {[...room.history]
+          .reverse()
+          .slice(0, 6)
+          .map((h) => (
+            <div key={h.round} className="hist-row">
+              <span className="r">
+                {t.round} {h.round}
+              </span>
+              <span className="a">{t.attacks[h.attackType]}</span>
+              <span className="e">{[...h.eliminated, ...h.fellDuringMove].map(name).join(', ') || '—'}</span>
+            </div>
+          ))}
+        {!room.history.length && <div className="hint">—</div>}
       </div>
-      <div className="touch-controls">
-        <Joystick />
-        {room.settings.sprint && <SprintButton />}
-      </div>
-      {pos && (
-        <span data-testid="my-pos" data-x={pos.x.toFixed(3)} data-y={pos.y.toFixed(3)} data-size={room.gridSize} data-fallen={String(pos.fallen)} style={{ display: 'none' }} />
-      )}
-    </>
+    </div>
   );
 }
 
@@ -223,22 +291,37 @@ export function GameHUD() {
   const playerId = useGame((s) => s.playerId);
   const status = useGame((s) => s.status);
   const mode = useGame((s) => s.mode);
+  const showFps = useSettings((s) => s.showFps);
   const [settings, setSettings] = useState(false);
   useKeyboard();
   const me = room.players.find((p) => p.id === playerId);
   const participating = !!me && me.inMatch && me.alive;
+  const spectator = !participating && room.phase !== 'GAME_OVER';
   const total = room.players.filter((p) => p.inMatch).length;
   const connClass = mode === 'practice' ? '' : status === 'connected' ? '' : status === 'reconnecting' || status === 'connecting' ? 'warn' : 'bad';
+  const moving = participating && room.phase === 'MOVEMENT';
 
   return (
     <div className="ui" data-testid="game-hud">
       <Timer />
       <div className="hud-tl">
-        <div className="alive-pill panel" data-testid="alive-count">
-          👤 <b>{room.aliveCount}</b>/{total} {t.alive}
+        <div className="info-pill panel" data-testid="alive-count">
+          <span className="round">
+            {t.round} <b>{Math.max(1, room.round)}</b>
+          </span>
+          <span>
+            👤 <b className="alive">{room.aliveCount}</b>/{total}
+          </span>
+          {room.round > 0 && (
+            <span className="attack" data-testid="attack-type" data-type={room.attackType}>
+              💥 {t.attacks[room.attackType]}
+            </span>
+          )}
+          {room.suddenDeath && <span className="sd-chip">⚠ {t.suddenDeathTitle}</span>}
         </div>
       </div>
       <div className="hud-tr">
+        {showFps && <FpsMeter />}
         <div className={`conn panel ${connClass}`} title={t.connected}>
           <i />
           <span>{mode === 'practice' ? t.offline : status === 'connected' ? t.connected : t.reconnecting}</span>
@@ -250,9 +333,9 @@ export function GameHUD() {
           🚪
         </Btn>
       </div>
-      <div className="hud-left panel">
+      <div className="hud-right panel">
         <h3>
-          {t.players} <span style={{ color: 'var(--green)' }}>{room.aliveCount}</span>
+          {spectator ? t.remaining : t.players} <span style={{ color: 'var(--green)' }}>{room.aliveCount}</span>
         </h3>
         <div className="plist">
           {room.players.map((p) => (
@@ -263,6 +346,7 @@ export function GameHUD() {
           ))}
         </div>
       </div>
+      {spectator && room.round > 0 && <SpectatorPanel />}
       <div className="cam-btns">
         <Btn variant="ghost" size="small" className="icon" onClick={() => (viewState.rotateRequest -= 1)} aria-label={t.rotateCam}>
           ⟲
@@ -270,11 +354,35 @@ export function GameHUD() {
         <Btn variant="ghost" size="small" className="icon" onClick={() => (viewState.rotateRequest += 1)} aria-label={t.rotateCam}>
           ⟳
         </Btn>
+        <Btn variant="ghost" size="small" className="icon" onClick={() => (viewState.zoomRequest = 1)} aria-label={t.zoom} data-testid="zoom-in">
+          ＋
+        </Btn>
+        <Btn variant="ghost" size="small" className="icon" onClick={() => (viewState.zoomRequest = -1)} aria-label={t.zoom} data-testid="zoom-out">
+          －
+        </Btn>
       </div>
-      {participating && room.phase === 'MOVEMENT' && <MoveControls />}
+      {moving && (
+        <>
+          <MoveDock />
+          <RolePanel />
+          <div className="touch-controls">
+            <Joystick />
+            {room.settings.sprint && <SprintButton />}
+          </div>
+          <MyPos size={room.gridSize} />
+        </>
+      )}
       <Overlays />
       {room.phase === 'GAME_OVER' && <GameOver />}
       {settings && <SettingsModal onClose={() => setSettings(false)} />}
     </div>
   );
+}
+
+/** Own predicted position (exposed for automated tests; never anyone else's). */
+function MyPos({ size }: { size: number }) {
+  useTick(100);
+  if (!movement.active) return null;
+  const p = movement.state;
+  return <span data-testid="my-pos" data-x={p.x.toFixed(3)} data-y={p.y.toFixed(3)} data-size={size} data-fallen={String(p.fallen)} style={{ display: 'none' }} />;
 }

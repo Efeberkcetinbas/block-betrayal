@@ -11,9 +11,10 @@
 import type { Phase, PrivateState, PublicPlayer, PublicRoomState } from '../types';
 import type { GameEngine } from './GameEngine';
 
-const REVEAL_VISIBLE: Phase[] = ['REVEAL', 'DESTRUCTION', 'ELIMINATION', 'ROUND_RESULT'];
-const DESTRUCTION_VISIBLE: Phase[] = ['DESTRUCTION', 'ELIMINATION', 'ROUND_RESULT'];
-const ROLE_VISIBLE: Phase[] = ['ROLE_ASSIGNMENT', 'MOVEMENT', 'REVEAL', 'DESTRUCTION', 'ELIMINATION', 'ROUND_RESULT'];
+/** FREEZE is deliberately excluded: positions are locked but not yet public. */
+const REVEAL_VISIBLE: Phase[] = ['REVEAL', 'DANGER', 'COLLAPSE', 'ROUND_RESULT'];
+const DESTRUCTION_VISIBLE: Phase[] = ['DANGER', 'COLLAPSE', 'ROUND_RESULT'];
+const ROLE_VISIBLE: Phase[] = ['ROLE_ASSIGNMENT', 'MOVEMENT', 'FREEZE', 'REVEAL', 'DANGER', 'COLLAPSE', 'ROUND_RESULT'];
 
 export const StateSerializer = {
   toPublic(engine: GameEngine, now: number): PublicRoomState {
@@ -51,8 +52,13 @@ export const StateSerializer = {
       holes: [...engine.board.holes].sort(),
       players,
       aliveCount: aliveIds.length,
-      targetsThisRound: cur?.maxTargets ?? 1,
+      attackType: cur?.attackType ?? 'single',
       moveSecondsThisRound: cur?.moveSeconds ?? engine.settings.moveSeconds,
+      suddenDeath: engine.suddenDeathActive,
+      shrink: cur && engine.isRoundPhase() ? cur.shrink.map((c) => [c[0], c[1]] as const) : [],
+      targetLockAt: engine.phase === 'MOVEMENT' ? engine.targetLockAt : null,
+      matchStartedAt: engine.matchStartedAt,
+      history: structuredClone(engine.history),
       reveal: outcome && REVEAL_VISIBLE.includes(engine.phase) ? structuredClone(outcome.reveal) : null,
       destruction: outcome && DESTRUCTION_VISIBLE.includes(engine.phase) ? structuredClone(outcome.destruction) : null,
       gameOver: engine.phase === 'GAME_OVER' && engine.gameOver ? structuredClone(engine.gameOver) : null,
@@ -69,8 +75,8 @@ export const StateSerializer = {
       playerId,
       round: engine.round,
       role: participates ? (isDestroyer ? 'destroyer' : 'runner') : null,
-      targets: isDestroyer ? cur!.targets.map((c) => [c[0], c[1]] as const) : [],
-      maxTargets: isDestroyer ? cur!.maxTargets : 0,
+      attackType: isDestroyer ? cur!.attackType : null,
+      target: isDestroyer && cur!.target ? structuredClone(cur!.target) : null,
     };
   },
 };

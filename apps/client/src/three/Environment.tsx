@@ -3,8 +3,9 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { Stars } from '@react-three/drei';
 import * as THREE from 'three';
 import { WORLDS, type MapId, type WorldDef } from '@bb/shared';
+import { useSettings } from '../store/settings';
 
-export function Environment({ mapId, shadows, extent }: { mapId: MapId; shadows: boolean; extent: number }) {
+export function Environment({ mapId, shadows, extent, particleScale = 1 }: { mapId: MapId; shadows: boolean; extent: number; particleScale?: number }) {
   const w = WORLDS[mapId];
   const { scene } = useThree();
   useEffect(() => {
@@ -25,8 +26,8 @@ export function Environment({ mapId, shadows, extent }: { mapId: MapId; shadows:
         intensity={w.light.sun}
         color={w.light.sunColor}
         castShadow={shadows}
-        shadow-mapSize-width={1024}
-        shadow-mapSize-height={1024}
+        shadow-mapSize-width={useSettings.getState().quality === 'ultra' ? 2048 : 1024}
+        shadow-mapSize-height={useSettings.getState().quality === 'ultra' ? 2048 : 1024}
         shadow-camera-left={-extent}
         shadow-camera-right={extent}
         shadow-camera-top={extent}
@@ -34,7 +35,7 @@ export function Environment({ mapId, shadows, extent }: { mapId: MapId; shadows:
         shadow-bias={-0.0005}
       />
       <Sea world={w} />
-      <Particles world={w} extent={extent} />
+      {particleScale > 0 && <Particles world={w} extent={extent} scale={particleScale} />}
     </>
   );
 }
@@ -245,8 +246,9 @@ function Dunes({ world }: { world: WorldDef }) {
   );
 }
 
-function Particles({ world, extent }: { world: WorldDef; extent: number }) {
-  const { kind, color, count } = world.particles;
+function Particles({ world, extent, scale }: { world: WorldDef; extent: number; scale: number }) {
+  const { kind, color } = world.particles;
+  const count = Math.max(8, Math.round(world.particles.count * scale));
   const ref = useRef<THREE.Points>(null);
   const data = useMemo(() => {
     const pos = new Float32Array(count * 3);

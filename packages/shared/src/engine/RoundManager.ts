@@ -1,11 +1,5 @@
-import {
-  cellKey,
-  resolveDestruction,
-  validateTargets,
-  walkableCells,
-  type BoardInfo,
-  type Rng,
-} from '../rules';
+import { cellKey, resolveDestruction, type BoardInfo, type Rng } from '../rules';
+import { resolveAttack, validPlacements, type AttackType } from '../attacks';
 import { MOVE_CONFIG, TICK_MS, initialMoveState, quantize, stepMovement, type MoveInput, type MoveRules, type MoveState } from '../movement';
 import type { Cell, DestructionData, ErrorCode, MoveSnapshot, RevealData, Vec2 } from '../types';
 
@@ -30,18 +24,27 @@ export interface RoundOutcome {
  * Holds the secrets of exactly one round: who the destroyer is, everyone's live position
  * and the target(s). Nothing here is broadcast until the serializer allows it.
  */
+export interface TargetChoice {
+  anchor: Cell;
+  rotation: number;
+  cells: Cell[];
+}
+
 export class RoundManager {
   readonly movers = new Map<string, MoverState>();
-  targets: Cell[] = [];
+  target: TargetChoice | null = null;
   outcome: RoundOutcome | null = null;
   movementStartedAt = 0;
 
   constructor(
     readonly round: number,
     readonly destroyerId: string,
-    readonly maxTargets: number,
+    readonly attackType: AttackType,
     readonly moveSeconds: number,
     starts: ReadonlyMap<string, Vec2>,
+    /** Announced sudden-death shrink (collapses together with the attack). */
+    readonly shrink: Cell[] = [],
+    readonly suddenDeath = false,
   ) {
     for (const [id, p] of starts) {
       this.movers.set(id, { state: initialMoveState(p[0], p[1]), lastSeq: 0, applied: 0, dirty: true });
@@ -86,11 +89,16 @@ export class RoundManager {
     return { round: this.round, seq: m.lastSeq, ...s };
   }
 
-  setTargets(id: string, targets: readonly Cell[], board: BoardInfo): ErrorCode | null {
+  /** The destroyer places (or clears, with anchor = null) their attack. Full replacement → idempotent. */
+  setTarget(id: string, anchor: Cell | null, rotation: number, board: BoardInfo): ErrorCode | null {
     if (id !== this.destroyerId) return 'NOT_DESTROYER';
-    const check = validateTargets(targets, board, this.maxTargets);
-    if (!check.ok) return check.error;
-    this.targets = targets.map((c) => [c[0], c[1]] as const);
+    if (anchor === null) {
+      this.target = null;
+      return null;
+    }
+    const res = resolveAttack(this.attackType, anchor, rotation, board);
+    if (!res.ok) return 'INVALID_TARGET';
+    this.target = { anchor: [anchor[0], anchor[1]], rotation, cells: res.cells };
     return null;
   }
 
@@ -107,22 +115,24 @@ export class RoundManager {
       if (m.state.fallen) fellDuringMove.push(id);
       else standing[id] = [s.x, s.y];
     }
-    const chosen = [...this.targets];
     let autoTarget = false;
-    if (chosen.length < this.maxTargets) {
-      const taken = new Set(chosen.map(cellKey));
-      const pool = walkableCells(board).filter((c) => !taken.has(cellKey(c)));
-      while (chosen.length < this.maxTargets && pool.length) {
-        chosen.push(pool.splice(rng(pool.length), 1)[0]);
+    // Re-resolve against the final board; a missing target becomes a random valid placement.
+    let cells = this.target ? (resolveAttack(this.attackType, this.target.anchor, this.target.rotation, board) as { ok: boolean; cells?: Cell[] }).cells ?? [] : [];
+    if (!cells.length) {
+      const options = validPlacements(this.attackType, board);
+      if (options.length) {
+        const pick = options[rng(options.length)];
+        this.target = pick;
+        cells = pick.cells;
         autoTarget = true;
       }
     }
-    this.targets = chosen;
-    const after = { size: board.size, holes: new Set([...board.holes, ...chosen.map(cellKey)]) };
+    const shrink = this.shrink.filter(([x, y]) => !board.holes.has(`${x},${y}`));
+    const after = { size: board.size, holes: new Set([...board.holes, ...cells.map(cellKey), ...shrink.map(cellKey)]) };
     this.outcome = {
       finals,
       reveal: { round: this.round, finals, fellDuringMove: fellDuringMove.sort() },
-      destruction: { round: this.round, targets: chosen, eliminated: resolveDestruction(standing, after) },
+      destruction: { round: this.round, targets: cells, shrink, eliminated: resolveDestruction(standing, after) },
       autoTarget,
     };
     return this.outcome;

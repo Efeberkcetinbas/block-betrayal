@@ -44,6 +44,8 @@ class MovementController {
   joystick = { x: 0, y: 0 };
   sprintHeld = false;
   onStep: (() => void) | null = null;
+  /** Fired once when a sprint burst starts (local feedback only). */
+  onSprintStart: (() => void) | null = null;
   corrections = 0;
 
   start(round: number, x: number, y: number, rules: MoveRules, sink: MoveSink) {
@@ -142,6 +144,7 @@ class MovementController {
     const input = this.sampleInput();
     this.prev = this.state;
     this.state = stepMovement(this.state, input, this.rules);
+    if (this.state.sprinting && !this.prev.sprinting) this.onSprintStart?.();
     this.lastTick = performance.now();
     this.pending.push(input);
     this.outbox.push(input);

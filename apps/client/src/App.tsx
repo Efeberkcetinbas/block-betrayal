@@ -106,9 +106,10 @@ export function App() {
     if (sessionStore.get()) void useGame.getState().ensureOnline();
   }, []);
 
+  const inGame = !!room && room.phase !== 'LOBBY';
   useEffect(() => {
-    audio.setMusic(!room);
-  }, [room]);
+    audio.setMusicMode(inGame ? 'game' : 'menu');
+  }, [inGame]);
 
   const sceneMode = !room ? 'menu' : room.phase === 'LOBBY' ? 'lobby' : 'game';
 

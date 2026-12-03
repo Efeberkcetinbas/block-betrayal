@@ -23,9 +23,10 @@ import { createGameServer, type GameServer } from '../../apps/server/src/createS
 export const FAST: Partial<PhaseTimings> = {
   countdown: 150,
   roleAssignment: 120,
+  freeze: 40,
   reveal: 60,
-  destruction: 80,
-  elimination: 40,
+  danger: 50,
+  collapse: 80,
   roundResult: 80,
   gameOverAutoLobby: 60_000,
 };
@@ -248,8 +249,8 @@ export async function makeRoom(url: string, n: number, settings: Record<string, 
 }
 
 /** Host starts (round 1); everyone waits for MOVEMENT of `round`. Returns the destroyer client. */
-export async function toMovement(clients: TestClient[], round = 1) {
-  if (round === 1) {
+export async function toMovement(clients: TestClient[], round = 1, start = round === 1) {
+  if (start) {
     const r = await clients[0].emit(C2S.startMatch, {});
     if (!r.ok) throw new Error(`start failed ${r.error}`);
   }
@@ -261,8 +262,14 @@ export async function toMovement(clients: TestClient[], round = 1) {
   return { destroyer: destroyers[0], destroyers };
 }
 
+/** Place (or move) the destroyer's attack: anchor + rotation. `null` clears it. */
+export function setTarget(c: TestClient, anchor: Cell | null, rotation = 0) {
+  return c.emit(C2S.setTargets, { round: c.state.round, anchor, rotation });
+}
+
+/** Back-compat helper for single-block attacks (classic mode). */
 export function setTargets(c: TestClient, targets: Cell[]) {
-  return c.emit(C2S.setTargets, { round: c.state.round, targets });
+  return setTarget(c, targets[0] ?? null, 0);
 }
 
 /** Center of the block a position is on. */

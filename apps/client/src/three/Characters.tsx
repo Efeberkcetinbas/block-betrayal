@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import type { PublicPlayer } from '@bb/shared';
 import { movement } from '../game/movement';
 import { useGame } from '../store/game';
-import { CRUMBLE_BREAK_AT } from './Board';
+import { COLLAPSE_BREAK_AT } from './Board';
 import { cellToWorld } from './coords';
 
 // Shared geometries (one set for every character).
@@ -124,7 +124,8 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
     let falling = false;
     let fallT = 0;
 
-    const live = isMe && room.phase === 'MOVEMENT' && movement.active;
+    // During FREEZE the public position is not updated yet: keep drawing my locked local state.
+    const live = isMe && ((room.phase === 'MOVEMENT' && movement.active) || (room.phase === 'FREEZE' && movement.round === room.round));
     if (live) {
       const r = movement.renderState();
       px = r.x;
@@ -145,9 +146,10 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
       falling = true;
       fallT = elapsed / 1000;
     }
-    // Players whose block crumbles fall when it breaks.
-    if (room.phase === 'DESTRUCTION' && room.destruction?.eliminated.includes(player.id)) {
-      const tf = elapsed / 1000 - CRUMBLE_BREAK_AT;
+    // Players who lose their support fall the moment the blocks break.
+    if (room.phase === 'DANGER' && room.destruction?.eliminated.includes(player.id)) px += Math.sin(t * 30) * 0.012;
+    if (room.phase === 'COLLAPSE' && room.destruction?.eliminated.includes(player.id) && !room.reveal?.fellDuringMove.includes(player.id)) {
+      const tf = elapsed / 1000 - COLLAPSE_BREAK_AT;
       if (tf > 0) {
         falling = true;
         fallT = tf;
@@ -181,7 +183,9 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
     g.position.set(wx, y, wz);
     g.rotation.set(falling ? spin * 0.6 : 0, a.facing, falling ? spin * 0.3 : 0);
     if (lean.current) lean.current.rotation.x = falling ? 0 : (sprinting ? 0.28 : 0.12) * Math.min(1, a.speed / 2.6) * (a.amp > 0.05 ? 1 : 0);
-    g.visible = y > -14;
+    // Someone who already fell during the reveal stays gone for the rest of the round.
+    const goneEarly = room.phase !== 'REVEAL' && room.phase !== 'MOVEMENT' && room.phase !== 'FREEZE' && !!room.reveal?.fellDuringMove.includes(player.id);
+    g.visible = y > -14 && !goneEarly;
     animateLimbs(refs.current, a.stride, a.amp, t, victory, falling);
   });
 

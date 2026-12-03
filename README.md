@@ -22,7 +22,16 @@ belirir, hedef blok parçalanır ve üstündeki herkes — ebe dahil — düşer
 | Client-side prediction + server reconciliation, 20 Hz sabit tick, input sequence numaraları | ✅ |
 | Hız/teleport hilesi engeli: istemci sadece input gönderir, sunucu gerçek zamandan hızlı input uygulamaz | ✅ test edildi |
 | Gizli ebe, görünmez hareket, ebenin fareyle hedef seçimi, eş zamanlı reveal, blok yıkımı, destek tabanlı elenme | ✅ |
-| State machine: `LOBBY → COUNTDOWN → ROLE_ASSIGNMENT → MOVEMENT → REVEAL → DESTRUCTION → ELIMINATION → ROUND_RESULT → NEXT_ROUND / GAME_OVER` | ✅ |
+| State machine: `LOBBY → COUNTDOWN → ROLE_ASSIGNMENT (gözlem) → MOVEMENT → FREEZE → REVEAL → DANGER → COLLAPSE → ROUND_RESULT → NEXT_ROUND / GAME_OVER` | ✅ |
+| **Saldırı şekilleri** (deneysel, oda ayarı): Single, Double, Triple, Square, Cross, Diagonal — tür herkese açık, yer + `R` ile dönüş gizli; hover önizleme, geçersiz yerleşim uyarısı, tekrar tıklayınca taşıma, isteğe bağlı son 2 sn hedef kilidi | ✅ |
+| **Dinamik tur süresi** (`GameBalanceConfig`): 7–10 oyuncu 12 sn, 4–6 → 9 sn, 2–3 → 6 sn; tıkanan maç, dar alan ve geç maç süreyi kısaltır | ✅ |
+| **Sudden Death:** tıkanan turlardan/5 dk'dan sonra; uyarı, 5 sn turlar, büyük saldırılar, bir tur önceden turuncu ile duyurulan kenar küçülmesi, final düellosunda orta boy saldırılar; sert maç sonu limiti | ✅ |
+| Reveal sekansı: FREEZE → REVEAL → DANGER (kırmızı yanıp sönme, kalp atışı) → COLLAPSE (çatlama, parçalanma, toz, kontrollü sarsıntı) → düşüş → tur sonucu mesajları | ✅ |
+| Kamera: kalan platformu çerçeveler (küçüldükçe yakınlaşır), hareket ederken oyuncuya kayar, kontrollü tekerlek/buton zoom, isteğe bağlı sinematik efektler | ✅ |
+| Bot profilleri (Aggressive/Defensive/Trickster/Camper/Survivor/Unpredictable) + Kolay/Normal/Zor; yalnızca public bilgi | ✅ |
+| Grafik: Low/Medium/High/Ultra, gölge/parçacık/kamera efekti anahtarları, FPS sayacı | ✅ |
+| Maç sonu: süre, tur sayısı, hayatta kalınan tur, elemeler, ebe olma, yıkılan blok, kendi saldırısında düşme; izleyici modu: tur geçmişi | ✅ |
+| Denge simülatörü: `npm run simulate` (gerçek motor, sanal saat) → [docs/BALANCE-REPORT.md](docs/BALANCE-REPORT.md) | ✅ |
 | Gizlilik ağ seviyesinde: hareket sırasında başkalarının konumu, rolü ve hedef **hiçbir istemciye gönderilmez** | ✅ test edildi |
 | Oda sistemi: oluştur, 6 haneli kodla katıl, davet linki, açık oda listesi, özel oda, Quick Play, hazır, ayrıl, oda sahibi devri | ✅ |
 | Oda ayarları: maks. oyuncu, harita / rastgele, harita boyutu (Otomatik/5–8), hareket süresi, yürüme hızı, sprint aç/kapa, gizlilik, sudden-death, botlar | ✅ |
@@ -35,7 +44,7 @@ belirir, hedef blok parçalanır ve üstündeki herkes — ebe dahil — düşer
 | Türkçe / İngilizce arayüz, geçilebilir öğretici, Nasıl Oynanır | ✅ |
 | Özgün sentezlenmiş müzik ve efektler (Web Audio), ses seviyeleri, autoplay uyumlu | ✅ |
 | Rate limiting, Zod payload doğrulama, CORS, isim kontrolü, reconnect token, idempotent mesajlar | ✅ |
-| Vitest (49 test) + Playwright (6 E2E, bağımsız browser context'leri) | ✅ |
+| Vitest (63 test) + Playwright (12 E2E, bağımsız browser context'leri) | ✅ |
 | GitHub Actions: CI + GitHub Pages deploy · Render blueprint | ✅ |
 
 Hesap gerekmez; takma ad tarayıcıda saklanır. Lisanslı asset, ücretli API veya veritabanı kullanılmaz.
@@ -115,24 +124,24 @@ Test amaçlı farklı bir backend: `...?server=https://baska-sunucu.example.com`
 
 ## 🎮 Nasıl oynanır
 
-1. **Başlangıç + gizli rol (≈3 sn):** Herkes birbirinin başlangıç yerini kısa süre görür. Hayatta kalanlardan biri
-   rastgele ebe olur: ebe ekranında *YOU ARE THE DESTROYER*, diğerlerinde *CHOOSE YOUR PATH* yazar.
-2. **Gizli serbest hareket (varsayılan 12 sn):** Diğer oyuncular tamamen görünmez olur. Karakterini WASD ile
-   istediğin kadar blok yürüt, `Shift` ile sprint at (stamina sınırlı). Kenardan ya da bir boşluğa yürürsen düşersin,
-   ama bunu tur sonuna kadar kimse öğrenmez.
-3. **Ebe hedef seçer:** Hareket ederken fareyle (mobilde dokunarak) yok edeceği bloğu seçer ve süre bitene kadar
-   değiştirebilir. Kırmızı işaret sadece ebenin ekranında görünür.
-4. **REVEAL!** Süre biter, hareketler sunucuda kilitlenir ve herkes gerçek son konumunda belirir. Kimse kaçamaz.
-5. **Yıkım:** ~1 sn sonra hedef blok kırmızı parlar, çatlar ve düşer. Ayağının altında artık blok kalmayan herkes
-   düşer (ebe dahil). Komşu bloğa hâlâ basan kurtulur. Yıkılan bloklar geri gelmez.
-6. Son kalan kazanır; herkes aynı turda düşerse **beraberlik**.
+1. **Gözlem (2 sn):** Herkes birbirinin başlangıç yerini görür; kimse hareket edemez. Bu turun **saldırı türü**
+   (ör. *Single Strike*) herkese açıktır. Biri gizlice ebe olur (aynı oyuncu tekrar ebe olabilir).
+2. **Gizli serbest hareket (dinamik süre, 6–12 sn):** Diğer oyuncular tamamen görünmez olur. WASD ile istediğin kadar
+   yürü, `Shift` ile sprint at. Kenardan ya da boşluğa yürürsen düşersin ama bunu tur sonuna kadar kimse öğrenmez.
+3. **Ebe saldırısını yerleştirir:** hareket ederken fareyle önizler, `R` ile döndürür, tıklayarak yerleştirir,
+   tekrar tıklayarak taşır. Yerleşim sadece ebenin ekranında görünür. Seçmezse sunucu rastgele yerleştirir.
+4. **FREEZE → REVEAL:** süre biter, herkes donar; ardından herkes gerçek son konumunda belirir.
+5. **DANGER → COLLAPSE:** hedef bloklar kırmızı yanıp söner, sonra çatlayıp düşer. Altında blok kalmayan herkes düşer
+   (ebe dahil). Komşu bloğa hâlâ basan kurtulur. Yıkılan bloklar geri gelmez.
+6. **Sudden Death:** maç tıkanırsa turlar kısalır, saldırılar büyür ve platformun kenarı **bir tur önceden turuncu ile
+   duyurularak** küçülür. Son kalan kazanır; kalanların hepsi aynı anda düşerse **beraberlik**.
 
 **Kontroller:**
-- PC: `WASD`/oklar basılı tut = hareket · `Shift` = sprint · ebe: bloğa tıkla = hedef · `Q`/`E` veya sağ tık sürükle = kamerayı döndür · tekerlek = yakınlaştır.
+- PC: `WASD`/oklar basılı tut = hareket · `Shift` = sprint · ebe: fareyle önizle, `R` = döndür, tıkla = yerleştir/taşı · `Q`/`E` veya sağ tık sürükle = kamerayı döndür · tekerlek veya ＋/－ = yakınlaştır.
 - Mobil: sol alttaki joystick = hareket · ⚡ butonu = sprint · ebe: bloğa dokun · iki parmak = döndür/yakınlaştır.
 
-Hızlar (yürüme 2,0 / 2,6 / 3,2 blok/sn, sprint 1,5×, 3 sn stamina, yenilenme) tek bir yerden yönetilir:
-`packages/shared/src/movement.ts` → `MOVE_CONFIG`.
+Tüm denge değerleri (hızlar 2,2 / 2,7 / 3,2 blok/sn, sprint 1,5×, 3 sn stamina, tur süreleri, faz süreleri,
+saldırı ağırlıkları, Sudden Death eşikleri, maç limitleri) tek bir yerde: `packages/shared/src/balance.ts` → `GameBalanceConfig`.
 
 ---
 
@@ -147,7 +156,8 @@ packages/
 tests/
   integration/  Vitest + gerçek socket.io-client istemcileri
   e2e/          Playwright, bağımsız browser context'leri
-docs/       ARCHITECTURE.md · SECURITY.md · TEST-REPORT.md
+docs/       ARCHITECTURE.md · SECURITY.md · TEST-REPORT.md · BALANCE-REPORT.md
+tools/      simulate.ts (bot-only denge simülatörü)
 ```
 
 Sorumluluklar ayrı modüllerde: `GameEngine` (state machine + tek yetkili zamanlayıcı), `RoundManager`,
@@ -167,11 +177,11 @@ Ayrıntılar: [docs/SECURITY.md](docs/SECURITY.md).
 
 ## 🧪 Test sonuçları
 
-Son çalıştırma ([docs/TEST-REPORT.md](docs/TEST-REPORT.md)): **Vitest 49/49 ✅**, **Playwright 6/6 ✅**, production build ✅.
-Kapsam: WASD ile kesintisiz hareket, sınırsız adım, çapraz hız, sprint/stamina, platformdan ve yıkılmış bloğa düşme,
-gizli konumların ağdan sızmaması, süre sonunda kilit, doğru konumlarda reveal, ebenin kendi hedefinde düşmesi,
-çoklu elenme, beraberlik, hız/teleport hilesi, 2 ve 10 gerçek oyuncu, 11. oyuncu reddi, yeniden bağlanma,
-spectator güvenliği, mobil joystick, CORS, rate limit.
+Son çalıştırma ([docs/TEST-REPORT.md](docs/TEST-REPORT.md)): **Vitest 63/63 ✅** (3 ardışık koşu), **Playwright 12/12 ✅**, production build ✅.
+Kapsam: saldırı şekilleri + dönüş + gizli yerleşim, hedef kilidi, ebenin kendi saldırısında düşmesi, FREEZE→REVEAL→DANGER→COLLAPSE
+sırası ve faz bazlı gizlilik, Sudden Death + duyurulu küçülme, maç sonu istatistikleri, gizli konum/hedeflerin ağdan sızmaması
+(2, 3, 5 ve 10 gerçek istemci), izleyici güvenliği, hız hilesi, yeniden bağlanma, kamera zoom, mobil joystick, grafik ayarları.
+Denge: 3000 + 1800 bot maçı → [docs/BALANCE-REPORT.md](docs/BALANCE-REPORT.md) (bot simülasyonu gerçek oyuncu testinin yerini tutmaz).
 
 ---
 
@@ -186,10 +196,13 @@ spectator güvenliği, mobil joystick, CORS, rate limit.
 ## English summary
 
 Block Betrayal is a real-time 3D multiplayer party game for 2–10 players (React, Three.js/R3F, Zustand, Node.js,
-Express, Socket.IO). Each round a hidden **destroyer** secretly clicks one block to destroy while everyone moves
-freely and invisibly with WASD (Shift to sprint, limited stamina) for 12 seconds. When time is up everyone appears at
-their true position and whoever stands on the target falls — including the destroyer. Movement is server-authoritative
-(inputs only, client-side prediction + reconciliation) and nobody's live position is ever sent to other clients.
+Express, Socket.IO). Each round a hidden **destroyer** secretly places a publicly announced attack shape (classic single
+block by default; Double/Triple/Square/Cross/Diagonal as an experimental option, rotate with R) while everyone moves
+freely and invisibly with WASD (Shift to sprint) for a dynamic 6–12 s. Then FREEZE → REVEAL → DANGER → COLLAPSE:
+everyone appears at their true position and whoever stands on a destroyed block falls — including the destroyer.
+Stalled matches enter Sudden Death (shorter rounds, bigger attacks, an announced shrinking platform). Movement is
+server-authoritative (inputs only, prediction + reconciliation) and no live position or target is ever sent early.
+All tuning lives in `GameBalanceConfig`; `npm run simulate` plays thousands of bot matches on the real engine.
 
 ```bash
 npm install && npm run dev        # http://localhost:5173/block-betrayal/

@@ -8,31 +8,10 @@
  * Units: 1 = one block. Block (i, j) covers [i-0.5, i+0.5] × [j-0.5, j+0.5].
  */
 import type { BoardInfo } from './rules';
+import { GameBalanceConfig } from './balance';
 
-/** Central movement configuration. All speeds are blocks per second. */
-export const MOVE_CONFIG = {
-  /** Fixed simulation rate shared by client prediction and server. */
-  tickRate: 20,
-  /** Walking speed presets selectable in room settings. */
-  speeds: { slow: 2.0, normal: 2.6, fast: 3.2 },
-  defaultSpeed: 'normal' as const,
-  sprintMultiplier: 1.5,
-  /** Seconds of continuous sprint with a full bar. */
-  staminaMax: 3,
-  /** Stamina regained per second when not sprinting (full bar in 4 s). */
-  staminaRegenPerSec: 0.75,
-  /** Pause after sprinting before stamina starts to regenerate. */
-  staminaRegenDelay: 0.4,
-  /** Acceleration / deceleration (blocks/s²) for smooth starts and stops. */
-  acceleration: 16,
-  deceleration: 20,
-  /** Radius of the character's footprint used for support checks. */
-  footRadius: 0.12,
-  /** Inputs the server accepts ahead of real time (absorbs network jitter). */
-  inputBurst: 6,
-  /** Max inputs per network message. */
-  maxInputsPerMessage: 12,
-} as const;
+/** Movement configuration — an alias of GameBalanceConfig.movement (single source of truth). */
+export const MOVE_CONFIG = GameBalanceConfig.movement;
 
 export type SpeedPreset = keyof typeof MOVE_CONFIG.speeds;
 export const SPEED_PRESETS = Object.keys(MOVE_CONFIG.speeds) as SpeedPreset[];
@@ -147,14 +126,24 @@ export function stepMovement(s: MoveState, input: MoveInput, rules: MoveRules, d
     vx = 0;
     vy = 0;
   }
-  const x = s.x + vx * dt;
-  const y = s.y + vy * dt;
-  const fallen = !isSupported(x, y, rules.board);
-  return { x, y, vx, vy, stamina, regenDelay, sprinting, fallen };
+  // Integrate in sub-steps so even a sprinting character can never skip over a gap.
+  const dist = Math.hypot(vx, vy) * dt;
+  const steps = Math.max(1, Math.ceil(dist / MOVE_CONFIG.maxSubstep));
+  let x = s.x;
+  let y = s.y;
+  let fallen = false;
+  for (let i = 0; i < steps && !fallen; i++) {
+    x += (vx * dt) / steps;
+    y += (vy * dt) / steps;
+    fallen = !isSupported(x, y, rules.board);
+  }
+  // Quantize the state itself so server and client predictions are bit-identical
+  // (no reconciliation jitter caused by rounding on the wire).
+  return { x: q(x), y: q(y), vx: q(vx), vy: q(vy), stamina: q(stamina), regenDelay: q(regenDelay), sprinting, fallen };
 }
 
 /** Round to keep payloads small and deterministic across the wire. */
-export const q = (n: number) => Math.round(n * 1e4) / 1e4;
+export const q = (n: number) => Math.round(n * 1e5) / 1e5;
 
 export function quantize(s: MoveState): MoveState {
   return { ...s, x: q(s.x), y: q(s.y), vx: q(s.vx), vy: q(s.vy), stamina: q(s.stamina), regenDelay: q(s.regenDelay) };

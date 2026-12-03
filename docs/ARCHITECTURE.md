@@ -25,17 +25,20 @@
 
 ## State machine
 
+All durations come from `GameBalanceConfig` (`packages/shared/src/balance.ts`).
+
 | Phase | Duration | Notes |
 | --- | --- | --- |
-| LOBBY | – | settings, bots, ready; auto start when all humans ready (≥2 members) |
+| LOBBY | – | settings (round time Dynamic/fixed, attack shapes, target lock, bot difficulty, sudden death…), bots, ready |
 | COUNTDOWN | 3 s | spawns assigned (farthest-point sampling) |
-| ROLE_ASSIGNMENT | 3.2 s | everyone's start position is visible; destroyer drawn uniformly at random (private) |
-| MOVEMENT | settings (12 s) | secret free movement; 20 Hz tick; inputs only; each player gets only their own snapshot; destroyer sets targets |
-| REVEAL | 1.6 s | movement locked; `reveal.finals` (true positions) + `fellDuringMove` published; dramatic pause |
-| DESTRUCTION | 2.3 s | `destruction.targets` + victims (footprint no longer supported); target becomes a permanent hole |
-| ELIMINATION | 1.6 s | `alive=false` for fallen players (movement falls + destruction victims) |
-| ROUND_RESULT | 2.6 s | → next round or GAME_OVER (≤1 alive, or round cap 99) |
-| GAME_OVER | 90 s | rankings, destroyer history; Play Again / Return to Lobby (host) |
+| ROLE_ASSIGNMENT | 2 s | **observation**: everyone visible, nobody moves; destroyer drawn at random (private, may repeat); attack type picked (public); sudden death activated + shrink announced here |
+| MOVEMENT | dynamic (`computeMoveSeconds`: 12/9/6 s by alive count, −1 s each for stalls / cramped board / late match, SD 5 s) | secret free movement; 20 Hz tick; inputs only; own snapshot only; destroyer places `{anchor, rotation}`; optional lock in the last 2 s |
+| FREEZE | 0.45 s | movement locked server-side; nothing new is public yet |
+| REVEAL | 0.85 s | `reveal.finals` + `fellDuringMove` published |
+| DANGER | 0.9 s | `destruction.targets` + `shrink` + victims published; targets blink red, heartbeat |
+| COLLAPSE | 1.4 s | blocks break (at 32 %), victims fall; holes become permanent |
+| ROUND_RESULT | 1.3 s | `alive=false`, stats, round history, result message → next round or GAME_OVER (≤1 alive or hard limit 40 rounds / 10 min) |
+| GAME_OVER | 90 s | rankings + per-player stats, destroyer history, duration; Play Again / Return to Lobby (host) |
 
 Clients animate from `phaseEndsAt`/`phaseDuration` + server clock offset, so every client shows the same moment.
 
@@ -54,7 +57,28 @@ client (20 Hz fixed step, accumulator)            server (authoritative)
 
 - Physics (`packages/shared/src/movement.ts`): acceleration/deceleration, diagonal normalization, sprint 1.5× with
   3 s stamina and delayed regeneration, footprint support check (radius 0.12 blocks; seams between blocks never matter).
-- All speeds come from `MOVE_CONFIG`; rooms pick a walk-speed preset and can disable sprint.
+- All speeds come from `MOVE_CONFIG` (= `GameBalanceConfig.movement`); rooms pick a walk-speed preset and can disable sprint.
+- Integration is sub-stepped (≤ 0.1 block per substep, support checked each substep → no tunnelling through holes at
+  sprint speed) and the resulting state is quantized to 1e-5 on both sides, so reconciliation never corrects
+  rounding noise (no back-and-forth jitter at small latency).
+
+## Attacks, tempo, bots
+
+- `attacks.ts`: shapes as offset lists + rotations (`ROTATIONS`), `resolveAttack` (all cells inside the board, ≥ 1
+  standing block), `validPlacements`, weighted type choice. The server re-resolves the placement at `FREEZE`; an
+  invalid or missing placement becomes a random valid one (`autoTarget`).
+- `tempo.ts`: dynamic round time, sudden-death trigger, `shrinkRing` (outer ring, keeps ≥ 4 blocks per player),
+  hard match limit.
+- `BotManager.ts`: profiles (aggressive, defensive, trickster, camper, survivor, unpredictable) × difficulty
+  (easy/normal/hard = noise + planning quality, never extra information). Bots see `botViewFromPublic()` + distances
+  observed in earlier reveals.
+
+## Client rendering
+
+- Camera rig frames the remaining blocks (zooms in as the platform shrinks), drifts toward the local player while
+  moving, owns a clamped wheel/button zoom, optional sprint/danger zoom and collapse shake (`cameraFx`).
+- Board: per-world shared materials + instancing; crumbling blocks share materials (disposed on unmount); dust and
+  debris scale with the quality preset (`particleScale`), shadows only on High/Ultra (toggleable).
 
 ## Data ownership
 

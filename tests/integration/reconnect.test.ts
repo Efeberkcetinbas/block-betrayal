@@ -69,7 +69,7 @@ describe('disconnects and reconnection', () => {
     quitter.socket.disconnect();
     const s = await cs[0].waitFor((st) => !st.players.some((p) => p.id === id), 6000);
     expect(s.players).toHaveLength(2);
-    expect(['MOVEMENT', 'REVEAL', 'DESTRUCTION', 'ELIMINATION', 'ROUND_RESULT', 'ROLE_ASSIGNMENT'].includes(s.phase)).toBe(true);
+    expect(['MOVEMENT', 'FREEZE', 'REVEAL', 'DANGER', 'COLLAPSE', 'ROUND_RESULT', 'ROLE_ASSIGNMENT'].includes(s.phase)).toBe(true);
   });
 
   it('does not freeze when the destroyer disconnects: their last target or an automatic target is used', async () => {
@@ -79,7 +79,7 @@ describe('disconnects and reconnection', () => {
     const { destroyer } = await toMovement(cs);
     destroyer.socket.disconnect();
     const others = cs.filter((c) => c !== destroyer);
-    const d = await others[0].waitPhase('DESTRUCTION', 1, 8000);
+    const d = await others[0].waitPhase('DANGER', 1, 8000);
     expect(d.destruction!.targets).toHaveLength(1);
     await others[0].waitPhase('ROUND_RESULT', 1);
   });

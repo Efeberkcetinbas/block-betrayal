@@ -1,40 +1,71 @@
 import { useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import type { Cell } from '@bb/shared';
+import { attackCells, resolveAttack, type Cell } from '@bb/shared';
 import { useGame } from '../store/game';
 import { cellToWorld } from './coords';
 
-const quad = new THREE.PlaneGeometry(0.86, 0.86).rotateX(-Math.PI / 2);
+const quad = new THREE.PlaneGeometry(0.9, 0.9).rotateX(-Math.PI / 2);
 const frame = new THREE.RingGeometry(0.5, 0.6, 4, 1).rotateZ(Math.PI / 4).rotateX(-Math.PI / 2);
-const hoverMat = new THREE.MeshBasicMaterial({ color: '#ff8080', transparent: true, opacity: 0.7, depthWrite: false });
+const beamGeo = new THREE.CylinderGeometry(0.04, 0.04, 2.4, 6);
+const previewMat = new THREE.MeshBasicMaterial({ color: '#ff6060', transparent: true, opacity: 0.35, depthWrite: false });
+const invalidMat = new THREE.MeshBasicMaterial({ color: '#9a9aa8', transparent: true, opacity: 0.35, depthWrite: false });
 const targetMat = new THREE.MeshBasicMaterial({ color: '#ff2d2d', transparent: true, opacity: 0.6, depthWrite: false });
-const targetFrameMat = new THREE.MeshBasicMaterial({ color: '#ff5050', transparent: true, opacity: 0.95, depthWrite: false });
+const frameMat = new THREE.MeshBasicMaterial({ color: '#ff5050', transparent: true, opacity: 0.95, depthWrite: false });
+const beamMat = new THREE.MeshBasicMaterial({ color: '#ff3030', transparent: true, opacity: 0.35, depthWrite: false });
+const shrinkMat = new THREE.MeshBasicMaterial({ color: '#ff9a1a', transparent: true, opacity: 0.4, depthWrite: false });
 
 /**
- * The destroyer's red target marker. Rendered ONLY from the destroyer's own private state:
- * other clients never receive the target before the destruction phase.
+ * Destroyer-only attack preview + placed target (from the destroyer's OWN private state —
+ * nobody else ever receives it), and the public sudden-death shrink warning for everyone.
  */
-export function TargetOverlay({ size, hover }: { size: number; hover: Cell | null }) {
+export function TargetOverlay({ size }: { size: number }) {
   const room = useGame((s) => s.room);
   const priv = useGame((s) => s.priv);
-  const draftTargets = useGame((s) => s.draftTargets);
-  if (!room || priv?.role !== 'destroyer' || priv.round !== room.round) return null;
-  if (room.phase !== 'MOVEMENT' && room.phase !== 'REVEAL') return null;
-  const targets = room.phase === 'MOVEMENT' ? draftTargets : priv.targets;
+  const draftTarget = useGame((s) => s.draftTarget);
+  const hover = useGame((s) => s.hoverCell);
+  const aimRotation = useGame((s) => s.aimRotation);
+  if (!room) return null;
+  const phase = room.phase;
+  const showShrink = room.shrink.length > 0 && ['ROLE_ASSIGNMENT', 'MOVEMENT', 'FREEZE', 'REVEAL'].includes(phase);
+  const destroyer = priv?.role === 'destroyer' && priv.round === room.round && priv.attackType;
+  const board = { size: room.gridSize, holes: new Set(room.holes) };
+
+  let placed: Cell[] = [];
+  let preview: { cells: Cell[]; valid: boolean } | null = null;
+  if (destroyer && (phase === 'MOVEMENT' || phase === 'FREEZE' || phase === 'REVEAL')) {
+    const t = phase === 'MOVEMENT' ? draftTarget : priv.target;
+    if (t) {
+      const r = resolveAttack(priv.attackType!, t.anchor, t.rotation, board);
+      placed = r.ok ? r.cells : [];
+    }
+    if (phase === 'MOVEMENT' && hover) {
+      const r = resolveAttack(priv.attackType!, hover, aimRotation, board);
+      preview = r.ok ? { cells: r.cells, valid: true } : { cells: attackCells(priv.attackType!, hover, aimRotation).filter(([x, y]) => x >= 0 && y >= 0 && x < size && y < size), valid: false };
+    }
+  }
+
   return (
     <group>
-      {targets.map((t) => (
-        <TargetMarker key={`t${t[0]},${t[1]}`} cell={t} size={size} />
+      {showShrink && room.shrink.map((c) => <ShrinkMarker key={`sh${c[0]},${c[1]}`} cell={c} size={size} />)}
+      {placed.map((c) => (
+        <TargetMarker key={`t${c[0]},${c[1]}`} cell={c} size={size} />
       ))}
-      {room.phase === 'MOVEMENT' && hover && <HoverMarker cell={hover} size={size} />}
+      {preview &&
+        preview.cells.map((c) => {
+          const [x, , z] = cellToWorld(c, size);
+          return <mesh key={`p${c[0]},${c[1]}`} geometry={quad} material={preview!.valid ? previewMat : invalidMat} position={[x, 0.03, z]} />;
+        })}
     </group>
   );
 }
 
-function HoverMarker({ cell, size }: { cell: Cell; size: number }) {
+function ShrinkMarker({ cell, size }: { cell: Cell; size: number }) {
   const [x, , z] = cellToWorld(cell, size);
-  return <mesh geometry={frame} material={hoverMat} position={[x, 0.03, z]} />;
+  useFrame(() => {
+    shrinkMat.opacity = 0.25 + (Math.sin(Date.now() / 160) > 0 ? 0.3 : 0);
+  });
+  return <mesh geometry={quad} material={shrinkMat} position={[x, 0.02, z]} />;
 }
 
 function TargetMarker({ cell, size }: { cell: Cell; size: number }) {
@@ -47,14 +78,11 @@ function TargetMarker({ cell, size }: { cell: Cell; size: number }) {
   });
   return (
     <group position={[x, 0, z]}>
-      <mesh geometry={quad} material={targetMat} position={[0, 0.02, 0]} />
+      <mesh geometry={quad} material={targetMat} position={[0, 0.025, 0]} />
       <group ref={ref} position={[0, 0.04, 0]}>
-        <mesh geometry={frame} material={targetFrameMat} />
+        <mesh geometry={frame} material={frameMat} />
       </group>
-      <mesh position={[0, 1.2, 0]}>
-        <cylinderGeometry args={[0.04, 0.04, 2.4, 6]} />
-        <meshBasicMaterial color="#ff3030" transparent opacity={0.35} depthWrite={false} />
-      </mesh>
+      <mesh geometry={beamGeo} material={beamMat} position={[0, 1.2, 0]} />
     </group>
   );
 }

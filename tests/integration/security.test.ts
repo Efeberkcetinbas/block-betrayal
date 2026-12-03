@@ -6,7 +6,7 @@ import type { GameServer } from '../../apps/server/src/createServer';
 let server: GameServer;
 let url: string;
 const all: TestClient[] = [];
-const PRE_REVEAL = ['LOBBY', 'COUNTDOWN', 'ROLE_ASSIGNMENT', 'MOVEMENT'];
+const PRE_REVEAL = ['LOBBY', 'COUNTDOWN', 'ROLE_ASSIGNMENT', 'MOVEMENT', 'FREEZE'];
 const PRE_DESTRUCTION = [...PRE_REVEAL, 'REVEAL'];
 const numbersOf = (p: Vec2) => [String(p[0]), String(p[1])];
 
@@ -49,7 +49,7 @@ describe('multiplayer information security', () => {
 
     for (const c of [...cs, spectator]) {
       const revealAt = c.received.find((m) => m.event === 'room:state' && (m.payload as PublicRoomState).phase === 'REVEAL')!.at;
-      const destructionAt = c.received.find((m) => m.event === 'room:state' && (m.payload as PublicRoomState).phase === 'DESTRUCTION')!.at;
+      const destructionAt = c.received.find((m) => m.event === 'room:state' && (m.payload as PublicRoomState).phase === 'DANGER')!.at;
       for (const m of c.received) {
         const json = JSON.stringify(m.payload);
         if (m.event === 'player:private') {
@@ -57,7 +57,8 @@ describe('multiplayer information security', () => {
           expect(p.playerId).toBe(c.playerId); // private payloads only ever describe the receiver
           if (c !== destroyer) {
             expect(p.role).not.toBe('destroyer');
-            expect(p.targets).toEqual([]);
+            expect(p.target).toBeNull();
+            expect(p.attackType).toBeNull();
           }
         }
         if (m.event === 'player:move') {
@@ -82,7 +83,12 @@ describe('multiplayer information security', () => {
             expect(json.includes(x) && json.includes(y)).toBe(false);
           }
         }
-        if (m.at < destructionAt && c !== destroyer) expect(json).not.toMatch(/"targets":\[\[/);
+        if (m.at < destructionAt && c !== destroyer) {
+          expect(json).not.toMatch(/"targets":\[\[/);
+          expect(json).not.toMatch(/"anchor":\[/);
+          expect(json).not.toMatch(/"cells":\[\[/);
+          expect(json).not.toContain(`[${target[0]},${target[1]}]`);
+        }
       }
     }
     expect(spectator.privates.every((p) => p.role === null)).toBe(true);
@@ -123,10 +129,13 @@ describe('multiplayer information security', () => {
     expect(bot.name.startsWith('BOT ')).toBe(true);
     await cs[0].emit(C2S.startMatch, {});
     const moving = await cs[0].waitPhase('MOVEMENT', 1);
-    const view = botViewFromPublic(moving, bot.id, 'destroyer')!;
-    // The view is a strict subset of the public state: start positions, board and rules only.
-    expect(Object.keys(view).sort()).toEqual(['board', 'maxTargets', 'others', 'role', 'self', 'selfId']);
-    expect(new BotManager(cryptoRng).pickTargets(view).length).toBeLessThanOrEqual(view.maxTargets);
+    const view = botViewFromPublic(moving, bot.id, 'destroyer', new Map())!;
+    // The view is a strict subset of the public state: start positions, board, public attack type,
+    // announced shrink, rules and distances seen in earlier reveals — never live positions.
+    expect(Object.keys(view).sort()).toEqual(['attackType', 'board', 'observedMoves', 'others', 'role', 'self', 'selfId', 'shrink', 'speed']);
+    for (const o of view.others) expect(moving.players.find((p) => p.id === o.id)!.position).toEqual(o.pos);
+    const pick = new BotManager(cryptoRng).pickTarget(view, 'single', 'hard');
+    expect(pick).not.toBeNull();
     // Bots really move during the round (server-simulated with the same physics).
     const rev = await cs[0].waitPhase('REVEAL', 1, 20_000);
     const moved = moving.players.filter((p) => p.isBot).some((p) => {

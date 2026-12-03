@@ -19,11 +19,14 @@ export const settingsPatchSchema = z
     maxPlayers: z.number().int().min(MIN_PLAYERS).max(MAX_PLAYERS),
     map: z.enum(['grass', 'lava', 'frozen', 'cyber', 'desert', 'space', 'random']),
     gridSize: z.union([z.literal('auto'), z.literal(5), z.literal(6), z.literal(7), z.literal(8)]),
-    moveSeconds: z.number().int().min(5).max(60),
+    moveSeconds: z.union([z.literal(0), z.number().int().min(5).max(60)]),
     moveSpeed: z.enum(['slow', 'normal', 'fast']),
     sprint: z.boolean(),
     isPrivate: z.boolean(),
     suddenDeath: z.boolean(),
+    attackMode: z.enum(['classic', 'mixed']),
+    targetLock: z.boolean(),
+    botDifficulty: z.enum(['easy', 'normal', 'hard']),
   })
   .partial()
   .strict();
@@ -58,7 +61,7 @@ export const moveBatchSchema = z
   .object({ round: roundSchema, inputs: z.array(moveInputSchema).min(1).max(MOVE_CONFIG.maxInputsPerMessage) })
   .strict();
 
-export const targetSchema = z.object({ round: roundSchema, targets: z.array(cellSchema).max(6) }).strict();
+export const targetSchema = z.object({ round: roundSchema, anchor: cellSchema.nullable(), rotation: z.number().int().min(0).max(3) }).strict();
 
 export const emptySchema = z.object({}).strict().optional();
 

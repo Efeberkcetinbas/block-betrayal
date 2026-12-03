@@ -3,14 +3,7 @@
  * Movement physics lives in movement.ts. Used by the authoritative server engine,
  * the offline practice engine and the client (which is never trusted).
  */
-import {
-  NAME_MAX,
-  NAME_MIN,
-  SUDDEN_DEATH_EVERY,
-  SUDDEN_DEATH_MAX_TARGETS,
-  SUDDEN_DEATH_MIN_MOVE_SECONDS,
-  SUDDEN_DEATH_START_ROUND,
-} from './constants';
+import { NAME_MAX, NAME_MIN } from './constants';
 import { isSupported } from './movement';
 import type { Cell, ErrorCode, Vec2 } from './types';
 
@@ -42,18 +35,6 @@ export interface BoardInfo {
 export const isWalkable = (c: Cell, board: BoardInfo) => inBounds(c, board.size) && !board.holes.has(cellKey(c));
 
 export type RuleCheck = { ok: true } | { ok: false; error: ErrorCode };
-
-export function validateTargets(targets: readonly Cell[], board: BoardInfo, maxTargets: number): RuleCheck {
-  if (targets.length > maxTargets) return { ok: false, error: 'TOO_MANY_TARGETS' };
-  const seen = new Set<string>();
-  for (const t of targets) {
-    if (!isWalkable(t, board)) return { ok: false, error: 'INVALID_TARGET' };
-    const k = cellKey(t);
-    if (seen.has(k)) return { ok: false, error: 'INVALID_TARGET' };
-    seen.add(k);
-  }
-  return { ok: true };
-}
 
 /**
  * After the target blocks are removed, everyone whose footprint is no longer touching a
@@ -162,17 +143,6 @@ export function computeSpawns(board: BoardInfo, count: number, rng: Rng): Cell[]
     [chosen[i], chosen[j]] = [chosen[j], chosen[i]];
   }
   return chosen;
-}
-
-export function targetsForRound(round: number, suddenDeath: boolean): number {
-  if (!suddenDeath || round < SUDDEN_DEATH_START_ROUND) return 1;
-  const extra = 1 + Math.floor((round - SUDDEN_DEATH_START_ROUND) / SUDDEN_DEATH_EVERY);
-  return Math.min(SUDDEN_DEATH_MAX_TARGETS, 1 + extra);
-}
-
-export function moveSecondsForRound(base: number, round: number, suddenDeath: boolean): number {
-  if (!suddenDeath || round < SUDDEN_DEATH_START_ROUND) return base;
-  return Math.max(SUDDEN_DEATH_MIN_MOVE_SECONDS, Math.min(base, Math.round(base * 0.66)));
 }
 
 // eslint-disable-next-line no-control-regex

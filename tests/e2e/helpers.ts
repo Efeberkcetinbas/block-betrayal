@@ -14,7 +14,7 @@ export async function newPlayer(browser: Browser, name: string, opts: BrowserCon
     ([n, l]) => {
       localStorage.setItem(
         'block-betrayal-settings',
-        JSON.stringify({ state: { name: n, lang: l, master: 0, music: 0, sfx: 0, ambient: 0, quality: 'low', tutorialSeen: true }, version: 1 }),
+        JSON.stringify({ state: { name: n, lang: l, master: 0, music: 0, sfx: 0, ambient: 0, quality: 'low', shadows: null, particles: true, cameraFx: true, showFps: false, tutorialSeen: true }, version: 2 }),
       );
     },
     [name, lang],

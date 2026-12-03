@@ -9,6 +9,8 @@ test.describe('real online multiplayer (independent browser contexts)', () => {
     await joinByCode(b, code);
     await expect(a.page.getByTestId('player-row')).toHaveCount(2);
     await expect(b.page.getByTestId('player-row')).toHaveCount(2);
+    // Experimental attack shapes on: the type is public, placement/rotation stay secret.
+    await a.page.getByTestId('set-attack-mode').getByRole('button').nth(1).click();
 
     await a.page.getByTestId('lobby-ready').click();
     await b.page.getByTestId('lobby-ready').click();
@@ -26,25 +28,49 @@ test.describe('real online multiplayer (independent browser contexts)', () => {
     await walkInward(runner, 700);
     const after = await myPos(runner);
     expect(Math.hypot(after[0] - before[0], after[1] - before[1])).toBeGreaterThan(0.5);
-    // The destroyer clicks a block (mouse is only for targeting).
+    // The destroyer hovers (preview), optionally rotates with R, then clicks (mouse is only for targeting).
+    const type = await destroyer.page.getByTestId('attack-type').getAttribute('data-type');
+    expect(await runner.page.getByTestId('attack-type').getAttribute('data-type')).toBe(type); // public to everyone
+    await expect(runner.page.getByTestId('runner-panel')).toBeVisible();
+    await expect(destroyer.page.getByTestId('target-status')).toHaveAttribute('data-set', 'false');
     const canvas = destroyer.page.locator('canvas');
     const box = (await canvas.boundingBox())!;
-    await destroyer.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2 + 40);
-    await expect(destroyer.page.getByTestId('destroyer-strip')).toContainText('1/1');
+    const rotatable = (await destroyer.page.getByTestId('btn-rotate').count()) > 0;
+    if (rotatable) {
+      const chip = destroyer.page.locator('.attack-chip');
+      const before = await chip.textContent();
+      await destroyer.page.keyboard.press('KeyR');
+      await expect(chip).not.toHaveText(before!);
+    }
+    let placed = false;
+    for (const [dx, dy] of [[0, 0], [0, 40], [30, -30], [-40, 20], [60, 60]]) {
+      await destroyer.page.mouse.move(box.x + box.width / 2 + dx, box.y + box.height / 2 + dy);
+      await destroyer.page.mouse.click(box.x + box.width / 2 + dx, box.y + box.height / 2 + dy);
+      if ((await destroyer.page.getByTestId('target-status').getAttribute('data-set')) === 'true') {
+        placed = true;
+        break;
+      }
+    }
+    expect(placed).toBe(true);
+    test.info().annotations.push({ type: 'attack', description: `${type} (rotatable: ${rotatable})` });
     await walkInward(destroyer, 400);
 
     // Time runs out → everyone is revealed at the same moment, then the block is destroyed.
+    await Promise.all([a, b].map((p) => expect(p.page.getByTestId('freeze-flash')).toBeVisible({ timeout: 20_000 })));
     await Promise.all([a, b].map((p) => expect(p.page.getByTestId('reveal-flash')).toBeVisible({ timeout: 20_000 })));
     await Promise.all([a, b].map((p) => expect(p.page.getByTestId('round-result')).toBeVisible({ timeout: 20_000 })));
 
     // Security: the runner's browser never received the destroyer role, a target before destruction,
     // or anybody else's live position (live snapshots only ever describe the receiver).
-    const destructionAt = runner.frames.find((f) => f.data.includes('"phase":"DESTRUCTION"'))?.at ?? Infinity;
+    const destructionAt = runner.frames.find((f) => f.data.includes('"phase":"DANGER"'))?.at ?? Infinity;
     const revealAt = runner.frames.find((f) => f.data.includes('"phase":"REVEAL"'))?.at ?? Infinity;
     const destroyerFinal = destroyer.frames.filter((f) => f.data.startsWith('42["player:move"')).pop();
     for (const f of runner.frames) {
       expect(f.data).not.toContain('"role":"destroyer"');
-      if (f.at < destructionAt) expect(f.data).not.toMatch(/"targets":\[\[/);
+      if (f.at < destructionAt) {
+        expect(f.data).not.toMatch(/"targets":\[\[/);
+        expect(f.data).not.toMatch(/"anchor":\[/);
+      }
       if (f.at < revealAt && destroyerFinal) {
         const m = JSON.parse(destroyerFinal.data.slice(2))[1];
         expect(f.data.includes(`"x":${m.x},"y":${m.y}`)).toBe(false);

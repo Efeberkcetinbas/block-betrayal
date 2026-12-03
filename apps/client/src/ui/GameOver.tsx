@@ -3,6 +3,11 @@ import { useT } from '../i18n';
 import { useGame } from '../store/game';
 import { Btn } from './common';
 
+const fmt = (ms: number) => {
+  const sec = Math.max(0, Math.round(ms / 1000));
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+};
+
 export function GameOver() {
   const t = useT();
   const room = useGame((s) => s.room)!;
@@ -19,7 +24,7 @@ export function GameOver() {
       <div className="panel">
         <h1>{go.draw ? t.draw : iWon ? t.youWin : `🏆 ${winner?.name ?? ''}`}</h1>
         <div className="sub">
-          {go.draw ? t.drawSub : `${t.winner}: ${winner?.name ?? '—'}`} · {t.roundsPlayed}: {go.rounds}
+          {go.draw ? t.drawSub : `${t.winner}: ${winner?.name ?? '—'}`} · {t.roundsPlayed}: {go.rounds} · {t.matchTime}: {fmt(go.durationMs)}
         </div>
         <div className="go-grid">
           <div>
@@ -38,6 +43,36 @@ export function GameOver() {
               </div>
             ))}
           </div>
+          <div className="span2">
+            <h3>{t.matchStats}</h3>
+            <table className="stats" data-testid="match-stats">
+              <thead>
+                <tr>
+                  <th />
+                  <th>{t.colSurvived}</th>
+                  <th>{t.colElims}</th>
+                  <th>{t.colDestroyer}</th>
+                  <th>{t.colBlocks}</th>
+                  <th>{t.colSelf}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {go.rankings.map((r) => (
+                  <tr key={r.playerId} className={r.playerId === playerId ? 'me' : ''}>
+                    <td>
+                      <span className="chip" style={{ width: 10, height: 10, borderRadius: 3, background: r.color, display: 'inline-block', marginRight: 6 }} />
+                      {r.name.replace(/^BOT /, '')}
+                    </td>
+                    <td>{r.stats.roundsSurvived}</td>
+                    <td>{r.stats.eliminationsCaused}</td>
+                    <td>{r.stats.timesDestroyer}</td>
+                    <td>{r.stats.blocksDestroyed}</td>
+                    <td>{r.stats.selfHits}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
           <div>
             <h3>{t.destroyerHistory}</h3>
             <div className="hist">
@@ -49,7 +84,7 @@ export function GameOver() {
                     <span className="chip" style={{ width: 14, height: 14, borderRadius: 4, background: p?.color ?? '#888', display: 'inline-block' }} />
                     <span>💀 {h.name}</span>
                     <span className="sm">
-                      🎯 {h.targets.map((c) => `(${c[0] + 1},${c[1] + 1})`).join(' ')} {h.autoTarget ? `· ${t.autoTarget}` : ''}
+                      {t.attacks[h.attackType]} · 🎯 {h.targets.map((c) => `(${c[0] + 1},${c[1] + 1})`).join(' ')} {h.autoTarget ? `· ${t.autoTarget}` : ''}
                     </span>
                   </div>
                 );

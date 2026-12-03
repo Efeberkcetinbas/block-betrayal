@@ -1,3 +1,5 @@
+import { GameBalanceConfig } from './balance';
+
 export const GAME_NAME = 'Block Betrayal';
 export const MIN_PLAYERS = 2;
 export const MAX_PLAYERS = 10;
@@ -7,41 +9,37 @@ export const ROOM_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export const NAME_MIN = 2;
 export const NAME_MAX = 16;
 export const RECONNECT_GRACE_MS = 30_000;
-export const MAX_ROUNDS = 99;
+export const MAX_ROUNDS = GameBalanceConfig.match.maxRounds;
 
 export const GRID_SIZES = [5, 6, 7, 8] as const;
 export type GridSize = (typeof GRID_SIZES)[number];
 
 /** Length of the secret free-movement phase (seconds). */
-export const MOVE_SECONDS_OPTIONS = [8, 10, 12, 15, 20, 30] as const;
+export const MOVE_SECONDS_OPTIONS = [0, 6, 9, 12, 15, 20] as const; // 0 = dynamic
 
-/** Sudden death: starting at this round the destroyer gets extra targets and less time. */
-export const SUDDEN_DEATH_START_ROUND = 6;
-export const SUDDEN_DEATH_EVERY = 3;
-export const SUDDEN_DEATH_MAX_TARGETS = 4;
-export const SUDDEN_DEATH_MIN_MOVE_SECONDS = 6;
-
-/** Phase durations in milliseconds (the movement phase comes from room settings). */
+/** Phase durations in milliseconds (movement length is dynamic, see tempo.ts). */
 export interface PhaseTimings {
   countdown: number;
-  /** Start positions of everyone are visible + secret role banner. */
+  /** Observation: everyone visible at their start position + secret role banner. */
   roleAssignment: number;
-  /** Everyone appears at their true final position; dramatic pause before destruction. */
+  freeze: number;
   reveal: number;
-  destruction: number;
-  elimination: number;
+  danger: number;
+  collapse: number;
   roundResult: number;
   gameOverAutoLobby: number;
 }
 
+const P = GameBalanceConfig.phases;
 export const DEFAULT_TIMINGS: PhaseTimings = {
-  countdown: 3000,
-  roleAssignment: 3200,
-  reveal: 1600,
-  destruction: 2300,
-  elimination: 1600,
-  roundResult: 2600,
-  gameOverAutoLobby: 90_000,
+  countdown: P.countdownMs,
+  roleAssignment: P.observeMs,
+  freeze: P.freezeMs,
+  reveal: P.revealMs,
+  danger: P.dangerMs,
+  collapse: P.collapseMs,
+  roundResult: P.roundResultMs,
+  gameOverAutoLobby: P.gameOverAutoLobbyMs,
 };
 
 export const PLAYER_COLORS = [

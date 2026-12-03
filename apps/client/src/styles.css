@@ -307,3 +307,60 @@ input, select { user-select: text; -webkit-user-select: text; }
   .destroyer-strip { top: 150px; bottom: auto; white-space: normal; max-width: 92vw; text-align: center; line-height: 1.35; }
   .status-strip.danger { top: 205px; bottom: auto; white-space: normal; max-width: 92vw; text-align: center; }
 }
+
+/* ───────── Core gameplay HUD layout (top-center timer · top-left info · right players · bottom-left stamina · bottom-center role) ───────── */
+.round-pill.urgent { box-shadow: 0 0 0 2px var(--red), 0 0 34px rgba(255, 59, 79, 0.55); }
+.round-pill.sd { border-color: var(--orange); }
+.round-pill .timebar { width: 100%; height: 4px; margin-top: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
+.round-pill .timebar i { display: block; height: 100%; background: linear-gradient(90deg, var(--blue), var(--green)); transition: width 0.15s linear; }
+.round-pill.urgent .timebar i { background: var(--red); }
+.info-pill { padding: 8px 14px; display: flex; flex-direction: column; gap: 3px; font-weight: 800; font-size: 13px; min-width: 150px; }
+.info-pill .round { font-size: 12px; letter-spacing: 0.14em; color: var(--muted); text-transform: uppercase; }
+.info-pill .round b { color: white; font-size: 16px; }
+.info-pill .alive { font-size: 18px; color: var(--green); }
+.info-pill .attack { color: #ffb08a; }
+.info-pill .sd-chip { color: var(--orange); font-weight: 900; letter-spacing: 0.08em; animation: pulse 0.7s ease-in-out infinite alternate; }
+.hud-right { position: absolute; top: 64px; right: 10px; width: 220px; max-height: calc(100% - 250px); overflow-y: auto; padding: 10px; }
+.hud-right h3 { margin: 0 0 6px; font-size: 13px; }
+.hud-bl { position: absolute; left: 10px; bottom: calc(12px + var(--safe-b)); display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; }
+.cam-btns { left: auto; right: 10px; }
+.role-panel { position: absolute; left: 50%; bottom: calc(12px + var(--safe-b)); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 9px 18px; text-align: center; max-width: min(520px, 60vw); pointer-events: auto; }
+.role-panel b { font-size: 16px; font-weight: 900; letter-spacing: 0.1em; }
+.role-panel .hint { font-size: 12px; color: var(--muted); font-weight: 700; }
+.role-panel.destroyer { border-color: rgba(255, 59, 79, 0.8); box-shadow: 0 0 28px rgba(255, 59, 79, 0.35); }
+.role-panel.destroyer b { color: #ff7d8d; }
+.role-panel.runner b { color: var(--blue); }
+.role-panel.danger { border-color: var(--red); color: #ffd0d6; font-weight: 900; }
+.role-panel .attack-chip { font-size: 13px; font-weight: 900; color: #ffb08a; }
+.role-panel .attack-chip em { font-style: normal; color: var(--muted); }
+.role-panel .ok { color: var(--green); font-weight: 900; font-size: 13px; }
+.role-panel .warn { color: #ffd23f; font-weight: 900; font-size: 13px; }
+.spectator-panel { position: absolute; right: 10px; bottom: calc(64px + var(--safe-b)); width: 260px; padding: 10px; }
+.spectator-panel h3 { margin: 0 0 6px; font-size: 13px; }
+.hist-row { display: grid; grid-template-columns: 54px 1fr; gap: 2px 8px; font-size: 12px; padding: 4px 0; border-top: 1px solid rgba(255, 255, 255, 0.06); }
+.hist-row .r { font-weight: 900; color: var(--muted); }
+.hist-row .a { color: #ffb08a; font-weight: 800; }
+.hist-row .e { grid-column: 2; color: #ffd0d6; }
+.fps { padding: 6px 10px; font: 800 12px var(--font); font-variant-numeric: tabular-nums; }
+.sd-banner { text-align: center; margin-bottom: 10px; padding: 10px 24px; border-radius: 18px; background: linear-gradient(160deg, rgba(255, 122, 26, 0.95), rgba(255, 40, 70, 0.92)); box-shadow: 0 0 60px rgba(255, 122, 26, 0.6); animation: slam 0.5s cubic-bezier(0.2, 1.6, 0.4, 1); }
+.sd-banner h1 { margin: 0; font-size: clamp(22px, 4vw, 38px); font-weight: 900; letter-spacing: 0.08em; }
+.sd-banner p { margin: 4px 0 0; font-weight: 700; font-size: 13px; }
+.big-count.freeze { color: #bfe9ff; text-shadow: 0 8px 0 #1d4f86, 0 0 60px rgba(62, 199, 255, 0.9); font-size: clamp(56px, 14vw, 130px); animation: countpop 0.45s ease-out; }
+.big-count.danger { color: #ff5a6e; text-shadow: 0 8px 0 #6e0f1d, 0 0 60px rgba(255, 40, 70, 0.9); font-size: clamp(48px, 12vw, 110px); animation: pulse 0.25s ease-in-out infinite alternate; }
+.status-strip.shrink { top: 150px; bottom: auto; border-color: var(--orange); color: #ffd9b0; }
+.stats { width: 100%; border-collapse: collapse; font-size: 13px; }
+.stats th { font-size: 11px; color: var(--muted); font-weight: 800; text-align: center; padding: 4px; }
+.stats td { text-align: center; padding: 5px 4px; border-top: 1px solid rgba(255, 255, 255, 0.07); font-weight: 700; font-variant-numeric: tabular-nums; }
+.stats td:first-child, .stats th:first-child { text-align: left; }
+.stats tr.me td { color: var(--blue); }
+.go-grid .span2 { grid-column: 1 / -1; overflow-x: auto; }
+@media (max-width: 900px) {
+  .hud-right { display: none; }
+  .spectator-panel { display: none; }
+}
+@media (pointer: coarse), (max-width: 900px) {
+  .hud-bl { bottom: calc(150px + var(--safe-b)); padding: 8px 10px; }
+  .role-panel { top: 146px; bottom: auto; max-width: 92vw; padding: 7px 12px; }
+  .role-panel .hint { display: none; }
+  .status-strip.shrink { top: 236px; white-space: normal; max-width: 92vw; text-align: center; }
+}

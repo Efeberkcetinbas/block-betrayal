@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { C2S, MAP_IDS, WORLDS, type MapChoice, type RoomSummary } from '@bb/shared';
 import { useT } from '../i18n';
 import { useGame } from '../store/game';
-import { useSettings } from '../store/settings';
+import { graphics, useSettings } from '../store/settings';
 import { Btn, Modal, Seg } from './common';
 
 export function JoinModal({ initialCode, onClose }: { initialCode?: string; onClose: () => void }) {
@@ -154,7 +154,36 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
       <div className="setting-row">
         <span>{t.quality}</span>
         <div className="ctl">
-          <Seg value={s.quality} options={[{ value: 'high', label: t.high }, { value: 'low', label: t.low }]} onChange={(quality) => s.set({ quality })} />
+          <Seg
+            value={s.quality}
+            options={(['low', 'medium', 'high', 'ultra'] as const).map((v) => ({ value: v, label: t.qualities[v] }))}
+            onChange={(quality) => s.set({ quality, shadows: null })}
+            testId="set-quality"
+          />
+        </div>
+      </div>
+      <div className="setting-row">
+        <span>{t.shadows}</span>
+        <div className="ctl">
+          <Seg value={graphics(s).shadows} options={[{ value: true, label: t.on }, { value: false, label: t.off }]} onChange={(shadows) => s.set({ shadows })} />
+        </div>
+      </div>
+      <div className="setting-row">
+        <span>{t.particles}</span>
+        <div className="ctl">
+          <Seg value={s.particles} options={[{ value: true, label: t.on }, { value: false, label: t.off }]} onChange={(particles) => s.set({ particles })} />
+        </div>
+      </div>
+      <div className="setting-row">
+        <span>{t.cameraFx}</span>
+        <div className="ctl">
+          <Seg value={s.cameraFx} options={[{ value: true, label: t.on }, { value: false, label: t.off }]} onChange={(cameraFx) => s.set({ cameraFx })} testId="set-camera-fx" />
+        </div>
+      </div>
+      <div className="setting-row">
+        <span>{t.showFps}</span>
+        <div className="ctl">
+          <Seg value={s.showFps} options={[{ value: false, label: t.off }, { value: true, label: t.on }]} onChange={(showFps) => s.set({ showFps })} testId="set-show-fps" />
         </div>
       </div>
       <div className="setting-row">

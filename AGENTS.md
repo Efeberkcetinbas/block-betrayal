@@ -3,14 +3,16 @@
 Guidance for AI coding agents and contributors.
 
 ## Layout
-- `packages/shared` — **source of truth** for types, rules (`rules.ts`), movement physics + speeds (`movement.ts`,
-  `MOVE_CONFIG`), event contract (`events.ts`), Zod schemas (`schemas.ts`), worlds (`maps.ts`) and the game engine (`engine/`). Consumed as TypeScript source by client,
+- `packages/shared` — **source of truth** for types, rules (`rules.ts`), **all balance values** (`balance.ts`,
+  `GameBalanceConfig`), attack shapes (`attacks.ts`), tempo / sudden death / shrink (`tempo.ts`), movement physics
+  (`movement.ts`, `MOVE_CONFIG = GameBalanceConfig.movement`), event contract (`events.ts`), Zod schemas (`schemas.ts`), worlds (`maps.ts`) and the game engine (`engine/`). Consumed as TypeScript source by client,
   server (bundled with esbuild) and tests.
 - `apps/server` — Express + Socket.IO wrapper: `createServer.ts` (handlers, validation, CORS, rate limit),
   `RoomManager`, `PlayerManager` (sessions, reconnect tokens, 30 s grace).
 - `apps/client` — React + R3F. `store/game.ts` (Zustand, transport-agnostic), `game/movement.ts` (fixed-tick input,
   prediction, reconciliation), `net/` (Socket.IO + offline practice transport), `three/` (scene), `ui/` (screens), `i18n.ts` (TR/EN).
 - `tests/integration` (Vitest, real socket clients), `tests/e2e` (Playwright, independent browser contexts).
+- `tools/simulate.ts` — bot-only balance simulator on the real engine (`npm run simulate -- --matches 250 --out docs/BALANCE-REPORT.md`).
 
 ## Commands
 ```bash
@@ -24,25 +26,33 @@ npm run build
 
 ## Non-negotiable invariants
 1. **Server-authoritative.** Never trust client positions, deaths, roles, scores or winners. Clients only send
-   movement INPUTS (`move:input` — seq, direction ≤ 1, sprint flag), the destroyer's `targets`, and lobby actions.
+   movement INPUTS (`move:input` — seq, direction ≤ 1, sprint flag), the destroyer's attack placement
+   (`targets` event: `{round, anchor, rotation}` — the server resolves the cells), and lobby actions.
    Positions are always computed with the shared `stepMovement`; input count is capped by real time (anti speed-hack).
 2. **Secrets never leave the server early.** All payloads come from `StateSerializer` / `GameEngine.moveSnapshot`:
    - public: no destroyer identity before `GAME_OVER`; no live positions during `MOVEMENT` (start positions only);
-     `reveal` only from `REVEAL`; `destruction` only from `DESTRUCTION`;
+     `reveal` only from `REVEAL` (never during `FREEZE`); `destruction` (targets + shrink victims) only from `DANGER`;
+     the attack TYPE and the announced sudden-death `shrink` cells are public on purpose, the placement is not;
    - private + `player:move` snapshots: only to the `player:<id>` channel and only about that player.
-   - The client must not render other players during `MOVEMENT` (no model, shadow, name tag or sound).
+   - The client must not render other players during `MOVEMENT`/`FREEZE` (no model, shadow, name tag or sound).
+   - Spectators and eliminated players get exactly the public state (no private role/target, no snapshots).
    Do not add fields to public state without checking `tests/integration/security.test.ts`.
 3. **No secret-dependent shared sounds/visuals.** Role reveal uses the same sound for everyone.
 4. **One phase timer per room** (`GameEngine.setPhase`). The 20 Hz simulation tick exists only during `MOVEMENT`
    and never changes phases. Never add independent round timers.
-5. **Rules live in `packages/shared/src/rules.ts`**, not in React components.
+5. **Rules live in `packages/shared/src`** (`rules.ts`, `attacks.ts`, `tempo.ts`), not in React components.
 6. **Validate every client payload** with a Zod schema (`.strict()`), keep handlers idempotent (inputs with an
    already-applied seq are ignored; targets are full replacements).
 7. **Never log payloads** (they can contain secret positions or targets). Log event names and room codes only.
 8. Bots decide from `botViewFromPublic()` only and move through the same validated inputs.
 9. Assets must be original or properly licensed (currently all procedural).
 10. Windows-friendly npm scripts (no `rm -rf`, no inline `FOO=bar`).
-11. **All speeds live in `MOVE_CONFIG`.** Client prediction and server must use the same physics.
+11. **All tuning lives in `GameBalanceConfig`** (speeds, round/phase times, attack weights, sudden death, limits).
+    Client prediction and server must use the same physics; movement state is quantized (1e-5) inside `stepMovement`.
+12. Round flow: `ROLE_ASSIGNMENT` (observe, nobody moves) → `MOVEMENT` → `FREEZE` → `REVEAL` → `DANGER` →
+    `COLLAPSE` → `ROUND_RESULT`. Sudden-death shrink is announced one round before it collapses; never eliminate
+    anyone at random.
+13. After a balance change run `npm run simulate` and update `docs/BALANCE-REPORT.md`; bot results are not player tests.
 
 ## Adding things
 - **New world:** add an entry to `WORLDS` in `maps.ts` (+ enum in `schemas.ts` + i18n name). Sea/particle kinds in

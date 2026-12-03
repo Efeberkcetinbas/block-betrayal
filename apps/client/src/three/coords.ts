@@ -11,6 +11,9 @@ export const cellToWorld = (c: Cell | readonly [number, number], size: number): 
 export const viewState = {
   forward: { x: -0.5, z: -0.87 },
   rotateRequest: 0,
+  /** +1 zoom in / −1 zoom out (buttons); consumed by the camera rig. */
+  zoomRequest: 0,
+  fps: 0,
 };
 
 export const hash = (x: number, y: number) => {

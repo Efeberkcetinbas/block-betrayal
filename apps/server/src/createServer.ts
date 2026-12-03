@@ -223,7 +223,7 @@ export function createGameServer(overrides: Partial<ServerConfig> = {}): GameSer
     on(C2S.startMatch, emptySchema, () => withRoom(({ s, engine }) => engine.startMatch(s.playerId)));
     // Inputs only — the server integrates them; clients can never send positions.
     on(C2S.moveInput, moveBatchSchema, (p) => withRoom(({ s, engine }) => engine.applyMoveInputs(s.playerId, p.round, p.inputs)));
-    on(C2S.setTargets, targetSchema, (p) => withRoom(({ s, engine }) => engine.setTargets(s.playerId, p.round, p.targets)));
+    on(C2S.setTargets, targetSchema, (p) => withRoom(({ s, engine }) => engine.setTarget(s.playerId, p.round, p.anchor, p.rotation)));
     on(C2S.playAgain, emptySchema, () => withRoom(({ s, engine }) => engine.playAgain(s.playerId)));
     on(C2S.toLobby, emptySchema, () => withRoom(({ s, engine }) => engine.toLobby(s.playerId)));
 

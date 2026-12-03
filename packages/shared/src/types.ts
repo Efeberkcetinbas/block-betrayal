@@ -1,5 +1,6 @@
 import type { GridSize } from './constants';
 import type { SpeedPreset } from './movement';
+import type { AttackMode, AttackType } from './attacks';
 
 /** Integer block coordinates. */
 export type Cell = readonly [x: number, y: number];
@@ -11,9 +12,10 @@ export type Phase =
   | 'COUNTDOWN'
   | 'ROLE_ASSIGNMENT'
   | 'MOVEMENT'
+  | 'FREEZE'
   | 'REVEAL'
-  | 'DESTRUCTION'
-  | 'ELIMINATION'
+  | 'DANGER'
+  | 'COLLAPSE'
   | 'ROUND_RESULT'
   | 'GAME_OVER';
 
@@ -27,13 +29,20 @@ export interface RoomSettings {
   maxPlayers: number;
   map: MapChoice;
   gridSize: GridSizeChoice;
-  /** Length of the secret free-movement phase. */
+  /** Length of the secret free-movement phase; 0 = dynamic (GameBalanceConfig.roundTime). */
   moveSeconds: number;
   moveSpeed: SpeedPreset;
   sprint: boolean;
   isPrivate: boolean;
   suddenDeath: boolean;
+  /** 'classic' = single block (default); 'mixed' = experimental attack shapes. */
+  attackMode: AttackMode;
+  /** Optional rule: the target locks in the last seconds of the movement phase. */
+  targetLock: boolean;
+  botDifficulty: BotDifficulty;
 }
+
+export type BotDifficulty = 'easy' | 'normal' | 'hard';
 
 /** What every member of a room (players and spectators) may know about a player. */
 export interface PublicPlayer {
@@ -61,11 +70,36 @@ export interface RevealData {
   fellDuringMove: string[];
 }
 
-/** Public destruction data. Only present from the DESTRUCTION phase on. Never names the destroyer. */
+/** Public destruction data. Only present from the DANGER phase on. Never names the destroyer. */
 export interface DestructionData {
   round: number;
+  /** Blocks hit by the destroyer's attack. */
   targets: Cell[];
+  /** Blocks of the announced sudden-death shrink. */
+  shrink: Cell[];
+  /** Players who lose their support when the blocks collapse. */
   eliminated: string[];
+}
+
+/** Public summary of a finished round (no destroyer identity until GAME_OVER). */
+export interface RoundSummary {
+  round: number;
+  attackType: AttackType;
+  suddenDeath: boolean;
+  eliminated: string[];
+  fellDuringMove: string[];
+  blocksDestroyed: number;
+}
+
+export interface PlayerStats {
+  roundsSurvived: number;
+  timesDestroyer: number;
+  /** Other players eliminated by this player's attacks. */
+  eliminationsCaused: number;
+  blocksDestroyed: number;
+  /** Times this player was caught by their own attack. */
+  selfHits: number;
+  fellOffEdge: number;
 }
 
 export interface RankingEntry {
@@ -76,12 +110,14 @@ export interface RankingEntry {
   place: number;
   roundsSurvived: number;
   eliminatedRound: number | null;
+  stats: PlayerStats;
 }
 
 export interface DestroyerHistoryEntry {
   round: number;
   playerId: string;
   name: string;
+  attackType: AttackType;
   targets: Cell[];
   autoTarget: boolean;
 }
@@ -90,6 +126,7 @@ export interface GameOverData {
   winnerId: string | null;
   draw: boolean;
   rounds: number;
+  durationMs: number;
   rankings: RankingEntry[];
   destroyerHistory: DestroyerHistoryEntry[];
 }
@@ -111,9 +148,16 @@ export interface PublicRoomState {
   holes: string[];
   players: PublicPlayer[];
   aliveCount: number;
-  /** Number of targets the destroyer may pick this round (public rule, not secret). */
-  targetsThisRound: number;
+  /** Attack shape the (secret) destroyer uses this round — public for everybody. */
+  attackType: AttackType;
   moveSecondsThisRound: number;
+  suddenDeath: boolean;
+  /** Announced at the start of a sudden-death round: these blocks collapse at the end of it. */
+  shrink: Cell[];
+  /** Server time when the destroyer's target locks (optional rule), or null. */
+  targetLockAt: number | null;
+  matchStartedAt: number | null;
+  history: RoundSummary[];
   reveal: RevealData | null;
   destruction: DestructionData | null;
   gameOver: GameOverData | null;
@@ -125,9 +169,9 @@ export interface PrivateState {
   playerId: string;
   round: number;
   role: Role | null;
-  /** Destroyer only: currently selected target block(s). */
-  targets: Cell[];
-  maxTargets: number;
+  /** Destroyer only: attack shape and the currently selected placement. */
+  attackType: AttackType | null;
+  target: { anchor: Cell; rotation: number; cells: Cell[] } | null;
 }
 
 /**
@@ -173,8 +217,8 @@ export type ErrorCode =
   | 'NOT_ALIVE'
   | 'NOT_IN_MATCH'
   | 'NOT_DESTROYER'
-  | 'TOO_MANY_TARGETS'
   | 'INVALID_TARGET'
+  | 'TARGET_LOCKED'
   | 'NOT_ENOUGH_PLAYERS'
   | 'BAD_NAME'
   | 'BAD_TOKEN'

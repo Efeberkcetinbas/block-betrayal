@@ -5,8 +5,9 @@ import * as THREE from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import { MAP_IDS, layoutHoles, WORLDS, type Cell, type MapId } from '@bb/shared';
 import { useGame } from '../store/game';
-import { useSettings } from '../store/settings';
-import { Board } from './Board';
+import { graphics, useSettings } from '../store/settings';
+import { movement } from '../game/movement';
+import { Board, COLLAPSE_BREAK_AT } from './Board';
 import { IdleCharacter, PlayerAvatar } from './Characters';
 import { cellToWorld, viewState } from './coords';
 import { Environment } from './Environment';
@@ -18,17 +19,51 @@ const BASE_AZIMUTH = Math.PI / 6; // slightly off-diagonal so "up" maps clearly 
 const ELEVATION = 0.92; // polar angle from the vertical axis
 const RADIUS = 30;
 
-function CameraRig({ size, autoRotate }: { size: number; autoRotate: boolean }) {
+interface Framing {
+  /** Board-space bounds of what must stay visible (remaining blocks). */
+  bounds: { minX: number; maxX: number; minY: number; maxY: number };
+  size: number;
+}
+
+function boundsOf(size: number, holes: readonly string[]): Framing['bounds'] {
+  const h = new Set(holes);
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (let y = 0; y < size; y++)
+    for (let x = 0; x < size; x++) {
+      if (h.has(`${x},${y}`)) continue;
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y);
+      maxY = Math.max(maxY, y);
+    }
+  if (minX === Infinity) return { minX: 0, maxX: size - 1, minY: 0, maxY: size - 1 };
+  return { minX, maxX, minY, maxY };
+}
+
+/**
+ * Isometric camera: frames the remaining platform (zooms in as it shrinks), drifts toward the
+ * local player while moving (so edges never hide them), smooth wheel zoom, optional cinematic
+ * reveal + sprint zoom. Rotation: right-drag / two fingers / Q-E / buttons.
+ */
+function CameraRig({ framing, autoRotate, game = false }: { framing: Framing; autoRotate: boolean; game?: boolean }) {
   const controls = useRef<OrbitControlsImpl>(null);
-  const { camera, size: view } = useThree();
+  const { camera, size: view, gl } = useThree();
   const targetAz = useRef<number | null>(null);
   const lastReq = useRef(viewState.rotateRequest);
+  const userZoom = useRef(1);
+  const focus = useRef(new THREE.Vector3(0, 0.5, 0));
+  const cameraFx = useSettings((s) => s.cameraFx);
+  const { bounds, size } = framing;
+
   const fit = useMemo(() => {
-    const span = size * 1.42 + 2.2;
-    const w = view.width;
-    const h = view.height;
-    return Math.max(14, Math.min(w / span, (h * 0.98) / span));
-  }, [size, view.width, view.height]);
+    const w = bounds.maxX - bounds.minX + 1;
+    const h = bounds.maxY - bounds.minY + 1;
+    const span = Math.max(w, h) * 1.42 + 2.4;
+    return Math.max(14, Math.min(view.width / span, (view.height * 0.95) / span));
+  }, [bounds, view.width, view.height]);
 
   useEffect(() => {
     const cam = camera as THREE.OrthographicCamera;
@@ -38,15 +73,26 @@ function CameraRig({ size, autoRotate }: { size: number; autoRotate: boolean }) 
     controls.current?.update();
   }, [camera]);
 
+  // Controlled wheel zoom (OrbitControls zoom is disabled; we own the zoom level).
   useEffect(() => {
-    const cam = camera as THREE.OrthographicCamera;
-    cam.zoom = fit;
-    cam.updateProjectionMatrix();
-  }, [camera, fit]);
+    const el = gl.domElement;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      userZoom.current = THREE.MathUtils.clamp(userZoom.current * Math.exp(-e.deltaY * 0.0012), 0.7, 2.4);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [gl]);
 
-  useFrame((_, dt) => {
+  useFrame((_, dtRaw) => {
     const c = controls.current;
     if (!c) return;
+    const dt = Math.min(dtRaw, 0.05);
+    const cam = camera as THREE.OrthographicCamera;
+    if (viewState.zoomRequest) {
+      userZoom.current = THREE.MathUtils.clamp(userZoom.current * (viewState.zoomRequest > 0 ? 1.15 : 1 / 1.15), 0.7, 2.4);
+      viewState.zoomRequest = 0;
+    }
     if (viewState.rotateRequest !== lastReq.current) {
       const delta = viewState.rotateRequest - lastReq.current;
       lastReq.current = viewState.rotateRequest;
@@ -58,33 +104,92 @@ function CameraRig({ size, autoRotate }: { size: number; autoRotate: boolean }) 
       diff = Math.atan2(Math.sin(diff), Math.cos(diff));
       if (Math.abs(diff) < 0.003) targetAz.current = null;
       else {
-        const step = diff * Math.min(1, dt * 9);
         const offset = camera.position.clone().sub(c.target);
-        offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), step);
+        offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), diff * Math.min(1, dt * 9));
         camera.position.copy(c.target).add(offset);
-        c.update();
       }
     }
+
+    // Where to look: the remaining platform, drifting toward me while I move.
+    const st = useGame.getState();
+    const room = st.room;
+    const cx = (bounds.minX + bounds.maxX) / 2;
+    const cy = (bounds.minY + bounds.maxY) / 2;
+    const [bx, , bz] = cellToWorld([cx, cy], size);
+    let fx = bx;
+    let fz = bz;
+    let zoomMul = 1;
+    if (game && room) {
+      if ((room.phase === 'MOVEMENT' || room.phase === 'FREEZE') && movement.round === room.round && movement.active) {
+        const r = movement.renderState();
+        const [mx, , mz] = cellToWorld([r.x, r.y], size);
+        const follow = THREE.MathUtils.clamp(0.25 + (userZoom.current - 1) * 0.6, 0.25, 0.85);
+        fx += (mx - fx) * follow;
+        fz += (mz - fz) * follow;
+        if (cameraFx && r.sprinting) zoomMul *= 0.96; // a touch of speed
+      }
+      if (cameraFx && room.phase === 'DANGER') zoomMul *= 1.06; // cinematic push-in, everything stays in frame
+    }
+    focus.current.set(fx, 0.5, fz);
+    const delta = focus.current.clone().sub(c.target).multiplyScalar(Math.min(1, dt * 4));
+    c.target.add(delta);
+    camera.position.add(delta);
+    const targetZoom = fit * userZoom.current * zoomMul;
+    cam.zoom += (targetZoom - cam.zoom) * Math.min(1, dt * 6);
+    cam.updateProjectionMatrix();
+    c.update();
     const dir = c.target.clone().sub(camera.position);
     viewState.forward = { x: dir.x, z: dir.z };
+    const w = window as unknown as { __bbZoom?: number; __bbZoomEffective?: number };
+    w.__bbZoom = userZoom.current; // the player-controlled level (clamped 0.7–2.4)
+    w.__bbZoomEffective = cam.zoom / fit; // incl. smoothing + cinematic push-in
   });
 
   return (
     <OrbitControls
       ref={controls}
       enablePan={false}
+      enableZoom={false}
       enableDamping
       dampingFactor={0.12}
       minPolarAngle={0.45}
       maxPolarAngle={1.2}
-      minZoom={fit * 0.6}
-      maxZoom={fit * 2.6}
       autoRotate={autoRotate}
       autoRotateSpeed={0.5}
-      mouseButtons={{ LEFT: undefined as unknown as THREE.MOUSE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE }}
+      mouseButtons={{ LEFT: undefined as unknown as THREE.MOUSE, MIDDLE: undefined as unknown as THREE.MOUSE, RIGHT: THREE.MOUSE.ROTATE }}
       touches={{ ONE: undefined as unknown as THREE.TOUCH, TWO: THREE.TOUCH.DOLLY_ROTATE }}
     />
   );
+}
+
+/** Controlled screen shake on collapse (moves the world, not the camera). */
+function Shake({ children }: { children: React.ReactNode }) {
+  const g = useRef<THREE.Group>(null);
+  const cameraFx = useSettings((s) => s.cameraFx);
+  useFrame(() => {
+    const st = useGame.getState();
+    const room = st.room;
+    if (!g.current) return;
+    let amp = 0;
+    if (cameraFx && room?.phase === 'COLLAPSE') {
+      const t = (Date.now() - st.phaseStartLocal) / 1000 - COLLAPSE_BREAK_AT;
+      const blocks = (room.destruction?.targets.length ?? 1) + (room.destruction?.shrink.length ?? 0) * 0.2;
+      if (t > 0 && t < 0.55) amp = 0.07 * (1 - t / 0.55) * Math.min(2, 0.7 + blocks * 0.15);
+    }
+    g.current.position.set((Math.random() - 0.5) * amp, (Math.random() - 0.5) * amp * 0.6, (Math.random() - 0.5) * amp);
+  });
+  return <group ref={g}>{children}</group>;
+}
+
+function FpsProbe() {
+  const frames = useRef<number[]>([]);
+  useFrame(() => {
+    const now = performance.now();
+    frames.current.push(now);
+    while (frames.current.length && now - frames.current[0] > 1000) frames.current.shift();
+    viewState.fps = frames.current.length;
+  });
+  return null;
 }
 
 function MenuContent({ shadows }: { shadows: boolean }) {
@@ -111,7 +216,7 @@ function MenuContent({ shadows }: { shadows: boolean }) {
       {spots.map((c, i) => (
         <IdleCharacter key={i} color={colors[i]} position={cellToWorld(c, size)} dance shadows={shadows} />
       ))}
-      <CameraRig size={size + 1} autoRotate />
+      <CameraRig framing={{ bounds: { minX: -0.5, maxX: size - 0.5, minY: -0.5, maxY: size - 0.5 }, size }} autoRotate />
     </>
   );
 }
@@ -133,71 +238,81 @@ function LobbyContent({ shadows }: { shadows: boolean }) {
       {room.players.map((p, i) => (
         <IdleCharacter key={p.id} color={p.color} position={cellToWorld(spots[i % spots.length], size)} dance={p.lobbyReady} shadows={shadows} />
       ))}
-      <CameraRig size={size} autoRotate />
+      <CameraRig framing={{ bounds: boundsOf(size, room.holes), size }} autoRotate />
     </>
   );
 }
 
-function GameContent({ shadows }: { shadows: boolean }) {
+function GameContent({ shadows, particleScale }: { shadows: boolean; particleScale: number }) {
   const room = useGame((s) => s.room)!;
   const playerId = useGame((s) => s.playerId);
   const priv = useGame((s) => s.priv);
   const phaseStartLocal = useGame((s) => s.phaseStartLocal);
   const clickCell = useGame((s) => s.clickCell);
-  const [hover, setHover] = useState<Cell | null>(null);
+  const setHover = useGame((s) => s.setHover);
   const size = room.gridSize;
   const phase = room.phase;
-  const crumbling = phase === 'DESTRUCTION' && room.destruction ? room.destruction.targets : [];
-  // Mouse/tap on blocks is ONLY for the destroyer's target, and only while moving.
+  const d = room.destruction;
+  const crumbleMode = phase === 'DANGER' ? 'danger' : 'collapse';
+  const showCrumble = (phase === 'DANGER' || phase === 'COLLAPSE') && !!d;
+  // Mouse/tap on blocks is ONLY for the destroyer's attack, and only while moving.
   const targeting = phase === 'MOVEMENT' && priv?.role === 'destroyer' && priv.round === room.round;
+  const framing = useMemo(() => ({ bounds: boundsOf(size, room.holes), size }), [size, room.holes]);
 
   const visible = room.players.filter((p) => {
     if (!p.inMatch || !p.position) return false;
-    // Secret movement: other players are not rendered at all (no model, shadow, name or sound).
-    if (phase === 'MOVEMENT') return p.id === playerId && p.alive;
+    // Secret movement + freeze: other players are not rendered at all (no model, shadow, name or sound).
+    if (phase === 'MOVEMENT' || phase === 'FREEZE') return p.id === playerId && p.alive;
     if (p.alive) return true;
     // Eliminated players are only drawn while they fall.
-    return phase === 'DESTRUCTION' && room.destruction?.eliminated.includes(p.id);
+    return phase === 'COLLAPSE' && d?.eliminated.includes(p.id);
   });
 
   return (
     <>
-      <Environment mapId={room.mapId} shadows={shadows} extent={size} />
-      <Board
-        size={size}
-        holes={room.holes}
-        mapId={room.mapId}
-        shadows={shadows}
-        crumbling={crumbling}
-        crumbleStart={phaseStartLocal}
-        onCellClick={targeting ? clickCell : undefined}
-        onCellHover={targeting ? setHover : undefined}
-      />
-      {visible.map((p) => (
-        <PlayerAvatar key={`${p.id}-${room.matchId}`} player={p} size={size} isMe={p.id === playerId} shadows={shadows} />
-      ))}
-      <TargetOverlay size={size} hover={targeting ? hover : null} />
-      <CameraRig size={size} autoRotate={phase === 'GAME_OVER'} />
+      <Environment mapId={room.mapId} shadows={shadows} extent={size} particleScale={particleScale} />
+      <Shake>
+        <Board
+          size={size}
+          holes={room.holes}
+          mapId={room.mapId}
+          shadows={shadows}
+          crumbling={showCrumble ? d!.targets : []}
+          shrinking={showCrumble ? d!.shrink : []}
+          crumbleStart={phaseStartLocal}
+          crumbleMode={crumbleMode}
+          particleScale={particleScale}
+          onCellClick={targeting ? clickCell : undefined}
+          onCellHover={targeting ? setHover : undefined}
+        />
+        {visible.map((p) => (
+          <PlayerAvatar key={`${p.id}-${room.matchId}`} player={p} size={size} isMe={p.id === playerId} shadows={shadows} />
+        ))}
+        <TargetOverlay size={size} />
+      </Shake>
+      <CameraRig framing={framing} autoRotate={phase === 'GAME_OVER'} game />
     </>
   );
 }
 
 export function GameScene({ mode }: { mode: SceneMode }) {
-  const quality = useSettings((s) => s.quality);
-  const shadows = quality === 'high';
+  const s = useSettings();
+  const g = graphics(s);
   return (
     <Canvas
       className="scene"
-      shadows={shadows}
-      dpr={quality === 'high' ? [1, 2] : 1}
-      gl={{ antialias: quality === 'high', powerPreference: 'high-performance' }}
+      shadows={g.shadows}
+      dpr={[1, g.dpr]}
+      gl={{ antialias: g.antialias, powerPreference: 'high-performance' }}
       flat={false}
+      key={`${g.antialias}`}
     >
       <OrthographicCamera makeDefault near={0.1} far={200} zoom={40} position={[10, 20, 17]} />
+      <FpsProbe />
       <Suspense fallback={null}>
-        {mode === 'menu' && <MenuContent shadows={shadows} />}
-        {mode === 'lobby' && <LobbyContent shadows={shadows} />}
-        {mode === 'game' && <GameContent shadows={shadows} />}
+        {mode === 'menu' && <MenuContent shadows={g.shadows} />}
+        {mode === 'lobby' && <LobbyContent shadows={g.shadows} />}
+        {mode === 'game' && <GameContent shadows={g.shadows} particleScale={g.particleScale} />}
       </Suspense>
     </Canvas>
   );

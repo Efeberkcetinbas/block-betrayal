@@ -155,7 +155,7 @@ export function Lobby() {
             <select className="select" disabled={disabled} value={s.moveSeconds} onChange={(e) => update({ moveSeconds: Number(e.target.value) })}>
               {MOVE_SECONDS_OPTIONS.map((v) => (
                 <option key={v} value={v}>
-                  {v} {t.seconds}
+                  {v === 0 ? t.dynamic : `${v} ${t.seconds}`}
                 </option>
               ))}
             </select>
@@ -208,6 +208,41 @@ export function Lobby() {
             <Seg disabled={disabled} value={s.suddenDeath} options={[{ value: false, label: t.off }, { value: true, label: t.on }]} onChange={(suddenDeath) => update({ suddenDeath })} />
           </div>
         </div>
+        <div className="setting-row">
+          <span>{t.attackMode}</span>
+          <div className="ctl">
+            <Seg
+              disabled={disabled}
+              value={s.attackMode}
+              options={[
+                { value: 'classic' as const, label: t.modeClassic },
+                { value: 'mixed' as const, label: t.modeMixed },
+              ]}
+              onChange={(attackMode) => update({ attackMode })}
+              testId="set-attack-mode"
+            />
+          </div>
+        </div>
+        <div className="setting-row">
+          <span>{t.targetLock}</span>
+          <div className="ctl">
+            <Seg disabled={disabled} value={s.targetLock} options={[{ value: false, label: t.off }, { value: true, label: t.on }]} onChange={(targetLock) => update({ targetLock })} testId="set-target-lock" />
+          </div>
+        </div>
+        {room.players.some((p) => p.isBot) && (
+          <div className="setting-row">
+            <span>{t.botDifficulty}</span>
+            <div className="ctl">
+              <Seg
+                disabled={disabled}
+                value={s.botDifficulty}
+                options={(['easy', 'normal', 'hard'] as const).map((v) => ({ value: v, label: t.difficulty[v] }))}
+                onChange={(botDifficulty) => update({ botDifficulty })}
+                testId="set-bot-difficulty"
+              />
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="lobby-bottom">

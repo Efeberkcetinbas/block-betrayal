@@ -2,6 +2,8 @@ import { create } from 'zustand';
 import {
   C2S,
   MOVE_CONFIG,
+  ROTATIONS,
+  resolveAttack,
   type AckResult,
   type BoardInfo,
   type Cell,
@@ -35,8 +37,11 @@ interface GameState {
   clockOffset: number;
   /** Local timestamp at which the current phase started (for synced animations). */
   phaseStartLocal: number;
-  /** Destroyer only: locally selected target(s), synced to the server. */
-  draftTargets: Cell[];
+  /** Destroyer only: locally selected attack placement, synced to the server. */
+  draftTarget: { anchor: Cell; rotation: number } | null;
+  /** Rotation used for the hover preview / next placement (R key). */
+  aimRotation: number;
+  hoverCell: Cell | null;
   toasts: Toast[];
   busy: boolean;
   connectError: 'not_configured' | 'failed' | null;
@@ -53,9 +58,13 @@ interface GameState {
 
   board(): BoardInfo | null;
   canTarget(): boolean;
-  /** Mouse/tap on a block: ONLY used by the destroyer to pick the target. */
+  targetLocked(): boolean;
+  /** Mouse/tap on a block: ONLY used by the destroyer to place the attack. */
   clickCell(cell: Cell): void;
-  clearTargets(): void;
+  setHover(cell: Cell | null): void;
+  /** R: rotate the attack shape (also rotates an already placed target). */
+  rotateAim(): void;
+  clearTarget(): void;
 }
 
 let toastId = 0;
@@ -81,7 +90,7 @@ export const useGame = create<GameState>((set, get) => {
       const prev = get().priv;
       const newRound = !prev || prev.round !== p.round || (prev.role === null && p.role !== null);
       set({ priv: p, playerId: p.playerId });
-      if (newRound) set({ draftTargets: [...p.targets] });
+      if (newRound) set({ draftTarget: p.target ? { anchor: p.target.anchor, rotation: p.target.rotation } : null, aimRotation: 0 });
       syncMovement();
     },
     onMove(m) {
@@ -123,25 +132,45 @@ export const useGame = create<GameState>((set, get) => {
       case 'ROLE_ASSIGNMENT':
         // Same sound for every role so nobody in the same room can hear who the destroyer is.
         audio.play('role');
-        set({ draftTargets: [] });
+        if (s.suddenDeath && !prev?.suddenDeath) setTimeout(() => audio.play('suddenDeath'), 350);
+        set({ draftTarget: null, aimRotation: 0, hoverCell: null });
+        audio.setIntensity(s.suddenDeath ? 2 : 1, s.suddenDeath);
         break;
       case 'MOVEMENT':
         audio.play('go');
+        audio.setIntensity(s.suddenDeath ? 3 : 2, s.suddenDeath);
+        break;
+      case 'FREEZE':
+        audio.setIntensity(0);
+        audio.play('freeze');
         break;
       case 'REVEAL':
-        audio.play('confirm');
+        audio.play('reveal');
         break;
-      case 'DESTRUCTION':
+      case 'DANGER':
+        audio.heartbeat(true);
+        break;
+      case 'COLLAPSE': {
+        audio.heartbeat(false);
         audio.play('crack');
-        setTimeout(() => audio.play('crumble'), 900);
+        const victims = s.destruction?.eliminated ?? [];
+        setTimeout(() => {
+          audio.play('crumble');
+          if (victims.length) audio.play(victims.length > 1 ? 'multiElim' : 'fall');
+        }, 330);
         break;
-      case 'ELIMINATION': {
-        const fallen = [...(s.reveal?.fellDuringMove ?? []), ...(s.destruction?.eliminated ?? [])];
-        if (fallen.length) audio.play('fall');
-        if (me && fallen.includes(me.id)) setTimeout(() => audio.play('eliminated'), 300);
+      }
+      case 'ROUND_RESULT': {
+        const last = s.history[s.history.length - 1];
+        const fallen = last ? [...last.eliminated, ...last.fellDuringMove] : [];
+        if (me && fallen.includes(me.id)) audio.play('eliminated');
+        else if (s.aliveCount === 2 && (prev?.aliveCount ?? 0) > 2) audio.play('finalRound');
+        audio.setIntensity(1, s.suddenDeath);
         break;
       }
       case 'GAME_OVER':
+        audio.heartbeat(false);
+        audio.setIntensity(0);
         if (s.gameOver?.winnerId === get().playerId) audio.play('victory');
         else audio.play('gameover');
         break;
@@ -152,10 +181,10 @@ export const useGame = create<GameState>((set, get) => {
   const scheduleSync = () => {
     if (syncTimer) clearTimeout(syncTimer);
     syncTimer = setTimeout(() => {
-      const { room, draftTargets, priv } = get();
+      const { room, draftTarget, priv } = get();
       if (!room || room.phase !== 'MOVEMENT' || priv?.role !== 'destroyer') return;
-      get().request(C2S.setTargets, { round: room.round, targets: draftTargets }, true);
-    }, 120);
+      get().request(C2S.setTargets, { round: room.round, anchor: draftTarget?.anchor ?? null, rotation: draftTarget?.rotation ?? 0 }, true);
+    }, 80);
   };
 
   /** Starts/stops local prediction when the secret movement phase begins/ends. */
@@ -180,6 +209,7 @@ export const useGame = create<GameState>((set, get) => {
     }
   }
   movement.onStep = () => audio.play('step');
+  movement.onSprintStart = () => audio.play('sprint');
 
   const join = async (fn: () => Promise<AckResult<JoinResult>>) => {
     set({ busy: true });
@@ -209,7 +239,9 @@ export const useGame = create<GameState>((set, get) => {
     playerId: null,
     clockOffset: 0,
     phaseStartLocal: Date.now(),
-    draftTargets: [],
+    draftTarget: null,
+    aimRotation: 0,
+    hoverCell: null,
     toasts: [],
     busy: false,
     connectError: null,
@@ -277,7 +309,7 @@ export const useGame = create<GameState>((set, get) => {
       sessionStore.clear();
       history.replaceState(null, '', location.pathname);
       movement.stop();
-      set({ room: null, priv: null, playerId: null, draftTargets: [], ...(transport?.kind === 'practice' ? { transport: null, mode: null, status: 'idle' as const } : {}) });
+      set({ room: null, priv: null, playerId: null, draftTarget: null, ...(transport?.kind === 'practice' ? { transport: null, mode: null, status: 'idle' as const } : {}) });
       audio.setWorld(null);
     },
 
@@ -305,35 +337,55 @@ export const useGame = create<GameState>((set, get) => {
       return !!room && room.phase === 'MOVEMENT' && priv?.role === 'destroyer' && priv.round === room.round;
     },
 
-    clickCell(cell) {
-      const s = get();
-      if (!s.canTarget()) return;
-      const board = s.board()!;
-      const next = toggleTarget(s.draftTargets, cell, s.priv!.maxTargets, board);
-      if (next) {
-        set({ draftTargets: next });
-        audio.play('select');
-        scheduleSync();
-      } else audio.play('deny');
+    targetLocked() {
+      const lock = get().room?.targetLockAt;
+      return lock != null && serverNow() >= lock;
     },
 
-    clearTargets() {
-      if (!get().canTarget()) return;
-      set({ draftTargets: [] });
+    clickCell(cell) {
+      const s = get();
+      if (!s.canTarget() || !s.priv?.attackType) return;
+      if (s.targetLocked()) {
+        audio.play('deny');
+        return s.toast(getT().errors.TARGET_LOCKED, 'error');
+      }
+      const res = resolveAttack(s.priv.attackType, cell, s.aimRotation, s.board()!);
+      if (!res.ok) {
+        audio.play('deny');
+        return;
+      }
+      set({ draftTarget: { anchor: cell, rotation: s.aimRotation } });
+      audio.play('target');
+      scheduleSync();
+    },
+
+    setHover(cell) {
+      const h = get().hoverCell;
+      if (h === cell || (h && cell && h[0] === cell[0] && h[1] === cell[1])) return;
+      set({ hoverCell: cell });
+    },
+
+    rotateAim() {
+      const s = get();
+      if (!s.canTarget() || !s.priv?.attackType) return;
+      const n = ROTATIONS[s.priv.attackType];
+      if (n <= 1) return;
+      const aimRotation = (s.aimRotation + 1) % n;
+      set({ aimRotation });
+      audio.play('select');
+      if (s.draftTarget && !s.targetLocked() && resolveAttack(s.priv.attackType, s.draftTarget.anchor, aimRotation, s.board()!).ok) {
+        set({ draftTarget: { anchor: s.draftTarget.anchor, rotation: aimRotation } });
+        scheduleSync();
+      }
+    },
+
+    clearTarget() {
+      if (!get().canTarget() || get().targetLocked()) return;
+      set({ draftTarget: null });
       scheduleSync();
     },
   };
 });
 
-/** Select / change / toggle target blocks (replaces with a new block when only one is allowed). */
-function toggleTarget(targets: Cell[], cell: Cell, max: number, board: BoardInfo): Cell[] | null {
-  if (cell[0] < 0 || cell[1] < 0 || cell[0] >= board.size || cell[1] >= board.size || board.holes.has(`${cell[0]},${cell[1]}`)) return null;
-  const i = targets.findIndex((t) => t[0] === cell[0] && t[1] === cell[1]);
-  if (i >= 0) return targets.filter((_, j) => j !== i);
-  if (max <= 1) return [cell];
-  if (targets.length >= max) return [...targets.slice(1), cell];
-  return [...targets, cell];
-}
-
 /** Current server-synchronized time in ms. */
-export const serverNow = () => Date.now() + useGame.getState().clockOffset;
+export const serverNow = (): number => Date.now() + useGame.getState().clockOffset;

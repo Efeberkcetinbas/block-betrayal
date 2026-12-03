@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { C2S, MOVE_CONFIG, TICK_MS, cellKey, walkableCells, type Cell, type Vec2 } from '@bb/shared';
-import { cellOf, makeRoom, setMoveSeconds, setTargets, sleep, startServer, TestClient, toMovement } from './helpers';
+import { ATTACK_TYPES, C2S, MOVE_CONFIG, ROTATIONS, TICK_MS, cellKey, resolveAttack, validPlacements, walkableCells, type Cell, type Vec2 } from '@bb/shared';
+import { cellOf, makeRoom, setMoveSeconds, setTarget, setTargets, sleep, startServer, TestClient, toMovement } from './helpers';
 import type { GameServer } from '../../apps/server/src/createServer';
 
 let server: GameServer;
@@ -115,7 +115,7 @@ describe('free real-time movement (server-authoritative)', () => {
       expect(s.players.find((pl) => pl.id === jumper.playerId)!.alive).toBe(true);
       expect(s.reveal).toBeNull();
     }
-    const elim = await other.waitPhase('ELIMINATION', 1);
+    const elim = await other.waitPhase('ROUND_RESULT', 1);
     expect(elim.players.find((pl) => pl.id === jumper.playerId)!.alive).toBe(false);
   });
 
@@ -139,22 +139,62 @@ describe('free real-time movement (server-authoritative)', () => {
     expect(new Set(reveals).size).toBe(1);
   });
 
-  it('target rules: only the destroyer may target, can change it until time is up, invalid blocks are refused', async () => {
+  it('target rules: only the destroyer may target, can move it until time is up, invalid placements are refused', async () => {
     const cs = await room(3, { gridSize: 6 }, 3);
     const { destroyer } = await toMovement(cs);
     const runner = cs.find((c) => c !== destroyer)!;
-    expect(await setTargets(runner, [[1, 1]])).toEqual({ ok: false, error: 'NOT_DESTROYER' });
-    expect(await setTargets(destroyer, [[1, 1], [2, 2]])).toEqual({ ok: false, error: 'TOO_MANY_TARGETS' });
-    expect(await setTargets(destroyer, [[16, 1]])).toEqual({ ok: false, error: 'BAD_PAYLOAD' });
-    expect(await setTargets(destroyer, [[5, 7]])).toEqual({ ok: false, error: 'INVALID_TARGET' });
-    expect(await setTargets(destroyer, [[1, 1]])).toEqual({ ok: true, data: null });
+    expect(runner.priv.target).toBeNull();
+    expect(destroyer.priv.attackType).toBe('single');
+    expect(await setTarget(runner, [1, 1])).toEqual({ ok: false, error: 'NOT_DESTROYER' });
+    expect(await setTarget(destroyer, [16, 1])).toEqual({ ok: false, error: 'BAD_PAYLOAD' });
+    expect(await setTarget(destroyer, [1, 1], 7)).toEqual({ ok: false, error: 'BAD_PAYLOAD' });
+    expect(await destroyer.emit(C2S.setTargets, { round: 1, targets: [[1, 1]] })).toEqual({ ok: false, error: 'BAD_PAYLOAD' }); // old API
+    expect(await setTarget(destroyer, [5, 7])).toEqual({ ok: false, error: 'INVALID_TARGET' });
+    expect(await setTarget(destroyer, [1, 1])).toEqual({ ok: true, data: null });
     const final = farFreeCell(cs);
-    expect(await setTargets(destroyer, [final])).toEqual({ ok: true, data: null });
-    const p = await destroyer.waitPrivate((pr) => pr.targets.length === 1 && cellKey(pr.targets[0]) === cellKey(final));
-    expect(p.targets).toEqual([final]);
-    const d = await runner.waitPhase('DESTRUCTION', 1, 8000);
+    expect(await setTarget(destroyer, final)).toEqual({ ok: true, data: null }); // clicking again moves it
+    const p = await destroyer.waitPrivate((pr) => !!pr.target && cellKey(pr.target.anchor) === cellKey(final));
+    expect(p.target!.cells).toEqual([final]);
+    const d = await runner.waitPhase('DANGER', 1, 8000);
     expect(d.destruction!.targets).toEqual([final]);
-    expect(await setTargets(destroyer, [[1, 1]])).toEqual({ ok: false, error: 'WRONG_PHASE' });
+    expect(await setTarget(destroyer, [1, 1])).toEqual({ ok: false, error: 'WRONG_PHASE' });
+  });
+
+  it('mixed attack shapes: the type is public before moving, placement + rotation are secret and resolve on the server', async () => {
+    const cs = await room(3, { gridSize: 7, attackMode: 'mixed' }, 3);
+    expect((await cs[0].emit(C2S.startMatch, {})).ok).toBe(true);
+    for (let round = 1; round <= 4; round++) {
+      const obs = await cs[0].waitPhase('ROLE_ASSIGNMENT', round, 10_000);
+      const type = obs.attackType;
+      expect(ATTACK_TYPES).toContain(type);
+      const { destroyer } = await toMovement(cs, round, false);
+      expect(destroyer.priv.attackType).toBe(type); // public type == private type
+      const board = { size: destroyer.state.gridSize, holes: new Set(destroyer.state.holes) };
+      // Place far from everyone, using the last rotation the shape supports.
+      const rotation = ROTATIONS[type] - 1;
+      const positions = cs.map((c) => c.me.position!);
+      const spot = validPlacements(type, board)
+        .filter((pl) => pl.rotation === rotation)
+        .sort((a, b) => Math.min(...positions.map((p) => Math.min(...b.cells.map((c) => dist(p, c))))) - Math.min(...positions.map((p) => Math.min(...a.cells.map((c) => dist(p, c))))))[0];
+      expect(await setTarget(destroyer, spot.anchor, rotation)).toEqual({ ok: true, data: null });
+      const d = await cs[0].waitPhase('DANGER', round, 8000);
+      const expected = resolveAttack(type, spot.anchor, rotation, board);
+      expect(expected.ok).toBe(true);
+      if (expected.ok) expect(d.destruction!.targets.map(cellKey).sort()).toEqual(expected.cells.map(cellKey).sort());
+      const res = await cs[0].waitPhase('ROUND_RESULT', round, 8000);
+      if (res.aliveCount < 2) break;
+    }
+  });
+
+  it('target lock: in the last seconds the destroyer can no longer move the attack', async () => {
+    const cs = await room(3, { gridSize: 6, targetLock: true }, 4);
+    const { destroyer } = await toMovement(cs);
+    expect(destroyer.state.targetLockAt).toBeGreaterThan(Date.now() - 5000);
+    expect(await setTarget(destroyer, [1, 1])).toEqual({ ok: true, data: null });
+    await sleep(Math.max(0, destroyer.state.targetLockAt! - Date.now()) + 120);
+    expect(await setTarget(destroyer, [2, 2])).toEqual({ ok: false, error: 'TARGET_LOCKED' });
+    const d = await cs[0].waitPhase('DANGER', 1, 8000);
+    expect(d.destruction!.targets).toEqual([[1, 1]]);
   });
 
   it('everyone standing on the target falls (destroyer too, several at once); crossing it is safe', async () => {
@@ -179,6 +219,11 @@ describe('free real-time movement (server-authoritative)', () => {
     expect(over.gameOver!.winnerId).toBe(r2.playerId);
     expect(over.gameOver!.destroyerHistory[0].playerId).toBe(destroyer.playerId);
     expect(over.gameOver!.rankings[0].playerId).toBe(r2.playerId);
+    // Match-end statistics arrive over the network with the game-over state.
+    const stat = (id: string) => over.gameOver!.rankings.find((r) => r.playerId === id)!.stats;
+    expect(stat(destroyer.playerId)).toMatchObject({ timesDestroyer: 1, selfHits: 1, eliminationsCaused: 1, blocksDestroyed: 1 });
+    expect(stat(r2.playerId).roundsSurvived).toBe(1);
+    expect(over.gameOver!.durationMs).toBeGreaterThan(0);
   });
 
   it('a footprint still touching the neighbouring block keeps you up; holes are permanent and make you fall', async () => {
@@ -217,7 +262,7 @@ describe('free real-time movement (server-authoritative)', () => {
       expect(destroyers).toHaveLength(1);
       expect(server.rooms.get(cs[0].code)!._secretDestroyer()).toBe(destroyers[0].playerId);
       if (round < 3) await setTargets(destroyers[0], [farFreeCell(cs)]);
-      const d = await cs[0].waitPhase('DESTRUCTION', round, 8000);
+      const d = await cs[0].waitPhase('DANGER', round, 8000);
       expect(d.destruction!.targets).toHaveLength(1);
       await Promise.all(cs.map((c) => c.waitPhase('ROUND_RESULT', round)));
     }
