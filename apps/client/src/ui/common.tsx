@@ -72,11 +72,15 @@ export function useTick(ms = 100) {
 }
 
 export function Btn(props: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: string; size?: string }) {
-  const { variant = '', size = '', className = '', onClick, ...rest } = props;
+  const { variant = '', size = '', className = '', onClick, onMouseEnter, ...rest } = props;
   return (
     <button
       {...rest}
       className={`btn ${variant} ${size} ${className}`}
+      onMouseEnter={(e) => {
+        if (!props.disabled) audio.play('hover');
+        onMouseEnter?.(e);
+      }}
       onClick={(e) => {
         audio.play('click');
         onClick?.(e);

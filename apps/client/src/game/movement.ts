@@ -46,6 +46,11 @@ class MovementController {
   onStep: (() => void) | null = null;
   /** Fired once when a sprint burst starts (local feedback only). */
   onSprintStart: (() => void) | null = null;
+  /** Fired once per press when sprint is held but stamina is empty (HUD + sound feedback). */
+  onSprintDenied: (() => void) | null = null;
+  /** Local time of the last denied sprint attempt (HUD flash). */
+  sprintDeniedAt = 0;
+  private deniedThisPress = false;
   corrections = 0;
 
   start(round: number, x: number, y: number, rules: MoveRules, sink: MoveSink) {
@@ -145,6 +150,13 @@ class MovementController {
     this.prev = this.state;
     this.state = stepMovement(this.state, input, this.rules);
     if (this.state.sprinting && !this.prev.sprinting) this.onSprintStart?.();
+    const moving = input.x !== 0 || input.y !== 0;
+    if (!this.sprintHeld) this.deniedThisPress = false;
+    else if (moving && !this.state.sprinting && this.rules.sprintEnabled && !this.deniedThisPress) {
+      this.deniedThisPress = true;
+      this.sprintDeniedAt = performance.now();
+      this.onSprintDenied?.();
+    }
     this.lastTick = performance.now();
     this.pending.push(input);
     this.outbox.push(input);

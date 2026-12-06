@@ -1,3 +1,4 @@
+import type { DestructionEffectId, GameplayMoment, RoundEffect } from './presentation';
 import type { GridSize } from './constants';
 import type { SpeedPreset } from './movement';
 import type { AttackMode, AttackType } from './attacks';
@@ -85,6 +86,10 @@ export interface DestructionData {
 export interface RoundSummary {
   round: number;
   attackType: AttackType;
+  /** Presentation: destruction effect shown this round. */
+  effect: DestructionEffectId | null;
+  /** Presentation: announced highlight moments (server-verified). */
+  moments: GameplayMoment[];
   suddenDeath: boolean;
   eliminated: string[];
   fellDuringMove: string[];
@@ -100,6 +105,8 @@ export interface PlayerStats {
   /** Times this player was caught by their own attack. */
   selfHits: number;
   fellOffEdge: number;
+  /** Server-verified close calls / last-second escapes. */
+  closeCalls: number;
 }
 
 export interface RankingEntry {
@@ -158,6 +165,10 @@ export interface PublicRoomState {
   targetLockAt: number | null;
   matchStartedAt: number | null;
   history: RoundSummary[];
+  /** Presentation: this round's destruction effect. Only present from REVEAL on. */
+  effect: RoundEffect | null;
+  /** Presentation: highlight moments of this round. Only present in ROUND_RESULT. */
+  moments: GameplayMoment[];
   reveal: RevealData | null;
   destruction: DestructionData | null;
   gameOver: GameOverData | null;

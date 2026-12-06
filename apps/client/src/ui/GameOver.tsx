@@ -22,7 +22,15 @@ export function GameOver() {
   return (
     <div className="gameover" data-testid="game-over">
       <div className="panel">
-        <h1>{go.draw ? t.draw : iWon ? t.youWin : `🏆 ${winner?.name ?? ''}`}</h1>
+        <div className={`go-hero${go.draw ? ' draw' : ''}`} data-testid="go-hero">
+          <div className="go-tag">{go.draw ? '🤝' : '🏆'}</div>
+          <h1 className="go-title">{go.draw ? t.draw : t.winnerBanner}</h1>
+          {!go.draw && (
+            <div className="go-name" style={{ color: winner && 'color' in winner ? winner.color : undefined }}>
+              {iWon ? t.youWin : winner?.name.replace(/^BOT /, '')}
+            </div>
+          )}
+        </div>
         <div className="sub">
           {go.draw ? t.drawSub : `${t.winner}: ${winner?.name ?? '—'}`} · {t.roundsPlayed}: {go.rounds} · {t.matchTime}: {fmt(go.durationMs)}
         </div>
@@ -54,6 +62,7 @@ export function GameOver() {
                   <th>{t.colDestroyer}</th>
                   <th>{t.colBlocks}</th>
                   <th>{t.colSelf}</th>
+                  <th>{t.colClose}</th>
                 </tr>
               </thead>
               <tbody>
@@ -68,6 +77,7 @@ export function GameOver() {
                     <td>{r.stats.timesDestroyer}</td>
                     <td>{r.stats.blocksDestroyed}</td>
                     <td>{r.stats.selfHits}</td>
+                    <td>{r.stats.closeCalls ?? 0}</td>
                   </tr>
                 ))}
               </tbody>

@@ -11,6 +11,7 @@ import { PlayerRow } from './Lobby';
 import { SettingsModal } from './Modals';
 import { Overlays } from './Overlays';
 import { GameOver } from './GameOver';
+import { Announcer } from './Announcer';
 
 type Dir = 'up' | 'down' | 'left' | 'right';
 const KEYMAP: Record<string, Dir> = {
@@ -67,15 +68,18 @@ function Timer() {
   useEffect(() => {
     if (moving && secs !== last.current && secs <= 3 && secs > 0) {
       audio.play('final3');
-      audio.setIntensity(3, room.suddenDeath);
+      if (secs === 3) {
+        if (!room.suddenDeath && room.aliveCount > 2) audio.setMusicState('finalCountdown');
+        audio.heartbeat(true, true);
+      }
     }
     last.current = secs;
   }, [secs, moving, room.suddenDeath]);
   const urgent = moving && secs <= 3;
   return (
     <div className="hud-top">
-      <div className={`round-pill panel${urgent ? ' urgent' : ''}${room.suddenDeath ? ' sd' : ''}`}>
-        <span className={`timer${urgent ? ' urgent' : ''}`} data-testid="timer">
+      <div className={`round-pill panel ph-${room.phase.toLowerCase()}${urgent ? ' urgent' : ''}${room.suddenDeath ? ' sd' : ''}`}>
+        <span key={urgent ? secs : 'n'} className={`timer${urgent ? ' urgent' : ''}`} data-testid="timer">
           {moving || room.phase === 'COUNTDOWN' || room.phase === 'ROLE_ASSIGNMENT' ? Math.max(secs, 0) : '—'}
         </span>
         <span className="ph" data-testid="phase">
@@ -95,10 +99,11 @@ function StaminaBar() {
   const t = useT();
   useTick(80);
   const pct = (movement.state.stamina / MOVE_CONFIG.staminaMax) * 100;
+  const denied = performance.now() - movement.sprintDeniedAt < 900;
   return (
-    <div className="stamina" data-testid="stamina" data-value={movement.state.stamina.toFixed(2)} title={t.stamina}>
-      <span className="lbl">⚡ {t.stamina}</span>
-      <div className={`bar${movement.state.sprinting ? ' on' : ''}${pct < 25 ? ' low' : ''}`}>
+    <div className={`stamina${denied ? ' denied' : ''}`} data-testid="stamina" data-value={movement.state.stamina.toFixed(2)} title={t.stamina}>
+      <span className="lbl">⚡ {denied ? t.noStamina : t.stamina}</span>
+      <div className={`bar${movement.state.sprinting ? ' on' : ''}${pct < 25 ? ' low' : ''}${pct < 8 ? ' critical' : ''}`}>
         <i style={{ width: `${pct}%` }} />
       </div>
     </div>
@@ -275,8 +280,12 @@ function SpectatorPanel() {
               <span className="r">
                 {t.round} {h.round}
               </span>
-              <span className="a">{t.attacks[h.attackType]}</span>
+              <span className="a">
+                {t.attacks[h.attackType]}
+                {h.effect ? ` · ${t.effects[h.effect]}` : ''}
+              </span>
               <span className="e">{[...h.eliminated, ...h.fellDuringMove].map(name).join(', ') || '—'}</span>
+              {h.moments?.length > 0 && <span className="m">✨ {h.moments.map((m) => t.moments[m.kind]).join(' · ')}</span>}
             </div>
           ))}
         {!room.history.length && <div className="hint">—</div>}
@@ -333,7 +342,7 @@ export function GameHUD() {
           🚪
         </Btn>
       </div>
-      <div className="hud-right panel">
+      <div className={`hud-right panel${room.aliveCount === 2 && room.phase !== 'GAME_OVER' ? ' final-two' : ''}`}>
         <h3>
           {spectator ? t.remaining : t.players} <span style={{ color: 'var(--green)' }}>{room.aliveCount}</span>
         </h3>
@@ -373,6 +382,9 @@ export function GameHUD() {
         </>
       )}
       <Overlays />
+      <Announcer />
+      {moving && <HintBar destroyer={useGame.getState().priv?.role === 'destroyer'} />}
+      {room.aliveCount === 2 && room.round > 0 && room.phase !== 'GAME_OVER' && <div className="final-vignette" />}
       {room.phase === 'GAME_OVER' && <GameOver />}
       {settings && <SettingsModal onClose={() => setSettings(false)} />}
     </div>
@@ -385,4 +397,28 @@ function MyPos({ size }: { size: number }) {
   if (!movement.active) return null;
   const p = movement.state;
   return <span data-testid="my-pos" data-x={p.x.toFixed(3)} data-y={p.y.toFixed(3)} data-size={size} data-fallen={String(p.fallen)} style={{ display: 'none' }} />;
+}
+
+let hintRounds = 0;
+let hintRoundSeen = '';
+/** Contextual control hints for new players (first rounds of a session). Can be turned off. */
+function HintBar({ destroyer }: { destroyer: boolean }) {
+  const t = useT();
+  const hints = useSettings((s) => s.hints);
+  const room = useGame((s) => s.room)!;
+  const key = `${room.matchId}:${room.round}`;
+  if (hintRoundSeen !== key) {
+    hintRoundSeen = key;
+    hintRounds++;
+  }
+  if (!hints || hintRounds > 3) return null;
+  return (
+    <div className="hint-bar" data-testid="hint-bar">
+      <span>💡 {destroyer ? t.hintDestroyer : t.hintRunner}</span>
+      <span className="sub">{t.hintMove}</span>
+      <button onClick={() => useSettings.getState().set({ hints: false })} data-testid="hint-dismiss">
+        {t.hintDismiss}
+      </button>
+    </div>
+  );
 }

@@ -16,9 +16,38 @@ import { getT } from '../i18n';
 import { LocalTransport } from '../net/localTransport';
 import { SocketTransport, sessionStore } from '../net/socketTransport';
 import { resolveServerUrl, type ConnStatus, type Transport, type TransportHandlers } from '../net/transport';
-import { audio } from '../audio/AudioManager';
+import { audio, type MusicState } from '../audio/AudioManager';
 import { movement } from '../game/movement';
 import { useSettings } from './settings';
+import { cameraFx } from '../three/effects/CameraEffectController';
+
+/** Must match COLLAPSE_BREAK_AT in three/Board (seconds into COLLAPSE when blocks break). */
+const COLLAPSE_BREAK_MS = 320;
+
+/** Which music layer fits the current moment (crossfaded by the audio engine). */
+export function musicFor(s: PublicRoomState | null, playerId: string | null): MusicState {
+  if (!s) return 'menu';
+  switch (s.phase) {
+    case 'LOBBY':
+      return 'lobby';
+    case 'COUNTDOWN':
+      return 'matchStart';
+    case 'FREEZE':
+    case 'REVEAL':
+    case 'DANGER':
+    case 'COLLAPSE':
+      return 'reveal';
+    case 'GAME_OVER': {
+      const me = s.players.find((p) => p.id === playerId);
+      if (s.gameOver?.winnerId === playerId || !me?.inMatch) return 'victory';
+      return 'defeat';
+    }
+    default:
+      if (s.suddenDeath) return 'suddenDeath';
+      if (s.aliveCount === 2) return 'finalTwo';
+      return 'round';
+  }
+}
 
 export interface Toast {
   id: number;
@@ -42,6 +71,8 @@ interface GameState {
   /** Rotation used for the hover preview / next placement (R key). */
   aimRotation: number;
   hoverCell: Cell | null;
+  /** Local time of the last placement (confirm animation). */
+  targetConfirmAt: number;
   toasts: Toast[];
   busy: boolean;
   connectError: 'not_configured' | 'failed' | null;
@@ -125,39 +156,37 @@ export const useGame = create<GameState>((set, get) => {
 
   function onPhase(prev: PublicRoomState | null, s: PublicRoomState) {
     const me = s.players.find((p) => p.id === get().playerId);
+    audio.setMusicState(musicFor(s, get().playerId));
     switch (s.phase) {
       case 'COUNTDOWN':
-        audio.play('countdown');
+        cameraFx.clear();
         break;
       case 'ROLE_ASSIGNMENT':
         // Same sound for every role so nobody in the same room can hear who the destroyer is.
         audio.play('role');
         if (s.suddenDeath && !prev?.suddenDeath) setTimeout(() => audio.play('suddenDeath'), 350);
         set({ draftTarget: null, aimRotation: 0, hoverCell: null });
-        audio.setIntensity(s.suddenDeath ? 2 : 1, s.suddenDeath);
         break;
       case 'MOVEMENT':
-        audio.play('go');
-        audio.setIntensity(s.suddenDeath ? 3 : 2, s.suddenDeath);
+        audio.play('roundStart');
         break;
       case 'FREEZE':
-        audio.setIntensity(0);
+        audio.heartbeat(false);
         audio.play('freeze');
         break;
       case 'REVEAL':
-        audio.play('reveal');
+        audio.play('materialize');
         break;
       case 'DANGER':
         audio.heartbeat(true);
         break;
       case 'COLLAPSE': {
+        // The destruction effect plays its own layered sound at the break.
         audio.heartbeat(false);
-        audio.play('crack');
         const victims = s.destruction?.eliminated ?? [];
         setTimeout(() => {
-          audio.play('crumble');
           if (victims.length) audio.play(victims.length > 1 ? 'multiElim' : 'fall');
-        }, 330);
+        }, COLLAPSE_BREAK_MS);
         break;
       }
       case 'ROUND_RESULT': {
@@ -165,13 +194,14 @@ export const useGame = create<GameState>((set, get) => {
         const fallen = last ? [...last.eliminated, ...last.fellDuringMove] : [];
         if (me && fallen.includes(me.id)) audio.play('eliminated');
         else if (s.aliveCount === 2 && (prev?.aliveCount ?? 0) > 2) audio.play('finalRound');
-        audio.setIntensity(1, s.suddenDeath);
+        else if (me?.alive && me.inMatch) audio.play('survived');
+        if (s.moments.length) setTimeout(() => audio.play('moment'), 450);
         break;
       }
       case 'GAME_OVER':
         audio.heartbeat(false);
-        audio.setIntensity(0);
-        if (s.gameOver?.winnerId === get().playerId) audio.play('victory');
+        if (s.gameOver?.draw) audio.play('draw');
+        else if (s.gameOver?.winnerId === get().playerId) audio.play('winner');
         else audio.play('gameover');
         break;
     }
@@ -210,6 +240,7 @@ export const useGame = create<GameState>((set, get) => {
   }
   movement.onStep = () => audio.play('step');
   movement.onSprintStart = () => audio.play('sprint');
+  movement.onSprintDenied = () => audio.play('sprintEmpty');
 
   const join = async (fn: () => Promise<AckResult<JoinResult>>) => {
     set({ busy: true });
@@ -242,6 +273,7 @@ export const useGame = create<GameState>((set, get) => {
     draftTarget: null,
     aimRotation: 0,
     hoverCell: null,
+    targetConfirmAt: 0,
     toasts: [],
     busy: false,
     connectError: null,
@@ -354,8 +386,8 @@ export const useGame = create<GameState>((set, get) => {
         audio.play('deny');
         return;
       }
-      set({ draftTarget: { anchor: cell, rotation: s.aimRotation } });
-      audio.play('target');
+      audio.play(s.draftTarget ? 'targetMove' : 'target');
+      set({ draftTarget: { anchor: cell, rotation: s.aimRotation }, targetConfirmAt: Date.now() });
       scheduleSync();
     },
 

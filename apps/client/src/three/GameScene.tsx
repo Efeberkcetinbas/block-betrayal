@@ -5,15 +5,21 @@ import * as THREE from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import { MAP_IDS, layoutHoles, WORLDS, type Cell, type MapId } from '@bb/shared';
 import { useGame } from '../store/game';
-import { graphics, useSettings } from '../store/settings';
+import { graphics, useSettings, type Quality } from '../store/settings';
+import { useShallow } from 'zustand/react/shallow';
 import { movement } from '../game/movement';
-import { Board, COLLAPSE_BREAK_AT } from './Board';
+import { Board } from './Board';
+import { DestructionEffects, effectRuntime } from './effects/DestructionEffects';
+import { cameraFx, cinematic } from './effects/CameraEffectController';
 import { IdleCharacter, PlayerAvatar } from './Characters';
 import { cellToWorld, viewState } from './coords';
 import { Environment } from './Environment';
 import { TargetOverlay } from './TargetOverlay';
+import { perf, sampleFrame } from './perf';
 
 export type SceneMode = 'menu' | 'lobby' | 'game';
+
+const NONE: Cell[] = [];
 
 const BASE_AZIMUTH = Math.PI / 6; // slightly off-diagonal so "up" maps clearly to one grid axis
 const ELEVATION = 0.92; // polar angle from the vertical axis
@@ -55,7 +61,11 @@ function CameraRig({ framing, autoRotate, game = false }: { framing: Framing; au
   const lastReq = useRef(viewState.rotateRequest);
   const userZoom = useRef(1);
   const focus = useRef(new THREE.Vector3(0, 0.5, 0));
-  const cameraFx = useSettings((s) => s.cameraFx);
+  const cameraFxOn = useSettings((s) => s.cameraFx);
+  const reducedMotion = useSettings((s) => s.reducedMotion);
+  const cinematicOk = cameraFxOn && !reducedMotion;
+  /** Arena intro: extra azimuth that eases back to the normal view during COUNTDOWN. */
+  const intro = useRef({ key: '', applied: 0 });
   const { bounds, size } = framing;
 
   const fit = useMemo(() => {
@@ -119,6 +129,7 @@ function CameraRig({ framing, autoRotate, game = false }: { framing: Framing; au
     let fx = bx;
     let fz = bz;
     let zoomMul = 1;
+    let introWanted = 0;
     if (game && room) {
       if ((room.phase === 'MOVEMENT' || room.phase === 'FREEZE') && movement.round === room.round && movement.active) {
         const r = movement.renderState();
@@ -126,9 +137,66 @@ function CameraRig({ framing, autoRotate, game = false }: { framing: Framing; au
         const follow = THREE.MathUtils.clamp(0.25 + (userZoom.current - 1) * 0.6, 0.25, 0.85);
         fx += (mx - fx) * follow;
         fz += (mz - fz) * follow;
-        if (cameraFx && r.sprinting) zoomMul *= 0.96; // a touch of speed
+        if (cinematicOk && r.sprinting) zoomMul *= 0.96; // a touch of speed
       }
-      if (cameraFx && room.phase === 'DANGER') zoomMul *= 1.06; // cinematic push-in, everything stays in frame
+      const elapsed = (Date.now() - st.phaseStartLocal) / 1000;
+      if (cinematicOk) {
+        // Arena intro: start wide and turned, settle into the play view while 3-2-1 counts down.
+        if (room.phase === 'COUNTDOWN') {
+          const k = Math.min(1, elapsed / Math.max(0.5, room.phaseDuration / 1000 - 0.3));
+          const e = 1 - Math.pow(1 - k, 3);
+          introWanted = 0.75 * (1 - e);
+          zoomMul *= 0.72 + 0.28 * e;
+        }
+        // Reveal: gentle push-in; nothing ever leaves the frame.
+        if (room.phase === 'REVEAL') zoomMul *= 1 + 0.04 * Math.min(1, elapsed / 0.5);
+        if (room.phase === 'DANGER') zoomMul *= 1.07;
+        if (room.phase === 'COLLAPSE' && elapsed < 0.6) zoomMul *= 1.07 - 0.07 * (elapsed / 0.6);
+        // Several players falling at once: lean the framing toward them.
+        const victims = room.phase === 'COLLAPSE' ? room.destruction?.eliminated ?? [] : [];
+        if (victims.length >= 2) {
+          let vx = 0;
+          let vz = 0;
+          let n = 0;
+          for (const id of victims) {
+            const p = room.players.find((q) => q.id === id)?.position;
+            if (!p) continue;
+            const [wx, , wz] = cellToWorld(p, size);
+            vx += wx;
+            vz += wz;
+            n++;
+          }
+          if (n) {
+            fx += (vx / n - fx) * 0.3;
+            fz += (vz / n - fz) * 0.3;
+          }
+        }
+      }
+      // Winner focus at the end (static framing when Reduced Motion is on).
+      if (room.phase === 'GAME_OVER' && room.gameOver?.winnerId) {
+        const p = room.players.find((q) => q.id === room.gameOver!.winnerId)?.position;
+        if (p) {
+          const [wx, , wz] = cellToWorld(p, size);
+          fx = wx;
+          fz = wz;
+          zoomMul *= cinematicOk ? 1.55 : 1.3;
+        }
+      }
+      if (cinematic.focus) {
+        fx += (cinematic.focus.x - fx) * cinematic.focus.weight;
+        fz += (cinematic.focus.z - fz) * cinematic.focus.weight;
+      }
+      zoomMul *= cinematic.zoom * shakeOut.zoom;
+      const ikey = `${room.matchId}`;
+      if (intro.current.key !== ikey && room.phase === 'COUNTDOWN') intro.current = { key: ikey, applied: 0 };
+    }
+    // Apply the intro azimuth as a delta so manual rotation is never fought.
+    const introDelta = introWanted - intro.current.applied;
+    if (Math.abs(introDelta) > 1e-4) {
+      const offset = camera.position.clone().sub(c.target);
+      offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), introDelta);
+      camera.position.copy(c.target).add(offset);
+      intro.current.applied = introWanted;
     }
     focus.current.set(fx, 0.5, fz);
     const delta = focus.current.clone().sub(c.target).multiplyScalar(Math.min(1, dt * 4));
@@ -154,7 +222,7 @@ function CameraRig({ framing, autoRotate, game = false }: { framing: Framing; au
       dampingFactor={0.12}
       minPolarAngle={0.45}
       maxPolarAngle={1.2}
-      autoRotate={autoRotate}
+      autoRotate={autoRotate && !reducedMotion}
       autoRotateSpeed={0.5}
       mouseButtons={{ LEFT: undefined as unknown as THREE.MOUSE, MIDDLE: undefined as unknown as THREE.MOUSE, RIGHT: THREE.MOUSE.ROTATE }}
       touches={{ ONE: undefined as unknown as THREE.TOUCH, TWO: THREE.TOUCH.DOLLY_ROTATE }}
@@ -162,32 +230,52 @@ function CameraRig({ framing, autoRotate, game = false }: { framing: Framing; au
   );
 }
 
-/** Controlled screen shake on collapse (moves the world, not the camera). */
+/** Controlled screen shake requested by effects (moves the world, not the camera). */
+const shakeOut = { x: 0, y: 0, z: 0, zoom: 1 };
 function Shake({ children }: { children: React.ReactNode }) {
   const g = useRef<THREE.Group>(null);
-  const cameraFx = useSettings((s) => s.cameraFx);
-  useFrame(() => {
-    const st = useGame.getState();
-    const room = st.room;
-    if (!g.current) return;
-    let amp = 0;
-    if (cameraFx && room?.phase === 'COLLAPSE') {
-      const t = (Date.now() - st.phaseStartLocal) / 1000 - COLLAPSE_BREAK_AT;
-      const blocks = (room.destruction?.targets.length ?? 1) + (room.destruction?.shrink.length ?? 0) * 0.2;
-      if (t > 0 && t < 0.55) amp = 0.07 * (1 - t / 0.55) * Math.min(2, 0.7 + blocks * 0.15);
-    }
-    g.current.position.set((Math.random() - 0.5) * amp, (Math.random() - 0.5) * amp * 0.6, (Math.random() - 0.5) * amp);
+  useFrame((_, dt) => {
+    cameraFx.sample(Math.min(dt, 0.05), shakeOut);
+    g.current?.position.set(shakeOut.x, shakeOut.y, shakeOut.z);
   });
   return <group ref={g}>{children}</group>;
 }
 
 function FpsProbe() {
-  const frames = useRef<number[]>([]);
+  const gl = useThree((s) => s.gl);
   useFrame(() => {
-    const now = performance.now();
-    frames.current.push(now);
-    while (frames.current.length && now - frames.current[0] > 1000) frames.current.shift();
-    viewState.fps = frames.current.length;
+    sampleFrame(gl);
+    viewState.fps = perf.fps;
+  });
+  return null;
+}
+
+/** Winner celebration: confetti bursts + light around the winner (fewer with Reduced Motion). */
+function VictoryFx({ size }: { size: number }) {
+  const last = useRef(0);
+  const count = useRef(0);
+  const key = useRef('');
+  useFrame(() => {
+    const st = useGame.getState();
+    const room = st.room;
+    const go = room?.phase === 'GAME_OVER' ? room.gameOver : null;
+    if (!room || !go || !go.winnerId) return;
+    const k = `${room.matchId}`;
+    if (key.current !== k) {
+      key.current = k;
+      count.current = 0;
+      last.current = 0;
+    }
+    const reduced = useSettings.getState().reducedMotion;
+    const max = reduced ? 1 : 6;
+    const now = Date.now();
+    if (count.current >= max || now - last.current < 700) return;
+    const p = room.players.find((q) => q.id === go.winnerId)?.position;
+    if (!p) return;
+    last.current = now;
+    count.current++;
+    const [x, , z] = cellToWorld(p, size);
+    effectRuntime.manager?.confetti(x, z, ['#ff5d73', '#ffd23f', '#3ec7ff', '#4be37a', '#b46bff', '#ffffff'], !useSettings.getState().reducedFlashing);
   });
   return null;
 }
@@ -243,17 +331,15 @@ function LobbyContent({ shadows }: { shadows: boolean }) {
   );
 }
 
-function GameContent({ shadows, particleScale }: { shadows: boolean; particleScale: number }) {
+function GameContent({ shadows, particleScale, quality }: { shadows: boolean; particleScale: number; quality: Quality }) {
   const room = useGame((s) => s.room)!;
   const playerId = useGame((s) => s.playerId);
   const priv = useGame((s) => s.priv);
-  const phaseStartLocal = useGame((s) => s.phaseStartLocal);
   const clickCell = useGame((s) => s.clickCell);
   const setHover = useGame((s) => s.setHover);
   const size = room.gridSize;
   const phase = room.phase;
   const d = room.destruction;
-  const crumbleMode = phase === 'DANGER' ? 'danger' : 'collapse';
   const showCrumble = (phase === 'DANGER' || phase === 'COLLAPSE') && !!d;
   // Mouse/tap on blocks is ONLY for the destroyer's attack, and only while moving.
   const targeting = phase === 'MOVEMENT' && priv?.role === 'destroyer' && priv.round === room.round;
@@ -277,18 +363,17 @@ function GameContent({ shadows, particleScale }: { shadows: boolean; particleSca
           holes={room.holes}
           mapId={room.mapId}
           shadows={shadows}
-          crumbling={showCrumble ? d!.targets : []}
-          shrinking={showCrumble ? d!.shrink : []}
-          crumbleStart={phaseStartLocal}
-          crumbleMode={crumbleMode}
-          particleScale={particleScale}
+          crumbling={showCrumble ? d!.targets : NONE}
+          shrinking={showCrumble ? d!.shrink : NONE}
           onCellClick={targeting ? clickCell : undefined}
           onCellHover={targeting ? setHover : undefined}
         />
+        <DestructionEffects quality={quality} shadows={shadows} mapId={room.mapId} />
         {visible.map((p) => (
           <PlayerAvatar key={`${p.id}-${room.matchId}`} player={p} size={size} isMe={p.id === playerId} shadows={shadows} />
         ))}
         <TargetOverlay size={size} />
+        <VictoryFx size={size} />
       </Shake>
       <CameraRig framing={framing} autoRotate={phase === 'GAME_OVER'} game />
     </>
@@ -296,7 +381,8 @@ function GameContent({ shadows, particleScale }: { shadows: boolean; particleSca
 }
 
 export function GameScene({ mode }: { mode: SceneMode }) {
-  const s = useSettings();
+  // Only the graphics fields: volume sliders etc. must not re-render the whole 3D tree.
+  const s = useSettings(useShallow((st) => ({ quality: st.quality, shadows: st.shadows, particles: st.particles })));
   const g = graphics(s);
   return (
     <Canvas
@@ -312,7 +398,7 @@ export function GameScene({ mode }: { mode: SceneMode }) {
       <Suspense fallback={null}>
         {mode === 'menu' && <MenuContent shadows={g.shadows} />}
         {mode === 'lobby' && <LobbyContent shadows={g.shadows} />}
-        {mode === 'game' && <GameContent shadows={g.shadows} particleScale={g.particleScale} />}
+        {mode === 'game' && <GameContent shadows={g.shadows} particleScale={g.particleScale} quality={s.quality} />}
       </Suspense>
     </Canvas>
   );

@@ -36,6 +36,7 @@ import type { Scheduler, TimerHandle } from './infra';
 import { MapManager, type Board } from './MapManager';
 import { RoleManager } from './RoleManager';
 import { RoundManager } from './RoundManager';
+import { computeMoments, pickEffect, type DestructionEffectId } from '../presentation';
 import { StateSerializer } from './StateSerializer';
 
 export interface Member {
@@ -82,7 +83,7 @@ export const DEFAULT_SETTINGS: RoomSettings = {
   botDifficulty: 'normal',
 };
 
-const emptyStats = (): PlayerStats => ({ roundsSurvived: 0, timesDestroyer: 0, eliminationsCaused: 0, blocksDestroyed: 0, selfHits: 0, fellOffEdge: 0 });
+const emptyStats = (): PlayerStats => ({ roundsSurvived: 0, timesDestroyer: 0, eliminationsCaused: 0, blocksDestroyed: 0, selfHits: 0, fellOffEdge: 0, closeCalls: 0 });
 
 const ROUND_PHASES: Phase[] = ['ROLE_ASSIGNMENT', 'MOVEMENT', 'FREEZE', 'REVEAL', 'DANGER', 'COLLAPSE', 'ROUND_RESULT'];
 
@@ -127,6 +128,18 @@ export class GameEngine {
   private joinCounter = 0;
   private botCounter = 0;
   private disposed = false;
+
+  /** Effects used this match (rotation). Presentation only. */
+  effectHistory: DestructionEffectId[] = [];
+  /**
+   * Separate generator for presentation choices so picking an effect never shifts the game RNG
+   * stream (bots, roles, spawns stay exactly as before).
+   */
+  private fxSeed = (Date.now() ^ 0x5bd1e995) >>> 0;
+  private fxRng: Rng = (max: number) => {
+    this.fxSeed = (Math.imul(this.fxSeed, 1664525) + 1013904223) >>> 0;
+    return max <= 1 ? 0 : this.fxSeed % max;
+  };
 
   constructor(opts: EngineOptions) {
     this.code = opts.code;
@@ -262,6 +275,7 @@ export class GameEngine {
     this.gameOver = null;
     this.destroyerHistory = [];
     this.history = [];
+    this.effectHistory = [];
     this.stallRounds = 0;
     this.suddenDeathActive = false;
     this.suddenDeathRounds = 0;
@@ -496,6 +510,7 @@ export class GameEngine {
       if (!mover || mover.state.fallen) continue;
       cur.applyInputs(id, [brain.next(mover.state, this.tickCount)], rules, now);
     }
+    cur.recordTrail(now);
     for (const [id, mover] of cur.movers) {
       if (!mover.dirty) continue;
       mover.dirty = false;
@@ -519,6 +534,10 @@ export class GameEngine {
     });
     this.brains.clear();
     this.targetLockAt = null;
+    // Presentation: every client renders the same effect (published from REVEAL).
+    cur.effect = pickEffect(this.effectHistory, this.fxRng);
+    this.effectHistory.push(cur.effect.id);
+    cur.movementEndedAt = this.scheduler.now();
     this.setPhase('FREEZE', this.timings.freeze);
   }
 
@@ -571,9 +590,31 @@ export class GameEngine {
       if (st) st.roundsSurvived++;
     }
     this.stallRounds = fallen.length ? 0 : this.stallRounds + 1;
+    // Presentation: server-verified highlight moments (announced at ROUND_RESULT).
+    const aliveAfter = this.aliveIds();
+    const survivors: Record<string, Vec2> = {};
+    for (const id of aliveAfter) if (reveal.finals[id]) survivors[id] = reveal.finals[id];
+    const moments = computeMoments({
+      survivors,
+      destroyed: [...destruction.targets, ...destruction.shrink],
+      eliminatedCount: fallen.length,
+      aliveAfter: aliveAfter.length,
+      aliveBefore: aliveAfter.length + fallen.length,
+      trails: cur.trails,
+      movementEndedAt: cur.movementEndedAt,
+    });
+    for (const mo of moments.all)
+      if (mo.kind === 'closeCall' || mo.kind === 'lastSecond')
+        for (const id of mo.playerIds) {
+          const st = this.stats.get(id);
+          if (st) st.closeCalls++;
+        }
+    cur.moments = moments.announced;
     this.history.push({
       round: this.round,
       attackType: cur.attackType,
+      effect: cur.effect?.id ?? null,
+      moments: moments.announced,
       suddenDeath: cur.suddenDeath,
       eliminated: destruction.eliminated,
       fellDuringMove: reveal.fellDuringMove,

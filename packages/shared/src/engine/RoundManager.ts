@@ -2,6 +2,7 @@ import { cellKey, resolveDestruction, type BoardInfo, type Rng } from '../rules'
 import { resolveAttack, validPlacements, type AttackType } from '../attacks';
 import { MOVE_CONFIG, TICK_MS, initialMoveState, quantize, stepMovement, type MoveInput, type MoveRules, type MoveState } from '../movement';
 import type { Cell, DestructionData, ErrorCode, MoveSnapshot, RevealData, Vec2 } from '../types';
+import { PresentationConfig, type GameplayMoment, type RoundEffect } from '../presentation';
 
 export interface MoverState {
   state: MoveState;
@@ -35,6 +36,16 @@ export class RoundManager {
   target: TargetChoice | null = null;
   outcome: RoundOutcome | null = null;
   movementStartedAt = 0;
+  /** Presentation only: destruction effect chosen at the freeze (public from REVEAL). */
+  effect: RoundEffect | null = null;
+  /** Presentation only: highlight moments announced at ROUND_RESULT. */
+  moments: GameplayMoment[] = [];
+  /**
+   * Server-side trail of the last seconds of movement (for "last second escape" moments).
+   * Never serialized: only the derived moment is published, after the reveal.
+   */
+  readonly trails = new Map<string, { t: number; x: number; y: number }[]>();
+  movementEndedAt = 0;
 
   constructor(
     readonly round: number,
@@ -48,6 +59,18 @@ export class RoundManager {
   ) {
     for (const [id, p] of starts) {
       this.movers.set(id, { state: initialMoveState(p[0], p[1]), lastSeq: 0, applied: 0, dirty: true });
+    }
+  }
+
+  /** Called by the simulation tick: keeps only the last `lastSecondWindowMs` (+ margin) of positions. */
+  recordTrail(now: number) {
+    const keepFrom = now - PresentationConfig.moments.lastSecondWindowMs - 200;
+    for (const [id, m] of this.movers) {
+      if (m.state.fallen) continue;
+      let list = this.trails.get(id);
+      if (!list) this.trails.set(id, (list = []));
+      list.push({ t: now, x: m.state.x, y: m.state.y });
+      while (list.length && list[0].t < keepFrom) list.shift();
     }
   }
 

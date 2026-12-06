@@ -12,6 +12,8 @@ import type { Phase, PrivateState, PublicPlayer, PublicRoomState } from '../type
 import type { GameEngine } from './GameEngine';
 
 /** FREEZE is deliberately excluded: positions are locked but not yet public. */
+/** Rounds of history sent with every public state (traffic). */
+const PUBLIC_HISTORY = 8;
 const REVEAL_VISIBLE: Phase[] = ['REVEAL', 'DANGER', 'COLLAPSE', 'ROUND_RESULT'];
 const DESTRUCTION_VISIBLE: Phase[] = ['DANGER', 'COLLAPSE', 'ROUND_RESULT'];
 const ROLE_VISIBLE: Phase[] = ['ROLE_ASSIGNMENT', 'MOVEMENT', 'FREEZE', 'REVEAL', 'DANGER', 'COLLAPSE', 'ROUND_RESULT'];
@@ -58,7 +60,11 @@ export const StateSerializer = {
       shrink: cur && engine.isRoundPhase() ? cur.shrink.map((c) => [c[0], c[1]] as const) : [],
       targetLockAt: engine.phase === 'MOVEMENT' ? engine.targetLockAt : null,
       matchStartedAt: engine.matchStartedAt,
-      history: structuredClone(engine.history),
+      // Clients only show recent rounds (spectator panel: last 6); full history is in the game-over data.
+      history: structuredClone(engine.history.slice(-PUBLIC_HISTORY)),
+      // Presentation data: the effect id from REVEAL on, the round's moments only at ROUND_RESULT.
+      effect: cur?.effect && REVEAL_VISIBLE.includes(engine.phase) ? { ...cur.effect } : null,
+      moments: cur && engine.phase === 'ROUND_RESULT' ? structuredClone(cur.moments) : [],
       reveal: outcome && REVEAL_VISIBLE.includes(engine.phase) ? structuredClone(outcome.reveal) : null,
       destruction: outcome && DESTRUCTION_VISIBLE.includes(engine.phase) ? structuredClone(outcome.destruction) : null,
       gameOver: engine.phase === 'GAME_OVER' && engine.gameOver ? structuredClone(engine.gameOver) : null,

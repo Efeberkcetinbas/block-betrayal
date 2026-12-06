@@ -15,3 +15,4 @@ export * from './engine/RoleManager';
 export * from './engine/MapManager';
 export * from './engine/BotManager';
 export * from './engine/StateSerializer';
+export * from './presentation';

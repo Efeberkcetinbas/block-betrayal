@@ -2,107 +2,156 @@ import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { PublicPlayer } from '@bb/shared';
 import { movement } from '../game/movement';
 import { useGame } from '../store/game';
+import { useSettings } from '../store/settings';
 import { COLLAPSE_BREAK_AT } from './Board';
 import { cellToWorld } from './coords';
+import { effectRuntime } from './effects/DestructionEffects';
 
-// Shared geometries (one set for every character).
-const G = {
-  leg: new THREE.BoxGeometry(0.17, 0.36, 0.19).translate(0, -0.18, 0),
-  body: new THREE.BoxGeometry(0.46, 0.46, 0.28),
-  belt: new THREE.BoxGeometry(0.47, 0.07, 0.29),
-  arm: new THREE.BoxGeometry(0.13, 0.4, 0.14).translate(0, -0.18, 0),
-  head: new THREE.BoxGeometry(0.44, 0.4, 0.42),
-  eye: new THREE.BoxGeometry(0.075, 0.1, 0.02),
-};
-const eyeMat = new THREE.MeshBasicMaterial({ color: '#141026' });
-const matCache = new Map<string, { main: THREE.MeshStandardMaterial; dark: THREE.MeshStandardMaterial; light: THREE.MeshStandardMaterial }>();
+/*
+ * Characters: 5 draw calls each (merged torso with vertex colours + 4 animated limbs), shared
+ * geometry and cached materials per colour. All animation is procedural and purely visual — it never
+ * changes speed, position or the hitbox (those come from the shared physics / server).
+ */
 
-export function characterMaterials(color: string, ghost = false) {
-  const key = `${color}-${ghost}`;
-  let m = matCache.get(key);
+const leg = new THREE.BoxGeometry(0.17, 0.36, 0.19).translate(0, -0.18, 0);
+const arm = new THREE.BoxGeometry(0.13, 0.4, 0.14).translate(0, -0.18, 0);
+
+const torsoCache = new Map<string, THREE.BufferGeometry>();
+function paint(g: THREE.BufferGeometry, c: THREE.Color) {
+  const n = g.attributes.position.count;
+  const col = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) c.toArray(col, i * 3);
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return g;
+}
+/** Body + belt + head + eyes merged into ONE geometry with baked colours (one draw call). */
+function torsoGeometry(color: string) {
+  let g = torsoCache.get(color);
+  if (g) return g;
+  const base = new THREE.Color(color);
+  const dark = base.clone().multiplyScalar(0.55);
+  const light = base.clone().lerp(new THREE.Color('#ffffff'), 0.35);
+  const eye = new THREE.Color('#141026');
+  const parts = [
+    paint(new THREE.BoxGeometry(0.46, 0.46, 0.28).translate(0, 0.59, 0), base),
+    paint(new THREE.BoxGeometry(0.47, 0.07, 0.29).translate(0, 0.4, 0), dark),
+    paint(new THREE.BoxGeometry(0.44, 0.4, 0.42).translate(0, 1.02, 0), light),
+    paint(new THREE.BoxGeometry(0.075, 0.1, 0.02).translate(-0.1, 1.05, 0.215), eye),
+    paint(new THREE.BoxGeometry(0.075, 0.1, 0.02).translate(0.1, 1.05, 0.215), eye),
+  ];
+  g = mergeGeometries(parts)!;
+  parts.forEach((p) => p.dispose());
+  torsoCache.set(color, g);
+  return g;
+}
+const torsoMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 });
+/** Blob contact shadow when real shadows are off (Low/Medium): keeps characters grounded. */
+const blobGeo = new THREE.CircleGeometry(0.32, 20).rotateX(-Math.PI / 2);
+const blobMat = new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.28, depthWrite: false });
+const limbCache = new Map<string, { dark: THREE.MeshStandardMaterial; light: THREE.MeshStandardMaterial }>();
+function limbMaterials(color: string) {
+  let m = limbCache.get(color);
   if (!m) {
     const base = new THREE.Color(color);
-    const mk = (c: THREE.Color) =>
-      new THREE.MeshStandardMaterial({ color: c, roughness: 0.7, transparent: ghost, opacity: ghost ? 0.38 : 1, depthWrite: !ghost });
     m = {
-      main: mk(base),
-      dark: mk(base.clone().multiplyScalar(0.55)),
-      light: mk(base.clone().lerp(new THREE.Color('#ffffff'), 0.35)),
+      dark: new THREE.MeshStandardMaterial({ color: base.clone().multiplyScalar(0.55), roughness: 0.7 }),
+      light: new THREE.MeshStandardMaterial({ color: base.clone().lerp(new THREE.Color('#ffffff'), 0.35), roughness: 0.7 }),
     };
-    matCache.set(key, m);
+    limbCache.set(color, m);
   }
   return m;
 }
 
 export interface CharacterRefs {
-  root: THREE.Group | null;
+  torso: THREE.Mesh | null;
   legL: THREE.Group | null;
   legR: THREE.Group | null;
   armL: THREE.Group | null;
   armR: THREE.Group | null;
 }
+const emptyRefs = (): CharacterRefs => ({ torso: null, legL: null, legR: null, armL: null, armR: null });
 
-export function CharacterModel({ color, ghost = false, refs, shadows }: { color: string; ghost?: boolean; refs?: React.MutableRefObject<CharacterRefs>; shadows?: boolean }) {
-  const m = characterMaterials(color, ghost);
-  const set = (k: keyof CharacterRefs) => (el: THREE.Group | null) => {
-    if (refs) refs.current[k] = el;
+export function CharacterModel({ color, refs, shadows }: { color: string; refs?: React.MutableRefObject<CharacterRefs>; shadows?: boolean }) {
+  const m = limbMaterials(color);
+  const set = (k: keyof CharacterRefs) => (el: THREE.Object3D | null) => {
+    if (refs) (refs.current as unknown as Record<string, THREE.Object3D | null>)[k] = el;
   };
   return (
     <group>
       <group ref={set('legL')} position={[-0.11, 0.36, 0]}>
-        <mesh geometry={G.leg} material={m.dark} castShadow={shadows} />
+        <mesh geometry={leg} material={m.dark} castShadow={shadows} />
       </group>
       <group ref={set('legR')} position={[0.11, 0.36, 0]}>
-        <mesh geometry={G.leg} material={m.dark} castShadow={shadows} />
+        <mesh geometry={leg} material={m.dark} castShadow={shadows} />
       </group>
-      <mesh geometry={G.body} material={m.main} position={[0, 0.59, 0]} castShadow={shadows} />
-      <mesh geometry={G.belt} material={m.dark} position={[0, 0.4, 0]} />
+      <mesh ref={set('torso')} geometry={torsoGeometry(color)} material={torsoMat} castShadow={shadows} />
       <group ref={set('armL')} position={[-0.3, 0.8, 0]}>
-        <mesh geometry={G.arm} material={m.light} castShadow={shadows} />
+        <mesh geometry={arm} material={m.light} castShadow={shadows} />
       </group>
       <group ref={set('armR')} position={[0.3, 0.8, 0]}>
-        <mesh geometry={G.arm} material={m.light} castShadow={shadows} />
+        <mesh geometry={arm} material={m.light} castShadow={shadows} />
       </group>
-      <mesh geometry={G.head} material={m.light} position={[0, 1.02, 0]} castShadow={shadows} />
-      {!ghost && (
-        <>
-          <mesh geometry={G.eye} material={eyeMat} position={[-0.1, 1.05, 0.215]} />
-          <mesh geometry={G.eye} material={eyeMat} position={[0.1, 1.05, 0.215]} />
-        </>
-      )}
     </group>
   );
 }
 
-/**
- * Limb animation driven by a stride phase. `amp` 0 = idle, ~0.55 walk, ~0.8 run, ~1.05 sprint.
- */
-export function animateLimbs(r: CharacterRefs, stride: number, amp: number, t: number, victory: boolean, falling: boolean) {
+export type Pose = 'move' | 'freeze' | 'panic' | 'fall' | 'victory' | 'dance';
+
+/** Limbs from a stride phase. amp: 0 idle … 0.55 walk … 0.8 run … 1.05 sprint. */
+export function animateLimbs(r: CharacterRefs, stride: number, amp: number, t: number, pose: Pose, k = 0) {
   const swing = Math.sin(stride) * amp;
-  const idle = Math.sin(t * 2) * 0.05 * (1 - Math.min(1, amp * 3));
+  const idle = 1 - Math.min(1, amp * 3);
+  const breath = Math.sin(t * 2.2) * 0.05 * idle;
+  if (r.torso) r.torso.scale.set(1, 1 + Math.sin(t * 2.2) * 0.012 * idle, 1); // breathing
+  if (pose === 'victory' || pose === 'dance') {
+    const wave = Math.sin(t * 10) * 0.25;
+    if (r.armL) r.armL.rotation.set(Math.PI * 0.92 + wave, 0, -0.35);
+    if (r.armR) r.armR.rotation.set(Math.PI * 0.92 - wave, 0, 0.35);
+    if (r.legL) r.legL.rotation.x = pose === 'dance' ? swing : Math.sin(t * 10) * 0.25;
+    if (r.legR) r.legR.rotation.x = pose === 'dance' ? -swing : -Math.sin(t * 10) * 0.25;
+    return;
+  }
+  if (pose === 'panic' || pose === 'fall') {
+    // Surprise: arms fly up, legs kick; k = 0..1 how far into it.
+    const flail = Math.sin(t * (pose === 'fall' ? 22 : 30)) * (pose === 'fall' ? 0.45 : 0.2);
+    const up = -2.7 * Math.min(1, k * 3);
+    if (r.armL) r.armL.rotation.set(up + flail, 0, -0.55);
+    if (r.armR) r.armR.rotation.set(up - flail, 0, 0.55);
+    if (r.legL) r.legL.rotation.x = pose === 'fall' ? 0.6 + flail : flail * 0.5;
+    if (r.legR) r.legR.rotation.x = pose === 'fall' ? -0.3 - flail : -flail * 0.5;
+    return;
+  }
+  // move / freeze: arms counter-swing, a touch more at sprint (knee drive).
+  const armAmp = amp > 0.9 ? 1.15 : 0.9;
   if (r.legL) r.legL.rotation.x = swing;
   if (r.legR) r.legR.rotation.x = -swing;
-  if (r.armL) r.armL.rotation.x = victory ? Math.PI * 0.9 + Math.sin(t * 10) * 0.2 : falling ? -2.6 : -swing * 0.9 + idle;
-  if (r.armR) r.armR.rotation.x = victory ? Math.PI * 0.9 - Math.sin(t * 10) * 0.2 : falling ? -2.6 : swing * 0.9 - idle;
-  if (r.armL) r.armL.rotation.z = falling ? -0.5 : victory ? -0.3 : -0.05;
-  if (r.armR) r.armR.rotation.z = falling ? 0.5 : victory ? 0.3 : 0.05;
+  if (r.armL) r.armL.rotation.set(-swing * armAmp + breath, 0, -0.06);
+  if (r.armR) r.armR.rotation.set(swing * armAmp - breath, 0, 0.06);
 }
 
-const angleLerp = (a: number, b: number, k: number) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
+const angleDiff = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
+
+/** Lab-only animation preview (the Polish Lab drives the local avatar without a server). */
+export const animPreview = { active: false, state: 'idle' as 'idle' | 'walk' | 'run' | 'sprint' | 'fall' };
+
+const tmpV = new THREE.Vector3();
 
 /**
- * A player's character. During the secret MOVEMENT phase only the local player's avatar is
- * mounted at all (others are not rendered and their positions are not even known); it follows
- * the predicted state. In every other phase avatars stand at their public positions.
+ * A player's character. During the secret MOVEMENT phase only the local player's avatar is mounted
+ * (others are not rendered and their positions are not even known); it follows the predicted state.
+ * In every other phase avatars stand at their public positions.
  */
 export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPlayer; size: number; isMe: boolean; shadows: boolean }) {
-  const refs = useRef<CharacterRefs>({ root: null, legL: null, legR: null, armL: null, armR: null });
+  const refs = useRef<CharacterRefs>(emptyRefs());
   const group = useRef<THREE.Group>(null);
-  const lean = useRef<THREE.Group>(null);
-  const anim = useRef({ facing: 0, stride: 0, amp: 0, speed: 0, appear: 0, fallStart: 0 });
+  const body = useRef<THREE.Group>(null);
+  const tag = useRef<HTMLDivElement>(null);
+  const blob = useRef<THREE.Mesh>(null);
+  const anim = useRef({ facing: 0, turnVel: 0, stride: 0, amp: 0, speed: 0, lean: 0, bank: 0, lastSpeed: 0, fallStart: 0, lastPuff: 0, revealedRound: -1, frozenStride: 0 });
   const seed = useMemo(() => Math.random() * 10, []);
 
   useFrame((_, dtRaw) => {
@@ -115,14 +164,16 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
     const now = Date.now();
     const elapsed = now - st.phaseStartLocal;
     const t = now / 1000 + seed;
+    const reduced = useSettings.getState().reducedMotion;
 
     let px = player.position[0];
     let py = player.position[1];
     let vx = 0;
     let vy = 0;
     let sprinting = false;
-    let falling = false;
-    let fallT = 0;
+    let pose: Pose = 'move';
+    let fallT = -1;
+    let panicK = 0;
 
     // During FREEZE the public position is not updated yet: keep drawing my locked local state.
     const live = isMe && ((room.phase === 'MOVEMENT' && movement.active) || (room.phase === 'FREEZE' && movement.round === room.round));
@@ -135,78 +186,137 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
       sprinting = r.sprinting;
       if (r.fallen) {
         if (!a.fallStart) a.fallStart = now;
-        falling = true;
         fallT = (now - a.fallStart) / 1000;
       }
-    } else {
-      a.fallStart = 0;
+      if (room.phase === 'FREEZE') {
+        vx = 0;
+        vy = 0;
+        pose = 'freeze';
+      }
+    } else a.fallStart = 0;
+    if (isMe && animPreview.active && room.phase === 'MOVEMENT') {
+      // Polish Lab preview: run in place in a circle (visual only).
+      const sp = { idle: 0, walk: 1.6, run: 2.7, sprint: 4.05, fall: 0 }[animPreview.state];
+      vx = Math.cos(t * 0.8) * sp;
+      vy = Math.sin(t * 0.8) * sp;
+      sprinting = animPreview.state === 'sprint';
+      if (animPreview.state === 'fall') fallT = (now % 2500) / 1000;
     }
-    // Players who stepped off during the secret phase fall as soon as the reveal shows them.
-    if (room.phase === 'REVEAL' && room.reveal?.fellDuringMove.includes(player.id)) {
-      falling = true;
-      fallT = elapsed / 1000;
+    // Stepped off during the secret phase: falls as soon as the reveal shows them.
+    if (room.phase === 'REVEAL' && room.reveal?.fellDuringMove.includes(player.id)) fallT = elapsed / 1000;
+    // Losing support: panic during DANGER, fall exactly at the break.
+    const doomed = !!room.destruction?.eliminated.includes(player.id) && !room.reveal?.fellDuringMove.includes(player.id);
+    if (doomed && room.phase === 'DANGER') {
+      pose = 'panic';
+      panicK = elapsed / 900;
+      if (!reduced) px += Math.sin(t * 34) * 0.012;
     }
-    // Players who lose their support fall the moment the blocks break.
-    if (room.phase === 'DANGER' && room.destruction?.eliminated.includes(player.id)) px += Math.sin(t * 30) * 0.012;
-    if (room.phase === 'COLLAPSE' && room.destruction?.eliminated.includes(player.id) && !room.reveal?.fellDuringMove.includes(player.id)) {
+    if (doomed && room.phase === 'COLLAPSE') {
       const tf = elapsed / 1000 - COLLAPSE_BREAK_AT;
-      if (tf > 0) {
-        falling = true;
-        fallT = tf;
-      } else px += Math.sin(t * 40) * 0.02; // panic wobble
+      if (tf > 0) fallT = tf;
+      else {
+        pose = 'panic';
+        panicK = 1;
+        if (!reduced) px += Math.sin(t * 40) * 0.02;
+      }
     }
+    if (fallT >= 0) pose = 'fall';
+    const victory = room.phase === 'GAME_OVER' && room.gameOver?.winnerId === player.id;
+    if (victory) pose = 'victory';
 
-    // Smooth gait: speed → stride frequency and amplitude; facing follows velocity.
+    // Gait: separate acceleration / deceleration smoothing so starts are snappy and stops are soft.
     const speed = Math.hypot(vx, vy);
-    a.speed += (speed - a.speed) * Math.min(1, dt * 12);
+    const rate = speed > a.speed ? 14 : 8;
+    a.speed += (speed - a.speed) * Math.min(1, dt * rate);
     const targetAmp = a.speed < 0.15 ? 0 : sprinting ? 1.05 : a.speed > 2.2 ? 0.8 : 0.55;
-    a.amp += (targetAmp - a.amp) * Math.min(1, dt * 10);
-    a.stride += dt * (4 + a.speed * 3.4);
-    if (speed > 0.2) a.facing = angleLerp(a.facing, Math.atan2(vx, vy), Math.min(1, dt * 14));
+    a.amp += (targetAmp - a.amp) * Math.min(1, dt * (targetAmp > a.amp ? 12 : 7));
+    if (pose === 'freeze') {
+      // Freeze: hold the mid-step pose instead of snapping to idle.
+      a.amp *= Math.max(0, 1 - dt * 3);
+    } else a.stride += dt * (4 + a.speed * 3.4);
+    // Natural turning: a damped spring toward the movement direction (no instant snaps).
+    if (speed > 0.2) {
+      const d = angleDiff(a.facing, Math.atan2(vx, vy));
+      a.turnVel += (d * 160 - a.turnVel * 22) * dt;
+      a.facing += a.turnVel * dt;
+    } else a.turnVel *= Math.max(0, 1 - dt * 10);
+    // Lean: forward with speed + acceleration, bank into turns.
+    const accel = (a.speed - a.lastSpeed) / Math.max(dt, 1e-3);
+    a.lastSpeed = a.speed;
+    const leanTarget = pose === 'move' ? (sprinting ? 0.3 : 0.12) * Math.min(1, a.speed / 2.6) + THREE.MathUtils.clamp(accel * 0.012, -0.08, 0.1) : 0;
+    a.lean += (leanTarget - a.lean) * Math.min(1, dt * 8);
+    a.bank += (THREE.MathUtils.clamp(-a.turnVel * 0.025, -0.18, 0.18) * Math.min(1, a.speed / 2) - a.bank) * Math.min(1, dt * 8);
 
     const [wx, , wz] = cellToWorld([px, py], size);
-    let y = a.amp > 0.05 ? Math.abs(Math.sin(a.stride)) * 0.06 * a.amp : Math.abs(Math.sin(t * 2)) * 0.012;
-    let spin = 0;
-    if (falling) {
-      y = -0.5 * 9.8 * fallT * fallT + 0.5 * fallT;
-      spin = fallT * 5;
+    let y = a.amp > 0.05 ? Math.abs(Math.sin(a.stride)) * 0.06 * a.amp : 0;
+    let rx = 0;
+    let rz = 0;
+    let scale = 1;
+    if (fallT >= 0) {
+      // Short hang (surprise), then accelerate down, tumbling and shrinking into the void.
+      const ft = Math.max(0, fallT - 0.08);
+      y = fallT < 0.08 ? 0.06 : -0.5 * 9.8 * ft * ft + 0.6 * ft;
+      rx = ft * 3.2;
+      rz = Math.sin(ft * 5) * 0.4 + ft * 1.4;
+      scale = Math.max(0.45, 1 - ft * 0.35);
     }
-    const victory = room.phase === 'GAME_OVER' && room.gameOver?.winnerId === player.id;
     if (victory) {
-      y = Math.abs(Math.sin(t * 5)) * 0.45;
-      a.facing += 0.03;
+      y = reduced ? 0 : Math.abs(Math.sin(t * 5)) * 0.45;
+      a.facing += dt * 1.6;
     }
-    // Pop-in when everybody becomes visible at the reveal.
-    const showing = room.phase === 'REVEAL' && !isMe ? Math.min(1, elapsed / 220) : 1;
-    a.appear += (showing - a.appear) * 0.5;
-    g.scale.setScalar(room.phase === 'REVEAL' && !isMe ? 0.6 + 0.4 * showing + Math.sin(showing * Math.PI) * 0.12 : 1);
+    // Materialization at the reveal: pop + overshoot + a light column (once per round).
+    let showK = 1;
+    if (room.phase === 'REVEAL' && !isMe) {
+      showK = Math.min(1, elapsed / 260);
+      if (a.revealedRound !== room.round) {
+        a.revealedRound = room.round;
+        effectRuntime.manager?.materialize(wx, wz, player.color);
+      }
+      scale *= 0.55 + 0.45 * showK + Math.sin(showK * Math.PI) * 0.14;
+    }
     g.position.set(wx, y, wz);
-    g.rotation.set(falling ? spin * 0.6 : 0, a.facing, falling ? spin * 0.3 : 0);
-    if (lean.current) lean.current.rotation.x = falling ? 0 : (sprinting ? 0.28 : 0.12) * Math.min(1, a.speed / 2.6) * (a.amp > 0.05 ? 1 : 0);
+    if (blob.current) {
+      blob.current.position.set(wx, 0.012, wz);
+      blob.current.visible = !shadows && fallT < 0 && g.visible !== false;
+      blob.current.scale.setScalar(Math.max(0.4, 1 - Math.max(0, y) * 0.8) * scale);
+    }
+    g.rotation.set(rx, a.facing, rz);
+    g.scale.setScalar(scale);
+    if (body.current) body.current.rotation.set(fallT >= 0 ? 0 : a.lean, 0, fallT >= 0 ? 0 : a.bank);
+    // Sprint dust from the feet (local player only — others are invisible while moving).
+    if (live && sprinting && a.speed > 2.5 && now - a.lastPuff > 90 && !reduced) {
+      a.lastPuff = now;
+      tmpV.set(Math.sin(a.facing), 0, Math.cos(a.facing)).multiplyScalar(-0.25);
+      effectRuntime.manager?.puff(wx + tmpV.x, wz + tmpV.z, '#cbbfae', 2);
+    }
     // Someone who already fell during the reveal stays gone for the rest of the round.
     const goneEarly = room.phase !== 'REVEAL' && room.phase !== 'MOVEMENT' && room.phase !== 'FREEZE' && !!room.reveal?.fellDuringMove.includes(player.id);
     g.visible = y > -14 && !goneEarly;
-    animateLimbs(refs.current, a.stride, a.amp, t, victory, falling);
+    if (tag.current) tag.current.style.opacity = fallT > 0.25 || !g.visible ? '0' : String(showK);
+    animateLimbs(refs.current, a.stride, a.amp, t, pose, pose === 'fall' ? 1 : panicK);
   });
 
   return (
+    <>
+    <mesh ref={blob} geometry={blobGeo} material={blobMat} renderOrder={1} />
     <group ref={group}>
-      <group ref={lean}>
+      <group ref={body}>
         <CharacterModel color={player.color} refs={refs} shadows={shadows} />
       </group>
       <Html position={[0, 1.62, 0]} center zIndexRange={[30, 0]} style={{ pointerEvents: 'none' }}>
-        <div className={`nametag${isMe ? ' me' : ''}${player.connected ? '' : ' dc'}`} style={{ borderColor: player.color }}>
+        <div ref={tag} className={`nametag${isMe ? ' me' : ''}${player.connected ? '' : ' dc'}`} style={{ borderColor: player.color }}>
           {player.isBot && <span className="tag-bot">BOT</span>}
           {player.name.replace(/^BOT /, '')}
         </div>
       </Html>
     </group>
+    </>
   );
 }
 
 /** Simple idle/dancing characters for menus and the lobby (no game state). */
 export function IdleCharacter({ color, position, dance = false, shadows }: { color: string; position: [number, number, number]; dance?: boolean; shadows: boolean }) {
-  const refs = useRef<CharacterRefs>({ root: null, legL: null, legR: null, armL: null, armR: null });
+  const refs = useRef<CharacterRefs>(emptyRefs());
   const g = useRef<THREE.Group>(null);
   const seed = useMemo(() => Math.random() * 100, []);
   useFrame(() => {
@@ -215,7 +325,7 @@ export function IdleCharacter({ color, position, dance = false, shadows }: { col
     const hop = dance ? Math.max(0, Math.sin(t * 3)) * 0.35 : 0;
     g.current.position.set(position[0], position[1] + hop, position[2]);
     g.current.rotation.y = dance ? Math.sin(t * 0.7) * 1.2 : Math.sin(t * 0.4) * 0.4;
-    animateLimbs(refs.current, t * 9, dance && hop > 0.05 ? 0.6 : 0, t, false, false);
+    animateLimbs(refs.current, t * 9, dance && hop > 0.05 ? 0.6 : 0, t, dance && hop > 0.2 ? 'dance' : 'move');
   });
   return (
     <group ref={g}>

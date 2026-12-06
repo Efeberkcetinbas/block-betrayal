@@ -94,3 +94,12 @@ client (20 Hz fixed step, accumulator)            server (authoritative)
 - Rooms are independent objects; persistence can be introduced behind `RoomManager` (e.g. snapshot to Redis on phase change).
 - For multiple instances: Socket.IO Redis adapter + sticky sessions, or route rooms to instances by code.
 - Reconnect tokens are opaque 192-bit secrets — can be moved to Redis with TTL.
+
+
+## Presentation layer (Polish update)
+
+See [POLISH.md](POLISH.md). Server: `presentation.ts` (`pickEffect`, `computeMoments`), effect chosen in
+`GameEngine.endMovement` with a separate fx RNG, trail sampled in the simulation tick
+(`RoundManager.recordTrail`), moments + `closeCalls` stat computed in `endRound`. Client:
+`three/effects/*` (manager + pools + effect defs), `ui/Announcer.tsx`, `audio/AudioManager.ts`
+(buses, limiter, music states), `three/perf.ts` (runtime probe, `window.__bbPerf`), `src/lab/*`.

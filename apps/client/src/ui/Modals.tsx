@@ -131,7 +131,7 @@ export function PracticeModal({ onClose }: { onClose: () => void }) {
 export function SettingsModal({ onClose }: { onClose: () => void }) {
   const t = useT();
   const s = useSettings();
-  const slider = (key: 'master' | 'music' | 'sfx' | 'ambient', label: string) => (
+  const slider = (key: 'master' | 'music' | 'sfx' | 'ambient' | 'ui' | 'character' | 'announcer', label: string) => (
     <div className="setting-row">
       <span>{label}</span>
       <div className="ctl">
@@ -147,10 +147,15 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
           <Seg value={s.lang} options={[{ value: 'tr', label: 'Türkçe' }, { value: 'en', label: 'English' }]} onChange={(lang) => s.set({ lang })} />
         </div>
       </div>
+      <div className="setting-section">{t.audioSection}</div>
       {slider('master', `${t.volume} — ${t.master}`)}
       {slider('music', t.music)}
       {slider('sfx', t.sfx)}
       {slider('ambient', t.ambient)}
+      {slider('ui', t.uiVol)}
+      {slider('character', t.characterVol)}
+      {slider('announcer', t.announcerVol)}
+      <div className="setting-section">{t.graphicsSection}</div>
       <div className="setting-row">
         <span>{t.quality}</span>
         <div className="ctl">
@@ -178,6 +183,25 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
         <span>{t.cameraFx}</span>
         <div className="ctl">
           <Seg value={s.cameraFx} options={[{ value: true, label: t.on }, { value: false, label: t.off }]} onChange={(cameraFx) => s.set({ cameraFx })} testId="set-camera-fx" />
+        </div>
+      </div>
+      <div className="setting-section">{t.accessibilitySection}</div>
+      <div className="setting-row">
+        <span>{t.reducedMotion}</span>
+        <div className="ctl">
+          <Seg value={s.reducedMotion} options={[{ value: false, label: t.off }, { value: true, label: t.on }]} onChange={(reducedMotion) => s.set({ reducedMotion })} testId="set-reduced-motion" />
+        </div>
+      </div>
+      <div className="setting-row">
+        <span>{t.reducedFlashing}</span>
+        <div className="ctl">
+          <Seg value={s.reducedFlashing} options={[{ value: false, label: t.off }, { value: true, label: t.on }]} onChange={(reducedFlashing) => s.set({ reducedFlashing })} testId="set-reduced-flashing" />
+        </div>
+      </div>
+      <div className="setting-row">
+        <span>{t.hints}</span>
+        <div className="ctl">
+          <Seg value={s.hints} options={[{ value: false, label: t.off }, { value: true, label: t.on }]} onChange={(hints) => s.set({ hints })} testId="set-hints" />
         </div>
       </div>
       <div className="setting-row">

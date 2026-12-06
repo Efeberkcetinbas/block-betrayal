@@ -1,22 +1,48 @@
 # Test report
 
-Run date: 2026-12-04 · Node 22 · Linux container (2 CPU cores) · Chromium (Playwright, SwiftShader software WebGL).
-Covers the **Core Gameplay & Game Feel update** (attack shapes, dynamic tempo, sudden death, reveal sequence, camera,
-HUD, bots, graphics settings, balance simulator) on top of the real-time movement system.
+Run date: 2026-12-06 · Node 22 · Linux container (2 CPU cores) · Chromium (Playwright, SwiftShader software WebGL).
+Covers the **Polish update** (destruction effect engine, audio engine, animation, camera, HUD/moments,
+Polish Lab, performance work) on top of the core gameplay and real-time movement systems.
 
 | Step | Command | Result |
 | --- | --- | --- |
 | Typecheck (shared, server, client) | `npm run typecheck` | ✅ exit 0 |
-| Unit + multiplayer integration | `npm test` (Vitest) | ✅ **63 / 63** passed (5 files), 3 consecutive runs green |
-| Production build | `npm run build` | ✅ server bundle + client (`dist/`, `404.html`) |
-| E2E | `npm run test:e2e` (Playwright) | ✅ **12 / 12** passed (≈4 min) |
-| Balance simulation | `npm run simulate` | ✅ 3000 + 1800 bot-only matches → [BALANCE-REPORT.md](BALANCE-REPORT.md) |
+| Unit + multiplayer integration | `npm test` (Vitest) | ✅ **72 / 72** passed (7 files), 2 consecutive full runs green; new integration files 3× green |
+| Production build | `npm run build` | ✅ (`scripts/check-no-lab.mjs`: no Polish Lab code in the production bundle) |
+| E2E | `npm run test:e2e` (Playwright) | ✅ **15 / 15** passed (≈7 min), 3 opt-in profile tests skipped by design |
+| Rules unchanged | `npm run simulate` (same command as BALANCE-REPORT) | ✅ all 12 result rows of 3000 matches **byte-identical** to the pre-update report |
+| Performance profile | `npm run profile -- baseline / after` | ✅ before/after → [PERFORMANCE.md](PERFORMANCE.md) |
 
-Integration tests use **real `socket.io-client` connections** that behave like the browser (fixed-tick inputs in real
-time, local prediction). E2E tests use **independent Playwright browser contexts** against the production build +
-bundled server. Bot-only runs (simulator, practice mode) are **not** counted as multiplayer tests.
+Integration tests use **real `socket.io-client` connections**; E2E tests use **independent Playwright browser
+contexts** against the production-style build + bundled server. Bot-only runs are **not** counted as multiplayer tests.
 
-## Requirement → test mapping (new in this update)
+## Polish update → tests
+
+| Requirement | Test |
+| --- | --- |
+| All 11 destruction effects run (single + multi-block), then release every pooled/owned object | `e2e lab › all 11 effects…` (22 plays, `Cleanup check` = clean, no page errors) |
+| Reveal sequence and victory through the real scene | `e2e lab › reveal sequence and victory…` |
+| Same effect on every client at the same moment; quality does not change the outcome | `integration presentation › every client — players and a spectator — gets the SAME effect…`, `e2e effects › Low and Ultra clients see the same effect, at the same break, with the same outcome` |
+| Effects never change the game | `unit presentation › effects never change the game…` (same match, different effect sequences → identical history + winner) + 3000-match simulator identity |
+| Effect rotation (no immediate repeats) | `unit presentation › rotates…` |
+| Effect only from REVEAL, moments only at ROUND_RESULT, trail never sent | `unit presentation › the effect is chosen at the freeze…`, `integration security › never sends live positions…` (5 clients + spectator), `unit presentation › last-second escape…` |
+| Close Call / Last Second accuracy (server-verified) | `unit presentation › close call…`, `› last second escape…`, `› elimination counts, final two and the per-round limit`, engine-level `› last-second escape is detected from the server trail` |
+| A slow / vanished client does not delay the others | `integration presentation › a stalled / vanished client never delays the round…` (phase gaps = configured timings) |
+| 10-client multiplayer, rematch, reconnect, spectator, mobile, movement, attacks, eliminations, match result | all previous tests kept and green (`rooms`, `rounds`, `reconnect`, `security`, `e2e multiplayer/ui`) |
+| Memory over consecutive matches | `npm run profile` scenario C (3 matches; no growth trend — see PERFORMANCE.md) |
+| Production build clean of dev tools | `scripts/check-no-lab.mjs` (also a step in the Pages workflow) |
+
+## Not verified here (honest list)
+
+- **Real GPU / phone performance** — only software rendering in a container. Use Settings → Show FPS or the Polish Lab.
+- **How the effects and sounds feel to real players** — visuals were checked through frame-exact screenshots; the
+  audio was implemented and exercised (no errors, voice counters), but nobody listened to it here (test browsers are muted).
+- **Windows, Safari, Firefox, real phones** — Chromium + device emulation only.
+- **Real internet latency** — localhost only.
+
+---
+
+## Previous update (core gameplay) — requirement → test mapping
 
 | Requirement | Test |
 | --- | --- |

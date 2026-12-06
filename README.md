@@ -32,6 +32,11 @@ belirir, hedef blok parçalanır ve üstündeki herkes — ebe dahil — düşer
 | Grafik: Low/Medium/High/Ultra, gölge/parçacık/kamera efekti anahtarları, FPS sayacı | ✅ |
 | Maç sonu: süre, tur sayısı, hayatta kalınan tur, elemeler, ebe olma, yıkılan blok, kendi saldırısında düşme; izleyici modu: tur geçmişi | ✅ |
 | Denge simülatörü: `npm run simulate` (gerçek motor, sanal saat) → [docs/BALANCE-REPORT.md](docs/BALANCE-REPORT.md) | ✅ |
+| **Destruction Effect Engine:** 11 yıkım efekti (Klasik Patlama, Yıldırım, Meteor, Kara Delik, Buz Kırılması, Lazer, Glitch, Zemin Çöküşü, Boşluk Portalı, Lav, Enerji) — sunucu tur başına efekt + seed seçer (tekrarsız rotasyon), REVEAL'de herkese aynı efekt; kırılma anı tüm efektlerde ve kalite seviyelerinde aynı → [docs/POLISH.md](docs/POLISH.md) | ✅ |
+| Ses motoru: master/müzik/ortam/arayüz/karakter/yıkım/anons kanalları, limiter, ses önceliklendirme, her efekte özgü katmanlı ses, geçişli dinamik müzik (menü, lobi, maç başı, tur, son saniyeler, reveal gerilimi, son iki, ani ölüm, zafer, yenilgi) | ✅ |
+| Karakter animasyonları (nefes, yürüme/koşu/sprint, eğilme, dönüş, donma, belirme, panik, düşme, zafer), arena tanıtımı, sinematik reveal, zafer konfetisi | ✅ |
+| Duyuru sistemi (öncelikli), sunucu doğrulamalı anlar (Kıl Payı, Son Saniye Kaçışı, Çifte/Üçlü Eleme, Son İki…), bağlamsal ipuçları, Reduced Motion / Reduced Flashing | ✅ |
+| Polish Lab (yalnızca geliştirme): `npm run dev` → `/?lab` — tüm efektler, reveal, zafer, ses, müzik, animasyon, kalite, FPS/draw call/parçacık/temizlik kontrolü | ✅ |
 | Gizlilik ağ seviyesinde: hareket sırasında başkalarının konumu, rolü ve hedef **hiçbir istemciye gönderilmez** | ✅ test edildi |
 | Oda sistemi: oluştur, 6 haneli kodla katıl, davet linki, açık oda listesi, özel oda, Quick Play, hazır, ayrıl, oda sahibi devri | ✅ |
 | Oda ayarları: maks. oyuncu, harita / rastgele, harita boyutu (Otomatik/5–8), hareket süresi, yürüme hızı, sprint aç/kapa, gizlilik, sudden-death, botlar | ✅ |
@@ -44,7 +49,7 @@ belirir, hedef blok parçalanır ve üstündeki herkes — ebe dahil — düşer
 | Türkçe / İngilizce arayüz, geçilebilir öğretici, Nasıl Oynanır | ✅ |
 | Özgün sentezlenmiş müzik ve efektler (Web Audio), ses seviyeleri, autoplay uyumlu | ✅ |
 | Rate limiting, Zod payload doğrulama, CORS, isim kontrolü, reconnect token, idempotent mesajlar | ✅ |
-| Vitest (63 test) + Playwright (12 E2E, bağımsız browser context'leri) | ✅ |
+| Vitest (72 test) + Playwright (15 E2E, bağımsız browser context'leri) + isteğe bağlı performans profili (`npm run profile`) | ✅ |
 | GitHub Actions: CI + GitHub Pages deploy · Render blueprint | ✅ |
 
 Hesap gerekmez; takma ad tarayıcıda saklanır. Lisanslı asset, ücretli API veya veritabanı kullanılmaz.
@@ -184,6 +189,12 @@ sırası ve faz bazlı gizlilik, Sudden Death + duyurulu küçülme, maç sonu i
 Denge: 3000 + 1800 bot maçı → [docs/BALANCE-REPORT.md](docs/BALANCE-REPORT.md) (bot simülasyonu gerçek oyuncu testinin yerini tutmaz).
 
 ---
+
+## 🎵 Varlıklar ve lisanslar
+
+Projede **hiçbir dış ses, görsel, model veya font dosyası yoktur.** Tüm sesler ve müzik Web Audio ile
+çalışma anında sentezlenir; tüm doku, model ve efektler prosedüreldir; yazı tipi sistem font yığınıdır.
+Lisanslanması gereken bir varlık bulunmamaktadır.
 
 ## 🔭 Genişletme
 

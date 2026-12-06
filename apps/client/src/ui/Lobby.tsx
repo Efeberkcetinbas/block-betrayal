@@ -13,6 +13,7 @@ import {
 } from '@bb/shared';
 import { useT } from '../i18n';
 import { useGame } from '../store/game';
+import { audio } from '../audio/AudioManager';
 import { useSettings } from '../store/settings';
 import { Btn, Seg } from './common';
 import { SettingsModal } from './Modals';
@@ -61,6 +62,8 @@ export function Lobby() {
       ta.remove();
     }
     setCopied(key);
+    audio.play('copy');
+    useGame.getState().toast(t.copied, 'success');
     setTimeout(() => setCopied(null), 1500);
   };
 
@@ -80,11 +83,11 @@ export function Lobby() {
         </div>
         {mode === 'online' && (
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <Btn variant="blue" size="small" onClick={() => copy(inviteUrl, 'link')}>
-              🔗 {copied === 'link' ? t.copied : t.copyInvite}
+            <Btn variant="blue" size="small" className={copied === 'link' ? 'copied-flash' : ''} onClick={() => copy(inviteUrl, 'link')} data-testid="copy-link">
+              {copied === 'link' ? `✓ ${t.copied}` : `🔗 ${t.copyInvite}`}
             </Btn>
-            <Btn variant="ghost" size="small" onClick={() => copy(room.code, 'code')}>
-              {copied === 'code' ? t.copied : t.copyCode}
+            <Btn variant="ghost" size="small" className={copied === 'code' ? 'copied-flash' : ''} onClick={() => copy(room.code, 'code')} data-testid="copy-code">
+              {copied === 'code' ? `✓ ${t.copied}` : t.copyCode}
             </Btn>
           </div>
         )}
@@ -99,6 +102,9 @@ export function Lobby() {
         <h3>
           <span>
             {t.players} {room.players.length}/{s.maxPlayers}
+            <span className="ready-count" data-testid="ready-count">
+              {' · '}✓ {room.players.filter((p) => p.isBot || p.lobbyReady).length}/{room.players.length} {t.readyCount}
+            </span>
           </span>
           {isHost && (
             <Btn variant="green" size="small" disabled={room.players.length >= s.maxPlayers} onClick={() => request(C2S.addBot, {})} data-testid="add-bot">
@@ -116,7 +122,7 @@ export function Lobby() {
                   </button>
                 )
               ) : (
-                <span className={`badge ${p.lobbyReady ? 'ready' : 'wait'}`}>{p.lobbyReady ? '✓' : '…'}</span>
+                <span className={`badge ${p.lobbyReady ? 'ready' : 'wait'}`}>{p.lobbyReady ? `✓ ${t.readyCount}` : '…'}</span>
               )}
             </PlayerRow>
           ))}

@@ -23,7 +23,7 @@ export default defineConfig({
     screenshot: 'only-on-failure',
     launchOptions: {
       executablePath,
-      args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
+      args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--js-flags=--expose-gc'],
     },
   },
   webServer: [
@@ -37,7 +37,9 @@ export default defineConfig({
     {
       command: `npm run build -w @bb/client && npm run preview -w @bb/client -- --port ${CLIENT_PORT} --strictPort --host 127.0.0.1`,
       url: `http://127.0.0.1:${CLIENT_PORT}/block-betrayal/`,
-      env: { VITE_SERVER_URL: `http://127.0.0.1:${SERVER_PORT}` },
+      // VITE_POLISH_LAB: the test build includes the dev-only Polish Lab (tests/e2e/lab.spec.ts).
+      // The GitHub Pages build does not (checked by scripts/check-no-lab.mjs in its workflow).
+      env: { VITE_SERVER_URL: `http://127.0.0.1:${SERVER_PORT}`, VITE_POLISH_LAB: '1' },
       reuseExistingServer: false,
       timeout: 180_000,
     },

@@ -74,7 +74,11 @@ describe('multiplayer information security', () => {
         if (m.event === 'room:state') {
           const s = m.payload as PublicRoomState;
           expect(json).not.toMatch(/destroyer/i);
-          if (PRE_REVEAL.includes(s.phase)) expect(s.reveal).toBeNull();
+          if (PRE_REVEAL.includes(s.phase)) {
+            expect(s.reveal).toBeNull();
+            expect(s.effect).toBeNull(); // even the (harmless) effect id waits for the reveal
+          }
+          if (s.phase !== 'ROUND_RESULT') expect(s.moments).toEqual([]);
           if (PRE_DESTRUCTION.includes(s.phase)) expect(s.destruction).toBeNull();
           // During the secret phase the public state only ever has the START positions.
           if (s.phase === 'MOVEMENT') for (const p of s.players) if (startPositions.has(p.id)) expect(p.position).toEqual(startPositions.get(p.id));

@@ -1,15 +1,31 @@
+import { useEffect, useRef } from 'react';
+import { WORLDS } from '@bb/shared';
 import { useT } from '../i18n';
+import { useSettings } from '../store/settings';
+import { audio } from '../audio/AudioManager';
 import { useGame } from '../store/game';
 import { usePhaseRemaining, useTick } from './common';
 
 function MatchCountdown() {
   const t = useT();
+  const lang = useSettings((s) => s.lang);
+  const room = useGame((s) => s.room)!;
   const { remaining } = usePhaseRemaining();
   const n = Math.max(1, Math.ceil(remaining / 1000));
+  const last = useRef(0);
+  useEffect(() => {
+    if (n !== last.current) {
+      last.current = n;
+      audio.play('countdown');
+    }
+  }, [n]);
   return (
     <div className="center-overlay">
-      <div style={{ textAlign: 'center' }}>
-        <div style={{ fontWeight: 900, letterSpacing: '0.2em', color: 'var(--blue)' }}>{t.matchStarting.toUpperCase()}</div>
+      <div style={{ textAlign: 'center' }} className="arena-intro">
+        <div className="arena-name" data-testid="arena-name">
+          {WORLDS[room.mapId].name[lang]}
+        </div>
+        <div style={{ fontWeight: 900, letterSpacing: '0.2em', color: 'var(--blue)' }}>{t.getReady.toUpperCase()}</div>
         <div key={n} className="big-count">
           {n}
         </div>

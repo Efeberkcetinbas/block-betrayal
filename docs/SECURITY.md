@@ -43,3 +43,24 @@ final coordinates before `REVEAL`, for `anchor`/`cells`/target coordinates befor
 in public state), `rooms.test.ts` (10 clients), `rounds.test.ts` (attack shapes, target lock, phase order),
 `reconnect.test.ts`, the deterministic engine tests in `packages/shared/src/rules.test.ts` (no `reveal` during
 `FREEZE`) and `tests/e2e/multiplayer.spec.ts` (raw WebSocket frames received by a runner's browser).
+
+
+## Presentation data (Polish update)
+
+- `effect` (`{ id, seed }`) is public **from `REVEAL` on** only — it contains nothing secret, but keeping it
+  out of `MOVEMENT`/`FREEZE` makes "nothing new before the reveal" an absolute rule. Every client and
+  spectator gets the same value.
+- `moments` (close call, last-second escape, …) are public **only at `ROUND_RESULT`** and are computed on
+  the server from the authoritative outcome. The short movement trail used for the last-second check is
+  kept server-side (`RoundManager.trails`) and is never serialized. Moments never name the destroyer
+  (a destroyer caught by their own attack is announced as an ordinary elimination).
+- Targeting effects, hover previews and the `target` / `targetMove` sounds exist only in the destroyer's
+  own client, driven by their private state and local mouse — nothing is broadcast.
+- Visual effects never decide anything: blocks disappear and players fall at the server's break moment
+  even if an effect throws or the client runs at 5 FPS; the server never waits for clients
+  (tested: a vanished client does not change phase timings).
+- The Polish Lab is dev/test-only, uses a local fake room and no transport; the production Pages build is
+  checked for its absence (`scripts/check-no-lab.mjs`).
+- Tests: `tests/integration/security.test.ts` (effect null before REVEAL, moments empty before
+  ROUND_RESULT, 5 clients + spectator), `tests/integration/presentation.test.ts` (same effect for players
+  and spectator, stalled client), `packages/shared/src/presentation.test.ts` (trail never serialized).

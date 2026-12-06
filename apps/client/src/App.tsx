@@ -1,4 +1,5 @@
-import { useEffect, useMemo } from 'react';
+import { Suspense, lazy, useEffect, useMemo } from 'react';
+import { LAB_ENABLED, wantsLab } from './lab/flag';
 import { useT } from './i18n';
 import { useGame } from './store/game';
 import { useSettings } from './store/settings';
@@ -9,6 +10,9 @@ import { MainMenu } from './ui/MainMenu';
 import { Lobby } from './ui/Lobby';
 import { GameHUD } from './ui/GameHUD';
 import { Btn, useTick } from './ui/common';
+
+// Dev-only Polish Lab: compiled out of production builds (LAB_ENABLED is a build-time constant).
+const PolishLab = LAB_ENABLED ? lazy(() => import('./lab/PolishLab').then((m) => ({ default: m.PolishLab }))) : null;
 
 function Toasts() {
   const toasts = useGame((s) => s.toasts);
@@ -90,6 +94,16 @@ function ReconnectBanner() {
 }
 
 export function App() {
+  if (PolishLab && wantsLab())
+    return (
+      <Suspense fallback={null}>
+        <PolishLab />
+      </Suspense>
+    );
+  return <Game />;
+}
+
+function Game() {
   const room = useGame((s) => s.room);
   const lang = useSettings((s) => s.lang);
   const inviteCode = useMemo(() => {
@@ -106,10 +120,10 @@ export function App() {
     if (sessionStore.get()) void useGame.getState().ensureOnline();
   }, []);
 
-  const inGame = !!room && room.phase !== 'LOBBY';
+  const inRoom = !!room;
   useEffect(() => {
-    audio.setMusicMode(inGame ? 'game' : 'menu');
-  }, [inGame]);
+    if (!inRoom) audio.setMusicState('menu');
+  }, [inRoom]);
 
   const sceneMode = !room ? 'menu' : room.phase === 'LOBBY' ? 'lobby' : 'game';
 

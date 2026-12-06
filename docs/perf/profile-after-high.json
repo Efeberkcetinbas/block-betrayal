@@ -1,0 +1,30 @@
+{
+  "label": "after",
+  "quality": "high",
+  "viewport": "1280x720",
+  "renderer": "SwiftShader (CPU)",
+  "movement": {
+    "fps": 12,
+    "frameAvgMs": 72.06666673932757,
+    "frameP95Ms": 93.30000305175781,
+    "frameMaxMs": 100.5999984741211,
+    "drawCalls": 16,
+    "triangles": 4988,
+    "geometries": 25,
+    "textures": 5,
+    "programs": 39,
+    "heapMB": 14.6,
+    "particles": 0,
+    "effects": 0
+  },
+  "revealRound": {
+    "frameMaxMs": 219.8000030517578,
+    "frameP95Ms": 219.8000030517578,
+    "fpsMin": 7,
+    "drawCallsMax": 70,
+    "programsBefore": 39,
+    "programsAfter": 40,
+    "effectsMax": 1,
+    "particlesMax": 127
+  }
+}

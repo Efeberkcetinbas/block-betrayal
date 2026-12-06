@@ -2,7 +2,7 @@
   "name": "block-betrayal",
   "version": "0.1.0",
   "private": true,
-  "description": "Block Betrayal \u2014 Trust nobody. Choose your path. Survive. A 3D multiplayer survival party game.",
+  "description": "Block Betrayal — Trust nobody. Choose your path. Survive. A 3D multiplayer survival party game.",
   "type": "module",
   "workspaces": [
     "packages/*",
@@ -24,7 +24,9 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "test:all": "npm run typecheck && npm run test && npm run build && npm run test:e2e",
-    "simulate": "tsx tools/simulate.ts"
+    "simulate": "tsx tools/simulate.ts",
+    "profile": "node scripts/profile.mjs",
+    "measure:server": "tsx tools/measure-server.ts"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",

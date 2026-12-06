@@ -12,6 +12,7 @@ Guidance for AI coding agents and contributors.
 - `apps/client` — React + R3F. `store/game.ts` (Zustand, transport-agnostic), `game/movement.ts` (fixed-tick input,
   prediction, reconciliation), `net/` (Socket.IO + offline practice transport), `three/` (scene), `ui/` (screens), `i18n.ts` (TR/EN).
 - `tests/integration` (Vitest, real socket clients), `tests/e2e` (Playwright, independent browser contexts).
+- `apps/client/src/three/effects/` — destruction effect engine (manager, pools, 11 effects), `src/lab/` — dev-only Polish Lab.
 - `tools/simulate.ts` — bot-only balance simulator on the real engine (`npm run simulate -- --matches 250 --out docs/BALANCE-REPORT.md`).
 
 ## Commands
@@ -22,6 +23,8 @@ npm run typecheck
 npm test             # Vitest
 npm run test:e2e     # Playwright (builds production client + server first)
 npm run build
+npm run profile -- <label>   # opt-in client performance profile → test-results/profile-*.json
+npm run measure:server       # server tick time + bytes per client
 ```
 
 ## Non-negotiable invariants
@@ -53,6 +56,15 @@ npm run build
     `COLLAPSE` → `ROUND_RESULT`. Sudden-death shrink is announced one round before it collapses; never eliminate
     anyone at random.
 13. After a balance change run `npm run simulate` and update `docs/BALANCE-REPORT.md`; bot results are not player tests.
+14. **Effects are presentation only** (`docs/POLISH.md`). The server picks `{ id, seed }` with its own fx RNG
+    (never the game RNG) and publishes it from `REVEAL`; blocks vanish and players fall at the server break
+    (`COLLAPSE` + `COLLAPSE_BREAK_AT`) for every effect and quality level. Effects must not hide targets
+    before the break, must clean up everything they own, and must not add lights/materials mid-round
+    (use the pools / `LightPool`). New effect = def in `three/effects/defs`, registry entry, sound in
+    `AudioManager.effect`, i18n name, then check it in the Polish Lab.
+15. Moments are computed only on the server, published at `ROUND_RESULT`, never name the destroyer.
+16. The Polish Lab is dev/test-only (`LAB_ENABLED`); never make it reachable in production builds.
+17. Assets: everything is procedural. If you ever add an external asset, document its licence in README.
 
 ## Adding things
 - **New world:** add an entry to `WORLDS` in `maps.ts` (+ enum in `schemas.ts` + i18n name). Sea/particle kinds in

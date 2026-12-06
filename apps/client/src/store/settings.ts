@@ -22,6 +22,10 @@ interface SettingsState {
   music: number;
   sfx: number;
   ambient: number;
+  /** Sub-mixes (multiplied with master; sfx is the destruction bus). */
+  ui: number;
+  character: number;
+  announcer: number;
   quality: Quality;
   /** null = follow the quality preset. */
   shadows: boolean | null;
@@ -29,6 +33,12 @@ interface SettingsState {
   /** Camera shake, sprint zoom and cinematic reveal moves. */
   cameraFx: boolean;
   showFps: boolean;
+  /** No shake, no zoom punches, no cinematic camera moves, calmer animations. */
+  reducedMotion: boolean;
+  /** Dimmer flashes (lightning, laser, explosions), no fast blinking. */
+  reducedFlashing: boolean;
+  /** Short contextual control hints for new players. */
+  hints: boolean;
   tutorialSeen: boolean;
   set: (patch: Partial<Omit<SettingsState, 'set'>>) => void;
 }
@@ -49,14 +59,38 @@ export const useSettings = create<SettingsState>()(
       music: 0.5,
       sfx: 0.8,
       ambient: 0.5,
+      ui: 0.8,
+      character: 0.8,
+      announcer: 0.9,
       quality: lowEnd() ? 'low' : 'high',
       shadows: null,
       particles: true,
       cameraFx: true,
       showFps: false,
+      reducedMotion: typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
+      reducedFlashing: false,
+      hints: true,
       tutorialSeen: false,
       set: (patch) => set(patch),
     }),
-    { name: 'block-betrayal-settings', version: 2, migrate: (old) => ({ ...(old as object), shadows: null, particles: true, cameraFx: true, showFps: false }) as never },
+    {
+      name: 'block-betrayal-settings',
+      version: 3,
+      migrate: (old, version) =>
+        ({
+          shadows: null,
+          particles: true,
+          cameraFx: true,
+          showFps: false,
+          ...(version >= 2 ? (old as object) : { ...(old as object), shadows: null }),
+          ui: 0.8,
+          character: 0.8,
+          announcer: 0.9,
+          reducedMotion: false,
+          reducedFlashing: false,
+          hints: true,
+          ...(version >= 3 ? (old as object) : {}),
+        }) as never,
+    },
   ),
 );
