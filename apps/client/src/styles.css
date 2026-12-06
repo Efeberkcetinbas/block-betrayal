@@ -398,7 +398,7 @@ input, select { user-select: text; -webkit-user-select: text; }
 @keyframes banner-in { 0% { opacity: 0; transform: translateY(-14px) scale(0.86); } 100% { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .banner, .big-count, .sd-banner, .go-hero * { animation: none !important; } }
 
-.hint-bar { position: absolute; left: 50%; bottom: calc(96px + var(--safe-b)); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 7px 14px; border-radius: 12px; background: rgba(10, 14, 26, 0.75); border: 1px solid rgba(62, 199, 255, 0.35); font-size: 12px; font-weight: 700; color: #d8f2ff; max-width: min(560px, 90vw); text-align: center; animation: fade 0.4s; pointer-events: auto; }
+.hint-bar { position: absolute; left: 50%; bottom: calc(124px + var(--safe-b)); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 7px 14px; border-radius: 12px; background: rgba(10, 14, 26, 0.75); border: 1px solid rgba(62, 199, 255, 0.35); font-size: 12px; font-weight: 700; color: #d8f2ff; max-width: min(560px, 90vw); text-align: center; animation: fade 0.4s; pointer-events: auto; }
 .hint-bar .sub { color: var(--muted); font-size: 11px; }
 .hint-bar button { background: none; border: none; color: var(--blue); font: 700 11px var(--font); cursor: pointer; text-decoration: underline; padding: 0; }
 
@@ -444,3 +444,4 @@ input, select { user-select: text; -webkit-user-select: text; }
 .ready-count { color: var(--green); font-size: 12px; font-weight: 800; }
 .badge.ready { animation: pop 0.3s ease-out; }
 .hist-row .m { grid-column: 2; color: #ffd23f; font-size: 11px; font-weight: 800; }
+@media (pointer: coarse), (max-width: 900px) { .hint-bar { top: 210px; bottom: auto; } }
