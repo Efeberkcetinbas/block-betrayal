@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { MOVE_CONFIG, ROTATIONS } from '@bb/shared';
+import { MOVE_CONFIG, attackSize, pickPlacement } from '@bb/shared';
 import { useT } from '../i18n';
 import { serverNow, useGame } from '../store/game';
 import { useSettings } from '../store/settings';
@@ -212,30 +212,38 @@ function RolePanel() {
   const room = useGame((s) => s.room)!;
   const priv = useGame((s) => s.priv);
   const draftTarget = useGame((s) => s.draftTarget);
-  const aimRotation = useGame((s) => s.aimRotation);
+  const aimCycle = useGame((s) => s.aimCycle);
+  const hover = useGame((s) => s.hoverCell);
+  const hoverPoint = useGame((s) => s.hoverPoint);
+  const targetSync = useGame((s) => s.targetSync);
   useTick(200);
   const { remaining } = usePhaseRemaining();
   if (movement.active && movement.state.fallen) return <div className="role-panel panel danger">💀 {t.youFellOff}</div>;
   if (priv?.role === 'destroyer' && priv.round === room.round && priv.attackType) {
     const locked = room.targetLockAt != null && serverNow() >= room.targetLockAt;
-    const rotations = ROTATIONS[priv.attackType];
+    const board = { size: room.gridSize, holes: new Set(room.holes) };
+    // How many valid placements cover the pointed (or placed) block — R steps through them.
+    const ref = hover ?? draftTarget?.cell ?? null;
+    const pick = ref ? pickPlacement(priv.attackType, ref, hover ? hoverPoint : (draftTarget?.point ?? null), board, aimCycle) : null;
+    const rotations = attackSize(priv.attackType) > 1 ? Math.max(pick?.options ?? 0, 1) : 1;
+    const set = !!draftTarget && targetSync !== 'error';
     return (
       <div className="role-panel panel destroyer" data-testid="destroyer-strip">
         <b>💀 {t.youAreDestroyer}</b>
         <span className="attack-chip">
           {t.attacks[priv.attackType]}
-          {rotations > 1 && (
+          {pick && pick.options > 1 && (
             <em>
               {' '}
-              · ↻ {(aimRotation % rotations) + 1}/{rotations}
+              · ↻ {pick.index + 1}/{pick.options}
             </em>
           )}
         </span>
-        <span className={draftTarget ? 'ok' : 'warn'} data-testid="target-status" data-set={String(!!draftTarget)}>
-          {locked ? `🔒 ${t.targetLockedLabel}` : draftTarget ? `✓ ${t.targetSet}` : t.targetNotSet}
+        <span className={set ? 'ok' : 'warn'} data-testid="target-status" data-set={String(set)} data-sync={targetSync}>
+          {locked ? `🔒 ${t.targetLockedLabel}` : set ? (targetSync === 'pending' ? `… ${t.targetPending}` : `✓ ${t.targetSet}`) : t.targetNotSet}
         </span>
         <span className="hint">{t.targetHelp}</span>
-        {rotations > 1 && !locked && (
+        {attackSize(priv.attackType) > 1 && !locked && (
           <Btn variant="ghost" size="small" onClick={() => useGame.getState().rotateAim()} data-testid="btn-rotate">
             ↻ R
           </Btn>

@@ -25,8 +25,9 @@ interface BoardProps {
   /** Blocks drawn by the destruction effect instead (attack + shrink) — hidden here. */
   crumbling?: Cell[];
   shrinking?: Cell[];
-  onCellClick?: (c: Cell) => void;
-  onCellHover?: (c: Cell | null) => void;
+  /** Pointed block + exact pointer position in fractional grid coordinates. */
+  onCellClick?: (c: Cell, point: [number, number] | null) => void;
+  onCellHover?: (c: Cell | null, point?: [number, number] | null) => void;
 }
 
 export function Board({ size, holes, mapId, shadows, crumbling = [], shrinking = [], onCellClick, onCellHover }: BoardProps) {
@@ -107,6 +108,14 @@ export function Board({ size, holes, mapId, shadows, crumbling = [], shrinking =
     if (e.instanceId === undefined) return null;
     return [e.instanceId % size, Math.floor(e.instanceId / size)];
   };
+  /** World hit point → fractional grid coordinates (inverse of cellToWorld; board is not rotated). */
+  const pointOf = (e: ThreeEvent<PointerEvent | MouseEvent>, c: Cell): [number, number] => {
+    const local = e.eventObject.worldToLocal(e.point.clone());
+    const gx = local.x + (size - 1) / 2;
+    const gy = local.z + (size - 1) / 2;
+    // Clamp into the pointed block (side-face hits can land slightly outside it).
+    return [Math.min(c[0] + 0.5, Math.max(c[0] - 0.5, gx)), Math.min(c[1] + 0.5, Math.max(c[1] - 0.5, gy))];
+  };
   const interactive = !!onCellClick;
 
   return (
@@ -119,7 +128,7 @@ export function Board({ size, holes, mapId, shadows, crumbling = [], shrinking =
                 const c = cellOf(e);
                 if (c && !hidden.has(`${c[0]},${c[1]}`)) {
                   e.stopPropagation();
-                  onCellClick!(c);
+                  onCellClick!(c, pointOf(e, c));
                 }
               }
             : undefined
@@ -130,7 +139,7 @@ export function Board({ size, holes, mapId, shadows, crumbling = [], shrinking =
                 const c = cellOf(e);
                 if (c) {
                   e.stopPropagation();
-                  onCellHover(c);
+                  onCellHover(c, hidden.has(`${c[0]},${c[1]}`) ? null : pointOf(e, c));
                 }
               }
             : undefined

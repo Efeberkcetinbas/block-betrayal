@@ -2,8 +2,7 @@ import { create } from 'zustand';
 import {
   C2S,
   MOVE_CONFIG,
-  ROTATIONS,
-  resolveAttack,
+  pickPlacement,
   type AckResult,
   type BoardInfo,
   type Cell,
@@ -67,10 +66,14 @@ interface GameState {
   /** Local timestamp at which the current phase started (for synced animations). */
   phaseStartLocal: number;
   /** Destroyer only: locally selected attack placement, synced to the server. */
-  draftTarget: { anchor: Cell; rotation: number } | null;
-  /** Rotation used for the hover preview / next placement (R key). */
-  aimRotation: number;
+  draftTarget: { anchor: Cell; rotation: number; cell?: Cell; point?: [number, number] | null } | null;
+  /** Server acknowledgement of the current draft ('pending' until the server accepted it). */
+  targetSync: 'idle' | 'pending' | 'ok' | 'error';
+  /** R key / rotate button: steps through the valid placements covering the pointed block. */
+  aimCycle: number;
   hoverCell: Cell | null;
+  /** Exact pointer position on the board in fractional grid coordinates (picks the neighbour side). */
+  hoverPoint: [number, number] | null;
   /** Local time of the last placement (confirm animation). */
   targetConfirmAt: number;
   toasts: Toast[];
@@ -91,8 +94,8 @@ interface GameState {
   canTarget(): boolean;
   targetLocked(): boolean;
   /** Mouse/tap on a block: ONLY used by the destroyer to place the attack. */
-  clickCell(cell: Cell): void;
-  setHover(cell: Cell | null): void;
+  clickCell(cell: Cell, point?: [number, number] | null): void;
+  setHover(cell: Cell | null, point?: [number, number] | null): void;
   /** R: rotate the attack shape (also rotates an already placed target). */
   rotateAim(): void;
   clearTarget(): void;
@@ -121,7 +124,7 @@ export const useGame = create<GameState>((set, get) => {
       const prev = get().priv;
       const newRound = !prev || prev.round !== p.round || (prev.role === null && p.role !== null);
       set({ priv: p, playerId: p.playerId });
-      if (newRound) set({ draftTarget: p.target ? { anchor: p.target.anchor, rotation: p.target.rotation } : null, aimRotation: 0 });
+      if (newRound) set({ draftTarget: p.target ? { anchor: p.target.anchor, rotation: p.target.rotation } : null, aimCycle: 0, targetSync: 'idle' });
       syncMovement();
     },
     onMove(m) {
@@ -165,7 +168,7 @@ export const useGame = create<GameState>((set, get) => {
         // Same sound for every role so nobody in the same room can hear who the destroyer is.
         audio.play('role');
         if (s.suddenDeath && !prev?.suddenDeath) setTimeout(() => audio.play('suddenDeath'), 350);
-        set({ draftTarget: null, aimRotation: 0, hoverCell: null });
+        set({ draftTarget: null, aimCycle: 0, hoverCell: null, hoverPoint: null, targetSync: 'idle' });
         break;
       case 'MOVEMENT':
         audio.play('roundStart');
@@ -210,10 +213,20 @@ export const useGame = create<GameState>((set, get) => {
 
   const scheduleSync = () => {
     if (syncTimer) clearTimeout(syncTimer);
-    syncTimer = setTimeout(() => {
+    set({ targetSync: 'pending' });
+    syncTimer = setTimeout(async () => {
       const { room, draftTarget, priv } = get();
       if (!room || room.phase !== 'MOVEMENT' || priv?.role !== 'destroyer') return;
-      get().request(C2S.setTargets, { round: room.round, anchor: draftTarget?.anchor ?? null, rotation: draftTarget?.rotation ?? 0 }, true);
+      const sent = draftTarget;
+      const r = await get().request(C2S.setTargets, { round: room.round, anchor: sent?.anchor ?? null, rotation: sent?.rotation ?? 0 }, true);
+      if (get().draftTarget !== sent) return; // a newer placement is on its way
+      if (r.ok) return set({ targetSync: 'ok' });
+      // Rejected (lock, round over, rate limit…): never pretend a target is set — fall back to what
+      // the server actually holds and tell the player.
+      const held = get().priv?.target;
+      set({ draftTarget: held ? { anchor: held.anchor, rotation: held.rotation } : null, targetSync: 'error' });
+      audio.play('deny');
+      get().toast(getT().errors[r.error] ?? getT().errors.INVALID_TARGET, 'error');
     }, 80);
   };
 
@@ -271,7 +284,9 @@ export const useGame = create<GameState>((set, get) => {
     clockOffset: 0,
     phaseStartLocal: Date.now(),
     draftTarget: null,
-    aimRotation: 0,
+    aimCycle: 0,
+    targetSync: 'idle',
+    hoverPoint: null,
     hoverCell: null,
     targetConfirmAt: 0,
     toasts: [],
@@ -374,40 +389,47 @@ export const useGame = create<GameState>((set, get) => {
       return lock != null && serverNow() >= lock;
     },
 
-    clickCell(cell) {
+    clickCell(cell, point = null) {
       const s = get();
       if (!s.canTarget() || !s.priv?.attackType) return;
       if (s.targetLocked()) {
         audio.play('deny');
         return s.toast(getT().errors.TARGET_LOCKED, 'error');
       }
-      const res = resolveAttack(s.priv.attackType, cell, s.aimRotation, s.board()!);
-      if (!res.ok) {
+      // Same shared geometry + validation as the server (exactly attackSize blocks, all standing).
+      const pick = pickPlacement(s.priv.attackType, cell, point, s.board()!, s.aimCycle);
+      if (!pick) {
         audio.play('deny');
-        return;
+        return s.toast(getT().noValidArea, 'error');
       }
       audio.play(s.draftTarget ? 'targetMove' : 'target');
-      set({ draftTarget: { anchor: cell, rotation: s.aimRotation }, targetConfirmAt: Date.now() });
+      set({ draftTarget: { anchor: pick.anchor, rotation: pick.rotation, cell, point }, targetConfirmAt: Date.now() });
       scheduleSync();
     },
 
-    setHover(cell) {
+    setHover(cell, point = null) {
       const h = get().hoverCell;
-      if (h === cell || (h && cell && h[0] === cell[0] && h[1] === cell[1])) return;
-      set({ hoverCell: cell });
+      const p = get().hoverPoint;
+      const sameCell = h === cell || (h && cell && h[0] === cell[0] && h[1] === cell[1]);
+      // Re-render only when the preferred side can change (pointer crossed into another quarter).
+      const q = (v: [number, number] | null) => (v ? `${Math.round(v[0] * 2)},${Math.round(v[1] * 2)}` : '');
+      if (sameCell && q(p) === q(point ?? null)) return;
+      set({ hoverCell: cell, hoverPoint: point ?? null, ...(sameCell ? {} : { aimCycle: 0 }) });
     },
 
     rotateAim() {
       const s = get();
       if (!s.canTarget() || !s.priv?.attackType) return;
-      const n = ROTATIONS[s.priv.attackType];
-      if (n <= 1) return;
-      const aimRotation = (s.aimRotation + 1) % n;
-      set({ aimRotation });
+      const aimCycle = s.aimCycle + 1;
+      set({ aimCycle });
       audio.play('select');
-      if (s.draftTarget && !s.targetLocked() && resolveAttack(s.priv.attackType, s.draftTarget.anchor, aimRotation, s.board()!).ok) {
-        set({ draftTarget: { anchor: s.draftTarget.anchor, rotation: aimRotation } });
-        scheduleSync();
+      const d = s.draftTarget;
+      if (d?.cell && !s.targetLocked()) {
+        const pick = pickPlacement(s.priv.attackType, d.cell, d.point ?? null, s.board()!, aimCycle);
+        if (pick && (pick.anchor[0] !== d.anchor[0] || pick.anchor[1] !== d.anchor[1] || pick.rotation !== d.rotation)) {
+          set({ draftTarget: { ...d, anchor: pick.anchor, rotation: pick.rotation }, targetConfirmAt: Date.now() });
+          scheduleSync();
+        }
       }
     },
 

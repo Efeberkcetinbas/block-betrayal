@@ -135,8 +135,9 @@ describe('attack shapes', () => {
     expect(resolveAttack('cross', [0, 0], 0, board())).toMatchObject({ ok: false }); // arms leave the board
     expect(resolveAttack('cross', [2, 2], 0, board()).ok).toBe(true);
     expect(resolveAttack('square', [4, 4], 0, board()).ok).toBe(false);
-    const partial = resolveAttack('double', [1, 1], 0, board(5, ['1,1']));
-    if (partial.ok) expect(partial.cells.every(([x, y]) => !(x === 1 && y === 1))).toBe(true);
+    // Exact size: a placement touching a destroyed block is invalid (no more one-block "doubles").
+    expect(resolveAttack('double', [1, 1], 0, board(5, ['2,1']))).toMatchObject({ ok: false, reason: 'NOT_STANDING' });
+    expect(resolveAttack('double', [1, 1], 0, board(5, ['1,1']))).toMatchObject({ ok: false });
   });
   it('validPlacements only lists legal placements', () => {
     for (const type of ATTACK_TYPES) {

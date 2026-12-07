@@ -79,6 +79,8 @@ const en = {
   winnerBanner: 'WINNER',
   getReady: 'Get ready',
   noStamina: 'NO STAMINA',
+  noValidArea: 'No valid attack area on this block',
+  targetPending: 'Sending…',
   effects: {
     classic: 'Classic Explosion',
     thunder: 'Thunder Strike',
@@ -336,6 +338,8 @@ const tr: Dict = {
   winnerBanner: 'KAZANAN',
   getReady: 'Hazırlan',
   noStamina: 'STAMINA BİTTİ',
+  noValidArea: 'Bu blokta geçerli saldırı alanı yok',
+  targetPending: 'Gönderiliyor…',
   effects: {
     classic: 'Klasik Patlama',
     thunder: 'Yıldırım Darbesi',

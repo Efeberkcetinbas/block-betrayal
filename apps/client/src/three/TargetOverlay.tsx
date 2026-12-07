@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { attackCells, resolveAttack, type Cell } from '@bb/shared';
+import { pickPlacement, resolveAttack, type Cell } from '@bb/shared';
 import { useGame } from '../store/game';
 import { cellToWorld } from './coords';
 
@@ -31,7 +31,8 @@ export function TargetOverlay({ size }: { size: number }) {
   const priv = useGame((s) => s.priv);
   const draftTarget = useGame((s) => s.draftTarget);
   const hover = useGame((s) => s.hoverCell);
-  const aimRotation = useGame((s) => s.aimRotation);
+  const aimCycle = useGame((s) => s.aimCycle);
+  const hoverPoint = useGame((s) => s.hoverPoint);
   const confirmAt = useGame((s) => s.targetConfirmAt);
   if (!room) return null;
   const phase = room.phase;
@@ -47,9 +48,10 @@ export function TargetOverlay({ size }: { size: number }) {
       const r = resolveAttack(priv.attackType!, t.anchor, t.rotation, board);
       placed = r.ok ? r.cells : [];
     }
-    if (phase === 'MOVEMENT' && hover) {
-      const r = resolveAttack(priv.attackType!, hover, aimRotation, board);
-      preview = r.ok ? { cells: r.cells, valid: true } : { cells: attackCells(priv.attackType!, hover, aimRotation).filter(([x, y]) => x >= 0 && y >= 0 && x < size && y < size), valid: false };
+    if (phase === 'MOVEMENT' && hover && !board.holes.has(`${hover[0]},${hover[1]}`)) {
+      // Exactly what a click would place (shared pickPlacement / resolveAttack, same as the server).
+      const pick = pickPlacement(priv.attackType!, hover, hoverPoint, board, aimCycle);
+      preview = pick ? { cells: pick.cells, valid: true } : { cells: [hover], valid: false };
     }
   }
   const placedKey = placed.map((c) => c.join(',')).join('|');

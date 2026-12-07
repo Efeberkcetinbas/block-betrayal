@@ -36,6 +36,7 @@ import type { Scheduler, TimerHandle } from './infra';
 import { MapManager, type Board } from './MapManager';
 import { RoleManager } from './RoleManager';
 import { RoundManager } from './RoundManager';
+import { placeableType } from '../attacks';
 import { computeMoments, pickEffect, type DestructionEffectId } from '../presentation';
 import { StateSerializer } from './StateSerializer';
 
@@ -453,10 +454,13 @@ export class GameEngine {
     const sd = GameBalanceConfig.suddenDeath;
     const shrinkNow = this.suddenDeathActive && sd.shrinkPlatform && (this.suddenDeathRounds - 1) % sd.shrinkEvery === 0;
     const shrink = shrinkNow ? shrinkRing(this.board, alive.length) : [];
+    // If the drawn shape no longer fits anywhere (every attack destroys exactly its size), the server
+    // falls back to the next smaller shape — the public attack type always matches what is playable.
+    const drawn = pickAttackType(this.settings.attackMode, this.suddenDeathActive, this.rng, alive.length);
     this.current = new RoundManager(
       this.round,
       destroyerId,
-      pickAttackType(this.settings.attackMode, this.suddenDeathActive, this.rng, alive.length),
+      placeableType(drawn, this.board) ?? 'single',
       computeMoveSeconds(ctx, this.settings.moveSeconds),
       starts,
       shrink,
