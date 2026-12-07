@@ -101,6 +101,11 @@ export class DestructionEffectManager {
     g.add(edges);
     const boltWas = this.bolt.group.visible;
     this.bolt.group.visible = true;
+    // Empty particle pools are hidden (no draw call) — show them for the compile pass so their
+    // programs exist before the first spawn (gl.compile only visits visible objects).
+    const pools = [this.glow.points, this.smoke.points, this.trails.pool.points];
+    const poolsWas = pools.map((p) => p.visible);
+    pools.forEach((p) => (p.visible = true));
     this.root.add(g);
     try {
       gl.compile(scene, camera);
@@ -108,6 +113,7 @@ export class DestructionEffectManager {
       /* compile is an optimisation only */
     }
     this.bolt.group.visible = boltWas;
+    pools.forEach((p, i) => (p.visible = poolsWas[i]));
     this.root.remove(g);
     temp.forEach((m) => m.dispose());
   }

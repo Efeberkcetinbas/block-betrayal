@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { newPlayer, waitMovement } from './helpers';
+import { newPlayer, waitMovement, walkInward } from './helpers';
 
 /**
  * Client performance PROFILE (opt-in: `npm run profile`). Measures in an offline practice match:
@@ -44,6 +44,12 @@ test.describe('performance profile', () => {
       await resetWindow(p.page);
       await p.page.waitForTimeout(3000);
       out.movement = await snap(p.page);
+      // A2) (Gameplay Refinement) sprinting with world trails on — same phase, new features active
+      await resetWindow(p.page);
+      await p.page.keyboard.down('Shift');
+      await walkInward(p, 1800);
+      await p.page.keyboard.up('Shift');
+      out.movementSprintTrails = await snap(p.page);
 
       // B) reveal → collapse → result: worst frame + shader programs compiled on the way
       const before = (await snap(p.page)) as Perf;
@@ -81,6 +87,28 @@ test.describe('performance profile', () => {
         }
         out.consecutiveMatches = perMatch.map((s) => ({ geometries: s.geometries, textures: s.textures, programs: s.programs, heapMB: s.heapMB }));
         await q.close();
+      }
+      if (quality !== 'low') {
+        // D) (Gameplay Refinement) Final Showdown in the Lab: shader programs / draw calls before vs during
+        const l = await newPlayer(browser, 'Duel', { viewport: { width: 1280, height: 720 } });
+        await l.page.addInitScript((qq) => {
+          const raw = JSON.parse(localStorage.getItem('block-betrayal-settings') ?? '{"state":{}}');
+          raw.state = { ...raw.state, quality: qq, shadows: null };
+          localStorage.setItem('block-betrayal-settings', JSON.stringify(raw));
+        }, quality);
+        await l.page.goto('./?lab');
+        await l.page.waitForTimeout(1500);
+        const b0 = (await snap(l.page)) as Perf;
+        await l.page.getByTestId('lab-showdown-duel').click();
+        await l.page.waitForTimeout(500);
+        await resetWindow(l.page);
+        for (let i = 0; i < 20; i++) {
+          await l.page.keyboard.press('Space');
+          await l.page.waitForTimeout(90);
+        }
+        const d1 = (await snap(l.page)) as Perf;
+        out.showdown = { programsBefore: b0.programs, programsDuring: d1.programs, drawCalls: d1.drawCalls, frameP95Ms: d1.frameP95Ms, frameMaxMs: d1.frameMaxMs, particles: d1.particles, geometriesBefore: b0.geometries, geometriesDuring: d1.geometries };
+        await l.close();
       }
       void phase;
       mkdirSync('test-results', { recursive: true });

@@ -22,7 +22,13 @@ belirir, hedef blok parçalanır ve üstündeki herkes — ebe dahil — düşer
 | Client-side prediction + server reconciliation, 20 Hz sabit tick, input sequence numaraları | ✅ |
 | Hız/teleport hilesi engeli: istemci sadece input gönderir, sunucu gerçek zamandan hızlı input uygulamaz | ✅ test edildi |
 | Gizli ebe, görünmez hareket, ebenin fareyle hedef seçimi, eş zamanlı reveal, blok yıkımı, destek tabanlı elenme | ✅ |
-| State machine: `LOBBY → COUNTDOWN → ROLE_ASSIGNMENT (gözlem) → MOVEMENT → FREEZE → REVEAL → DANGER → COLLAPSE → ROUND_RESULT → NEXT_ROUND / GAME_OVER` | ✅ |
+| State machine: `LOBBY → COUNTDOWN → ROLE_ASSIGNMENT (gözlem) → MOVEMENT → FREEZE → REVEAL → DANGER → COLLAPSE → ROUND_RESULT → NEXT_ROUND / FINAL_COUNTDOWN → FINAL_DUEL → FINAL_RESULT / GAME_OVER` | ✅ |
+| **Final Düellosu:** son iki oyuncu son kalan blokta kalırsa ebe/hedef yok; 3-2-1-SAVAŞ, 30 sn itme düellosu (PC: `SPACE`, mobil: büyük **İT** butonu), rakibi bloktan iten anında kazanır, süre bitince geçerli basışı fazla olan, eşitlikte berabere; basışlar sunucuda sabit 200 ms pencerelerde sayılır (en fazla 15/sn, klavye = dokunmatik) | ✅ test edildi |
+| **Kenarlardan düşme** oda ayarı (varsayılan açık): kapalıyken haritanın dış kenarında görünmez bariyer (kayarak durma); yıkılan bloklar, iç boşluklar ve küçülme yine düşürür | ✅ test edildi |
+| **Ağırlıklı rastgele ebe seçimi:** uzun süre ebe olmayanın şansı artar (en fazla 6×), aynı oyuncu en fazla 2 tur üst üste; round-robin değil → [docs/DESTROYER-SELECTION.md](docs/DESTROYER-SELECTION.md) | ✅ |
+| **Çok bloklu hedefleme düzeltmesi:** her saldırı tam boyutunda (2'li saldırı asla 1 blok değil), üzerine gelinen bloğu içeren tüm geçerli yerleşimler, imlecin olduğu tarafa göre seçim, `R` ile seçenekler arasında geçiş, sunucu onayı gelmeden "seçildi" görünmez | ✅ test edildi |
+| **Dünya izleri:** her dünyaya özgü hareket izi (çim, köz, kırağı, neon piksel, kum, yıldız tozu); duruyorken yok, yürürken az, sprintte çok; gizli fazda yalnızca kendi izin; ayarlardan kapatılabilir | ✅ |
+| **Mobil Kontroller 2.0:** sağda büyük yüzen joystick (hassasiyet ayarı, bırakınca anında durma), solda sprint + döndürme, ebe bloklara doğrudan dokunur (joystick basılıyken bile), yatay ekran için sade HUD | ✅ test edildi |
 | **Saldırı şekilleri** (deneysel, oda ayarı): Single, Double, Triple, Square, Cross, Diagonal — tür herkese açık, yer + `R` ile dönüş gizli; hover önizleme, geçersiz yerleşim uyarısı, tekrar tıklayınca taşıma, isteğe bağlı son 2 sn hedef kilidi | ✅ |
 | **Dinamik tur süresi** (`GameBalanceConfig`): 7–10 oyuncu 12 sn, 4–6 → 9 sn, 2–3 → 6 sn; tıkanan maç, dar alan ve geç maç süreyi kısaltır | ✅ |
 | **Sudden Death:** tıkanan turlardan/5 dk'dan sonra; uyarı, 5 sn turlar, büyük saldırılar, bir tur önceden turuncu ile duyurulan kenar küçülmesi, final düellosunda orta boy saldırılar; sert maç sonu limiti | ✅ |
@@ -36,20 +42,20 @@ belirir, hedef blok parçalanır ve üstündeki herkes — ebe dahil — düşer
 | Ses motoru: master/müzik/ortam/arayüz/karakter/yıkım/anons kanalları, limiter, ses önceliklendirme, her efekte özgü katmanlı ses, geçişli dinamik müzik (menü, lobi, maç başı, tur, son saniyeler, reveal gerilimi, son iki, ani ölüm, zafer, yenilgi) | ✅ |
 | Karakter animasyonları (nefes, yürüme/koşu/sprint, eğilme, dönüş, donma, belirme, panik, düşme, zafer), arena tanıtımı, sinematik reveal, zafer konfetisi | ✅ |
 | Duyuru sistemi (öncelikli), sunucu doğrulamalı anlar (Kıl Payı, Son Saniye Kaçışı, Çifte/Üçlü Eleme, Son İki…), bağlamsal ipuçları, Reduced Motion / Reduced Flashing | ✅ |
-| Polish Lab (yalnızca geliştirme): `npm run dev` → `/?lab` — tüm efektler, reveal, zafer, ses, müzik, animasyon, kalite, FPS/draw call/parçacık/temizlik kontrolü | ✅ |
+| Polish Lab (yalnızca geliştirme): `npm run dev` → `/?lab` — tüm efektler, reveal, zafer, ses, müzik, animasyon, kalite, FPS/draw call/parçacık/temizlik kontrolü; Final Düellosu, izler, kenardan düşme, hedefleme, ebe simülasyonu, mobil kontrol önizlemesi | ✅ |
 | Gizlilik ağ seviyesinde: hareket sırasında başkalarının konumu, rolü ve hedef **hiçbir istemciye gönderilmez** | ✅ test edildi |
 | Oda sistemi: oluştur, 6 haneli kodla katıl, davet linki, açık oda listesi, özel oda, Quick Play, hazır, ayrıl, oda sahibi devri | ✅ |
-| Oda ayarları: maks. oyuncu, harita / rastgele, harita boyutu (Otomatik/5–8), hareket süresi, yürüme hızı, sprint aç/kapa, gizlilik, sudden-death, botlar | ✅ |
+| Oda ayarları: maks. oyuncu, harita / rastgele, harita boyutu (Otomatik/5–8), hareket süresi, yürüme hızı, sprint aç/kapa, gizlilik, sudden-death, kenarlardan düşme, botlar | ✅ |
 | 30 sn yeniden bağlanma, zamanlayıcı durmaz, sayfa yenileyince odaya geri dönüş | ✅ |
 | 6 dünya: Grass, Lava, Frozen, Cyber, Desert, Space (her birinin palet, gökyüzü, ışık, deniz, parçacık, ortam sesi, düzen verisi) | ✅ |
 | Blok karakterler: bekleme, yürüme, koşma, sprint (öne eğilme), yumuşak dönüş, düşme, zafer animasyonları | ✅ |
 | İzometrik kamera, yakınlaştırma, döndürme (sağ tık / iki parmak / ⟲⟳ / Q-E) | ✅ |
-| PC: WASD + Shift (kamera açısına göre) · Mobil: sanal joystick + sprint butonu · Ebe: fare/dokunma ile hedef | ✅ |
+| PC: WASD + Shift (kamera açısına göre) · Mobil: sağda joystick + solda sprint · Ebe: fare/dokunma ile hedef · Final: SPACE / İT | ✅ |
 | Pratik modu: 1–9 bot, tamamen tarayıcıda, aynı oyun motoru; botlar da serbest hareket eder ve sprint atar | ✅ |
 | Türkçe / İngilizce arayüz, geçilebilir öğretici, Nasıl Oynanır | ✅ |
 | Özgün sentezlenmiş müzik ve efektler (Web Audio), ses seviyeleri, autoplay uyumlu | ✅ |
 | Rate limiting, Zod payload doğrulama, CORS, isim kontrolü, reconnect token, idempotent mesajlar | ✅ |
-| Vitest (72 test) + Playwright (15 E2E, bağımsız browser context'leri) + isteğe bağlı performans profili (`npm run profile`) | ✅ |
+| Vitest (120 test) + Playwright (21 E2E, bağımsız browser context'leri) + isteğe bağlı performans profili (`npm run profile`) | ✅ |
 | GitHub Actions: CI + GitHub Pages deploy · Render blueprint | ✅ |
 
 Hesap gerekmez; takma ad tarayıcıda saklanır. Lisanslı asset, ücretli API veya veritabanı kullanılmaz.
@@ -140,10 +146,15 @@ Test amaçlı farklı bir backend: `...?server=https://baska-sunucu.example.com`
    (ebe dahil). Komşu bloğa hâlâ basan kurtulur. Yıkılan bloklar geri gelmez.
 6. **Sudden Death:** maç tıkanırsa turlar kısalır, saldırılar büyür ve platformun kenarı **bir tur önceden turuncu ile
    duyurularak** küçülür. Son kalan kazanır; kalanların hepsi aynı anda düşerse **beraberlik**.
+7. **Final Düellosu:** son iki oyuncu son kalan sağlam blokta birlikte kalırsa normal tur başlamaz. 3-2-1-SAVAŞ!
+   ardından 30 saniye boyunca `SPACE`'e (mobilde **İT** butonuna) tek tek basarak rakibini kenara itersin. Rakibini
+   bloktan düşüren anında kazanır; süre biterse geçerli basışı fazla olan kazanır, eşitse berabere. Basılı tutmak işe
+   yaramaz; saniyede 15'ten fazla basış sayılmaz.
 
 **Kontroller:**
 - PC: `WASD`/oklar basılı tut = hareket · `Shift` = sprint · ebe: fareyle önizle, `R` = döndür, tıkla = yerleştir/taşı · `Q`/`E` veya sağ tık sürükle = kamerayı döndür · tekerlek veya ＋/－ = yakınlaştır.
-- Mobil: sol alttaki joystick = hareket · ⚡ butonu = sprint · ebe: bloğa dokun · iki parmak = döndür/yakınlaştır.
+- Mobil: sağ alttaki joystick (başparmağın değdiği yerde belirir) = hareket · sol alttaki ⚡ = sprint · ebe: bloğa dokun, ↻ = döndür · Final: büyük **İT** butonu.
+- Final Düellosu (PC): `SPACE` = it (her basış bir kez sayılır).
 
 Tüm denge değerleri (hızlar 2,2 / 2,7 / 3,2 blok/sn, sprint 1,5×, 3 sn stamina, tur süreleri, faz süreleri,
 saldırı ağırlıkları, Sudden Death eşikleri, maç limitleri) tek bir yerde: `packages/shared/src/balance.ts` → `GameBalanceConfig`.
@@ -161,7 +172,7 @@ packages/
 tests/
   integration/  Vitest + gerçek socket.io-client istemcileri
   e2e/          Playwright, bağımsız browser context'leri
-docs/       ARCHITECTURE.md · SECURITY.md · TEST-REPORT.md · BALANCE-REPORT.md
+docs/       ARCHITECTURE.md · SECURITY.md · TEST-REPORT.md · BALANCE-REPORT.md · GAMEPLAY-REFINEMENT.md · DESTROYER-SELECTION.md
 tools/      simulate.ts (bot-only denge simülatörü)
 ```
 
@@ -182,11 +193,12 @@ Ayrıntılar: [docs/SECURITY.md](docs/SECURITY.md).
 
 ## 🧪 Test sonuçları
 
-Son çalıştırma ([docs/TEST-REPORT.md](docs/TEST-REPORT.md)): **Vitest 63/63 ✅** (3 ardışık koşu), **Playwright 12/12 ✅**, production build ✅.
-Kapsam: saldırı şekilleri + dönüş + gizli yerleşim, hedef kilidi, ebenin kendi saldırısında düşmesi, FREEZE→REVEAL→DANGER→COLLAPSE
-sırası ve faz bazlı gizlilik, Sudden Death + duyurulu küçülme, maç sonu istatistikleri, gizli konum/hedeflerin ağdan sızmaması
-(2, 3, 5 ve 10 gerçek istemci), izleyici güvenliği, hız hilesi, yeniden bağlanma, kamera zoom, mobil joystick, grafik ayarları.
-Denge: 3000 + 1800 bot maçı → [docs/BALANCE-REPORT.md](docs/BALANCE-REPORT.md) (bot simülasyonu gerçek oyuncu testinin yerini tutmaz).
+Son çalıştırma ([docs/TEST-REPORT.md](docs/TEST-REPORT.md)): **Vitest 120/120 ✅** (önceki 72 + 48 yeni), **Playwright 21/21 ✅**, production build ✅ (Polish Lab üretim paketinde yok).
+Yeni kapsam: çok bloklu hedefleme (her yön, tam blok sayısı, 300 rastgele haritada >10 000 çift), Kenarlardan düşme (gerçek
+istemcilerle tahmin = sunucu), ağırlıklı ebe seçimi (100 000 seçim × 7 oyuncu sayısı), Mobil Kontroller 2.0 (iki telefon,
+çoklu dokunma ile hedefleme), Final Düellosu (birim + 4 gerçek istemciyle ağ testi: sınır, tekrar/eskimiş mesaj, yeniden
+bağlanma, beraberlik), dünya izleri (6 dünya). Denge: 3000 bot maçı → [docs/BALANCE-REPORT.md](docs/BALANCE-REPORT.md)
+(bot simülasyonu gerçek oyuncu testinin yerini tutmaz). Ayrıntılar: [docs/GAMEPLAY-REFINEMENT.md](docs/GAMEPLAY-REFINEMENT.md).
 
 ---
 
@@ -211,7 +223,11 @@ Express, Socket.IO). Each round a hidden **destroyer** secretly places a publicl
 block by default; Double/Triple/Square/Cross/Diagonal as an experimental option, rotate with R) while everyone moves
 freely and invisibly with WASD (Shift to sprint) for a dynamic 6–12 s. Then FREEZE → REVEAL → DANGER → COLLAPSE:
 everyone appears at their true position and whoever stands on a destroyed block falls — including the destroyer.
-Stalled matches enter Sudden Death (shorter rounds, bigger attacks, an announced shrinking platform). Movement is
+Stalled matches enter Sudden Death (shorter rounds, bigger attacks, an announced shrinking platform). If the last two
+players end up together on the last standing block, a server-authoritative **Final Showdown** push duel decides the
+match (SPACE / big PUSH button, presses counted in fixed server windows, max 15/s). Rooms can turn **Edge Falling** off
+(invisible barrier on the outer edge); the destroyer is drawn by **weighted random** (max 2 rounds in a row); attacks are
+always exact-size; worlds have speed-based movement **trails**; mobile has a right-thumb joystick and left sprint. Movement is
 server-authoritative (inputs only, prediction + reconciliation) and no live position or target is ever sent early.
 All tuning lives in `GameBalanceConfig`; `npm run simulate` plays thousands of bot matches on the real engine.
 

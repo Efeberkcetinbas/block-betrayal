@@ -156,6 +156,7 @@ export class ParticlePool {
     });
     this.points = new THREE.Points(g, this.material);
     this.points.frustumCulled = false;
+    this.points.visible = false;
     this.points.renderOrder = additive ? 12 : 11;
     this.age.fill(1e9);
     this.life.fill(1);
@@ -260,6 +261,8 @@ export class ParticlePool {
     }
     this.live = live;
     this.points.geometry.setDrawRange(0, maxIndex + 1);
+    // An empty pool is hidden so it costs no draw call (toggling visibility never recompiles shaders).
+    this.points.visible = maxIndex >= 0;
     if (maxIndex >= 0) {
       this.pos.needsUpdate = true;
       this.size.needsUpdate = true;
@@ -273,6 +276,7 @@ export class ParticlePool {
     this.age.fill(1e9);
     this.live = 0;
     this.points.geometry.setDrawRange(0, 0);
+    this.points.visible = false;
   }
 
   dispose() {

@@ -69,3 +69,13 @@ The higher geometry count is the effect pools, created once and reused.
 | Own movement snapshot | 105 B, ≤ 20/s while moving (≈ 2.1 KB/s) | unchanged |
 
 The number of simulated ticks was identical in both runs (56 032) — same matches, same rules.
+
+
+---
+
+# Gameplay Refinement update — before / after
+
+See [GAMEPLAY-REFINEMENT.md → Performance](GAMEPLAY-REFINEMENT.md#performance) for the fixed-world A/B against the
+previous release (draw calls 15 → 13 while moving, no shader-program growth over consecutive matches, server tick
+0.022 → 0.028 ms, an unexplained software-rendering sprint FPS difference that the trails do not cause). Raw data:
+`docs/perf/ab/` and `docs/perf/profile-refinement-*.json`. No real GPU / phone was available.

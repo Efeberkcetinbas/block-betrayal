@@ -66,6 +66,7 @@ interface MatchResult {
   suddenDeath: boolean;
   limitEnd: boolean;
   finalTwoSec: number | null;
+  showdown: string | null;
   byType: Partial<Record<AttackType, { rounds: number; hits: number }>>;
 }
 
@@ -114,6 +115,7 @@ function playMatch(players: number, mode: AttackMode, difficulty: BotDifficulty)
     suddenDeath: h.some((r) => r.suddenDeath),
     limitEnd: go.rounds >= GameBalanceConfig.match.maxRounds || go.durationMs >= GameBalanceConfig.match.maxMatchSeconds * 1000,
     finalTwoSec: finalTwoAt !== null ? (endAt - finalTwoAt) / 1000 : null,
+    showdown: go.final?.reason ?? null,
     byType,
   };
 }
@@ -144,7 +146,7 @@ for (const mode of modes) {
     const elims = res.reduce((a, r) => a + r.eliminations, 0);
     const finals = res.map((r) => r.finalTwoSec).filter((x): x is number => x !== null);
     rows.push(
-      `| ${mode} | ${p} | ${res.length} | ${fmt(avg(res.map((r) => r.durationSec)))} | ${avg(res.map((r) => r.rounds)).toFixed(1)} | ${(elims / rounds).toFixed(2)} | ${pct(res.reduce((a, r) => a + r.noElimRounds, 0), rounds)} | ${pct(res.reduce((a, r) => a + r.selfHits, 0), rounds)} | ${pct(res.reduce((a, r) => a + r.fellOff, 0), elims)} | ${finals.length ? fmt(avg(finals)) : '—'} | ${pct(res.filter((r) => r.suddenDeath).length, res.length)} | ${pct(res.filter((r) => r.draw).length, res.length)} | ${pct(res.filter((r) => r.limitEnd).length, res.length)} |`,
+      `| ${mode} | ${p} | ${res.length} | ${fmt(avg(res.map((r) => r.durationSec)))} | ${avg(res.map((r) => r.rounds)).toFixed(1)} | ${(elims / rounds).toFixed(2)} | ${pct(res.reduce((a, r) => a + r.noElimRounds, 0), rounds)} | ${pct(res.reduce((a, r) => a + r.selfHits, 0), rounds)} | ${pct(res.reduce((a, r) => a + r.fellOff, 0), elims)} | ${finals.length ? fmt(avg(finals)) : '—'} | ${pct(res.filter((r) => r.suddenDeath).length, res.length)} | ${pct(res.filter((r) => r.draw).length, res.length)} | ${pct(res.filter((r) => r.limitEnd).length, res.length)} | ${pct(res.filter((r) => r.showdown).length, res.length)} | ${pct(res.filter((r) => r.showdown === 'draw').length, res.length)} |`,
     );
     process.stdout.write(`${mode} ${p}p done\n`);
   }
@@ -166,8 +168,8 @@ bot difficulty **${difficulty}**, dynamic round time, sudden death on. Wall time
 > Bots are not humans: they move more cautiously and more predictably than people. Use these numbers to
 > catch broken tempo (endless or instant matches), not as a verdict on fun. Play-test with real players.
 
-| Attack mode | Players | Matches | Avg match | Avg rounds | Elims / round | Rounds without elim | Destroyer self-hit / round | Falls off edge (of elims) | Final-two duration | Sudden death reached | Draws | Hit hard limit |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Attack mode | Players | Matches | Avg match | Avg rounds | Elims / round | Rounds without elim | Destroyer self-hit / round | Falls off edge (of elims) | Final-two duration | Sudden death reached | Draws | Hit hard limit | Final Showdown | Showdown draws |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 ${rows.join('\n')}
 
 ## Attack type success (rounds where the attack eliminated ≥ 1 player)

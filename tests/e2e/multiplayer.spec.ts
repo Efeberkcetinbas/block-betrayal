@@ -37,10 +37,15 @@ test.describe('real online multiplayer (independent browser contexts)', () => {
     const box = (await canvas.boundingBox())!;
     const rotatable = (await destroyer.page.getByTestId('btn-rotate').count()) > 0;
     if (rotatable) {
+      // R cycles the valid placements that contain the HOVERED block (Gameplay Refinement): hover first.
+      await destroyer.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       const chip = destroyer.page.locator('.attack-chip');
-      const before = await chip.textContent();
-      await destroyer.page.keyboard.press('KeyR');
-      await expect(chip).not.toHaveText(before!);
+      await destroyer.page.waitForTimeout(250);
+      const before = (await chip.textContent())!;
+      if (before.includes('↻')) {
+        await destroyer.page.keyboard.press('KeyR');
+        await expect(chip).not.toHaveText(before);
+      }
     }
     let placed = false;
     for (const [dx, dy] of [[0, 0], [0, 40], [30, -30], [-40, 20], [60, 60]]) {

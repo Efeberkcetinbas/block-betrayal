@@ -1,0 +1,43 @@
+{
+  "label": "newon1",
+  "quality": "low",
+  "map": "grass",
+  "viewport": "1280x720",
+  "renderer": "SwiftShader (CPU)",
+  "movementIdle": {
+    "fps": 37,
+    "frameAvgMs": 26.007407506306965,
+    "frameP95Ms": 31.600000381469727,
+    "frameMaxMs": 34.900001525878906,
+    "drawCalls": 13,
+    "triangles": 3820,
+    "geometries": 22,
+    "textures": 2,
+    "programs": 19,
+    "heapMB": 21.4,
+    "particles": 0,
+    "effects": 0
+  },
+  "movementSprint": {
+    "fps": 39,
+    "frameAvgMs": 28.155882358551025,
+    "frameP95Ms": 36.29999923706055,
+    "frameMaxMs": 46.900001525878906,
+    "drawCalls": 15,
+    "triangles": 3820,
+    "geometries": 24,
+    "textures": 2,
+    "programs": 19,
+    "heapMB": 17.2,
+    "particles": 10,
+    "effects": 0
+  },
+  "reveal": {
+    "frameMaxMs": 95.0999984741211,
+    "frameP95Ms": 95.0999984741211,
+    "drawCallsMax": 77,
+    "programsBefore": 19,
+    "programsAfter": 20,
+    "particlesMax": 45
+  }
+}

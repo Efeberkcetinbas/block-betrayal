@@ -1,5 +1,54 @@
 # Test report
 
+Run date: 2026-12-08 · Node 22 · Linux container (2 CPU cores, no GPU) · Chromium (Playwright, SwiftShader software WebGL).
+Covers the **Gameplay Refinement & Final Showdown update** on top of the Polish, core-gameplay and movement updates.
+Details: [GAMEPLAY-REFINEMENT.md](GAMEPLAY-REFINEMENT.md).
+
+| Step | Command | Result |
+| --- | --- | --- |
+| Typecheck (shared, server, client) | `npm run typecheck` | ✅ exit 0 |
+| Unit + multiplayer integration | `npm test` (Vitest) | ✅ **120 / 120** (15 files) — the previous 72 kept + 48 new; run after every phase |
+| Production build + no Lab | `npm run build`, `scripts/check-no-lab.mjs` | ✅ |
+| E2E | `npm run test:e2e` (Playwright) | ✅ **21 / 21** (previous 15 + 6 new; 3 opt-in profile tests skipped by design). The first full run had 2 failures, both test-side: an existing multiplayer test still expected `R` to change the chip without hovering (R now cycles the placements of the hovered block — test updated to hover first), and a new Lab test assumed 40 key presses fit into one second (bound now uses the measured time). Both re-run 2× green, then the whole suite again: 21/21. |
+| Balance (bots only) | `npm run simulate` (3000 matches) + old/new on the fixed simulator | ✅ → [BALANCE-REPORT.md](BALANCE-REPORT.md) |
+| Destroyer selection | `npx tsx tools/destroyer-sim.ts` (100 000 selections × 7 player counts) | ✅ → [DESTROYER-SELECTION.md](DESTROYER-SELECTION.md) |
+| Performance | fixed-world A/B vs previous release, `npm run profile`, `npm run measure:server` | ✅ → [GAMEPLAY-REFINEMENT.md#performance](GAMEPLAY-REFINEMENT.md#performance) |
+
+Multiplayer tests use **real socket.io clients** (Vitest) or **independent browser contexts** (Playwright). Lab tests
+run the real shared code locally and are **not** counted as multiplayer tests. Bot simulations are not player tests.
+
+## Gameplay Refinement → tests (new)
+
+| Requirement | Test |
+| --- | --- |
+| Double: all 4 neighbour directions, any chosen block (not only the anchor), every orthogonal pair on 300 random boards (>10 000 pairs) accepted by the server | `unit targeting` (11 tests) |
+| Exact block count, no partial shapes, corners / edges / islands / destroyed, all shapes, rotation cycling, fallback when nothing fits | `unit targeting`, `unit rules › partial placement → NOT_STANDING` |
+| Client-valid target never rejected, UI not "set" without ack, mobile tap targeting | `e2e mobile › two phones online…` (multi-touch, `data-sync=ok`), `e2e lab › Lab tools…` (35 % blocks removed: never 1-cell double, never a rejection) |
+| Edge Falling ON/OFF, slide along barrier, holes / destroyed / shrink still drop, prediction = server, locked after start | `unit edge` (6), `integration refinement` (ON/OFF with real clients, host lock), `e2e lab › Lab tools…` (walk-off) |
+| Weighted destroyer: equal first weights, weight growth + cap, max 2 in a row (100 k draws, 2–10 players), not round-robin, eliminated excluded, reset per match, nothing leaked | `unit roles` (6) + `tools/destroyer-sim.ts` |
+| Joystick dead zone / clamp / smooth ramp / sensitivity | `unit joystick` (3) |
+| Mobile layout (joystick right, sprint left, large zone), stop on release / pointercancel / blur, sprint state, no overflow | `e2e mobile › landscape layout…`, `e2e ui › mobile viewport…` |
+| Final Showdown trigger before destroyer / attack / limit draw; no destroyer, no targeting, no movement; positions, equal edge distance | `unit showdown › replaces the next round…`, `› …hard-limit draw is replaced…` |
+| Press cap (keyboard = touch), duplicate / stale / wrong phase / non-duellist rejected, window order independence, latency fairness | `unit showdown` (duel model 7 tests), `integration showdown › everyone sees the same duel…` (macro of 60 presses capped) |
+| Push-off immediate win, time-out winner, exact tie draw, never two winners, loser ranked correctly | `unit showdown` (engine), `integration showdown` (push-off + draw over the network) |
+| Reconnect mid-duel (phase, time, counts, positions; clock never stops), forfeit after grace, spectators watch but cannot press | `integration showdown › reconnect…`, `unit showdown › a duellist who leaves…`, late-joiner spectator in `integration showdown` |
+| SPACE once per press, holding / auto-repeat adds nothing, client cap, PUSH button one tap = one press, joystick/sprint hidden | `e2e lab › Final Showdown…` (2 tests) |
+| Trails: every world, idle = 0, density grows with speed, never over the void, budget / cap per quality, toggle OFF = none, cleared at secret phase | `unit trails` (4), `e2e lab › world trails…` (6 worlds) |
+| Regression: 10 independent clients, Low vs Ultra same server result, 11 effects / 22 plays clean | `integration rooms › ten real clients…`, `e2e multiplayer › ten browsers…`, `e2e effects › Low and Ultra…`, `e2e lab › all 11 effects…` (all kept) |
+
+## Not verified here (honest list)
+
+- **Real GPU / real phone performance and real touch hardware** — SwiftShader + Chromium device emulation only.
+- **Macro / auto-clicker detection** — not possible; the server cap only limits the gain.
+- **Real internet latency in the duel** — simulated latency (unit) + localhost.
+- **Sound/music feel** — synthesized and exercised; test browsers are muted.
+- **Real players' balance / fun** — bots only.
+- **Windows, Safari, Firefox** — Chromium only.
+
+---
+
+# Previous report (Polish update)
+
 Run date: 2026-12-06 · Node 22 · Linux container (2 CPU cores) · Chromium (Playwright, SwiftShader software WebGL).
 Covers the **Polish update** (destruction effect engine, audio engine, animation, camera, HUD/moments,
 Polish Lab, performance work) on top of the core gameplay and real-time movement systems.

@@ -31,13 +31,16 @@ All durations come from `GameBalanceConfig` (`packages/shared/src/balance.ts`).
 | --- | --- | --- |
 | LOBBY | – | settings (round time Dynamic/fixed, attack shapes, target lock, bot difficulty, sudden death…), bots, ready |
 | COUNTDOWN | 3 s | spawns assigned (farthest-point sampling) |
-| ROLE_ASSIGNMENT | 2 s | **observation**: everyone visible, nobody moves; destroyer drawn at random (private, may repeat); attack type picked (public); sudden death activated + shrink announced here |
+| ROLE_ASSIGNMENT | 2 s | **observation**: everyone visible, nobody moves; destroyer drawn by **weighted random** (`RoleManager`: weight = min(6, 1 + rounds waited × 0.75), max 2 in a row; private); attack type picked (public; falls back to a smaller shape if it fits nowhere); sudden death activated + shrink announced here |
 | MOVEMENT | dynamic (`computeMoveSeconds`: 12/9/6 s by alive count, −1 s each for stalls / cramped board / late match, SD 5 s) | secret free movement; 20 Hz tick; inputs only; own snapshot only; destroyer places `{anchor, rotation}`; optional lock in the last 2 s |
 | FREEZE | 0.45 s | movement locked server-side; nothing new is public yet |
 | REVEAL | 0.85 s | `reveal.finals` + `fellDuringMove` published |
 | DANGER | 0.9 s | `destruction.targets` + `shrink` + victims published; targets blink red, heartbeat |
 | COLLAPSE | 1.4 s | blocks break (at 32 %), victims fall; holes become permanent |
-| ROUND_RESULT | 1.3 s | `alive=false`, stats, round history, result message → next round or GAME_OVER (≤1 alive or hard limit 40 rounds / 10 min) |
+| ROUND_RESULT | 1.3 s | `alive=false`, stats, round history, result message → next round, **Final Showdown**, or GAME_OVER (≤1 alive or hard limit 40 rounds / 10 min) |
+| FINAL_COUNTDOWN | 4.5 s | only when exactly 2 are alive on exactly 1 standing block (checked before destroyer pick / attack draw / limit draw); both visible, facing each other; no destroyer, no movement |
+| FINAL_DUEL | 30 s (+120 ms grace) | `final:push {duel, seq}`; presses counted in fixed 200 ms server windows (≤ 15/s); push-off (lead 24) ends it at once via the duel window timer; public `showdown` state |
+| FINAL_RESULT | 3.5 s | loser falls / winner celebrates (or draw), then GAME_OVER with `gameOver.final` |
 | GAME_OVER | 90 s | rankings + per-player stats, destroyer history, duration; Play Again / Return to Lobby (host) |
 
 Clients animate from `phaseEndsAt`/`phaseDuration` + server clock offset, so every client shows the same moment.
@@ -55,6 +58,8 @@ client (20 Hz fixed step, accumulator)            server (authoritative)
  render: interpolate prev→current + decaying error
 ```
 
+- Edge Falling OFF: `exteriorCells()` (outside of the map's original layout) is passed as `MoveRules.barrier`; the
+  sub-step loop resolves x and y separately, so players stop at the barrier or slide along it.
 - Physics (`packages/shared/src/movement.ts`): acceleration/deceleration, diagonal normalization, sprint 1.5× with
   3 s stamina and delayed regeneration, footprint support check (radius 0.12 blocks; seams between blocks never matter).
 - All speeds come from `MOVE_CONFIG` (= `GameBalanceConfig.movement`); rooms pick a walk-speed preset and can disable sprint.
@@ -64,8 +69,10 @@ client (20 Hz fixed step, accumulator)            server (authoritative)
 
 ## Attacks, tempo, bots
 
-- `attacks.ts`: shapes as offset lists + rotations (`ROTATIONS`), `resolveAttack` (all cells inside the board, ≥ 1
-  standing block), `validPlacements`, weighted type choice. The server re-resolves the placement at `FREEZE`; an
+- `attacks.ts`: shapes as offset lists + rotations (`ROTATIONS`), `resolveAttack` (**exact**: every cell inside the board
+  and standing), `placementsContaining` / `pickPlacement` (every valid placement containing the hovered block, ranked by
+  the pointer position, R cycles), `validPlacements`, `placeableType` (fallback), weighted type choice. Client preview,
+  Lab and server share these functions. The server re-resolves the placement at `FREEZE`; an
   invalid or missing placement becomes a random valid one (`autoTarget`).
 - `tempo.ts`: dynamic round time, sudden-death trigger, `shrinkRing` (outer ring, keeps ≥ 4 blocks per player),
   hard match limit.
@@ -103,3 +110,12 @@ See [POLISH.md](POLISH.md). Server: `presentation.ts` (`pickEffect`, `computeMom
 (`RoundManager.recordTrail`), moments + `closeCalls` stat computed in `endRound`. Client:
 `three/effects/*` (manager + pools + effect defs), `ui/Announcer.tsx`, `audio/AudioManager.ts`
 (buses, limiter, music states), `three/perf.ts` (runtime probe, `window.__bbPerf`), `src/lab/*`.
+
+## Gameplay Refinement (this update)
+
+- `packages/shared/src/showdown.ts` — `Duel` model (windows, cap, seq, push-off, time-out, draw, forfeit), used by
+  `GameEngine` and by the Polish Lab. Public `ShowdownState` in `PublicRoomState.showdown` (FINAL_* phases only).
+- `RoleManager` — weighted destroyer selection; counters never leave the server.
+- Client: `ui/TouchControls.tsx` (Mobile Controls 2.0), `ui/ShowdownHUD.tsx`, `game/showdownInput.ts` (one message per
+  physical press, client-side mirror of the cap), `three/effects/trails.ts` (world trails in the effect manager).
+- Details and measurements: [GAMEPLAY-REFINEMENT.md](GAMEPLAY-REFINEMENT.md).

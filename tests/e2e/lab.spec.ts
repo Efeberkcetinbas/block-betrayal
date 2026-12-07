@@ -72,10 +72,15 @@ test.describe('Polish Lab — destruction effects', () => {
     await p.page.waitForTimeout(1200);
     await p.page.keyboard.up('Space');
     await expect(a).toHaveText('6', { timeout: 2000 });
-    // Pressing faster than the cap: the client never sends more than maxPressRate per second.
+    // Pressing faster than the cap: never more than maxPressRate (15) per second get through.
+    const before = Number(await a.textContent());
+    const t0 = Date.now();
     for (let i = 0; i < 40; i++) await p.page.keyboard.press('Space');
+    const secs = (Date.now() - t0) / 1000;
     await p.page.waitForTimeout(500);
-    expect(Number(await a.textContent())).toBeLessThanOrEqual(6 + 15);
+    const gained = Number(await a.textContent()) - before;
+    expect(gained).toBeLessThan(40);
+    expect(gained).toBeLessThanOrEqual(Math.ceil((secs + 1) * 15));
     // Keep pushing until the rival is pushed off → result.
     for (let i = 0; i < 40 && !(await p.page.getByTestId('showdown-result').count()); i++) {
       await p.page.keyboard.press('Space');

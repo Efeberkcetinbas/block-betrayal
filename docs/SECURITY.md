@@ -64,3 +64,23 @@ in public state), `rooms.test.ts` (10 clients), `rounds.test.ts` (attack shapes,
 - Tests: `tests/integration/security.test.ts` (effect null before REVEAL, moments empty before
   ROUND_RESULT, 5 clients + spectator), `tests/integration/presentation.test.ts` (same effect for players
   and spectator, stalled client), `packages/shared/src/presentation.test.ts` (trail never serialized).
+
+## Gameplay Refinement update
+
+- **Final Showdown input.** Clients send only `final:push {duel: matchId, seq}` (Zod `.strict()`, seq ≤ 1 000 000).
+  The server (`Duel` in `packages/shared/src/showdown.ts`) rejects: non-duellists / spectators (`NOT_IN_MATCH`), stale
+  match ids (`WRONG_ROUND`), any phase other than `FINAL_DUEL` (`WRONG_PHASE`), repeated or lower seq (`BAD_PAYLOAD`),
+  presses above `maxPressRate` (default 15/s, `GameBalanceConfig.showdown`) per fixed 200 ms server-time window
+  (`RATE_LIMITED`); the per-socket rate limiter applies on top. The result is computed only on the server.
+  **Limits:** this caps what a macro / auto-clicker can gain but cannot detect one; it is not claimed to.
+  Window evaluation + a 120 ms late grace remove most latency effects on the final count, not all of them.
+- **Showdown state is public on purpose** (both players are visible to everyone); the pending, uncommitted presses of the
+  current window are never sent.
+- **Destroyer selection.** Weights, per-player counters and RNG state stay inside `RoleManager` and are never
+  serialized; only the chosen player learns the role through their private state (test: no leaked keys in any payload).
+- **Edge Falling** is a server-stored room setting, locked after the match starts (`WRONG_PHASE`); client prediction
+  uses the same barrier, the server stays authoritative.
+- **Targets** are validated exactly (all cells on the board and standing) by the same shared function the client
+  previews with; the client never shows a target as set before the server acknowledges it.
+- **Trails** are local presentation: no network traffic, only your own trail is drawn during the secret phase and every
+  trail is cleared when it starts (others are not rendered then).

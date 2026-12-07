@@ -42,7 +42,9 @@ npm run measure:server       # server tick time + bytes per client
    Do not add fields to public state without checking `tests/integration/security.test.ts`.
 3. **No secret-dependent shared sounds/visuals.** Role reveal uses the same sound for everyone.
 4. **One phase timer per room** (`GameEngine.setPhase`). The 20 Hz simulation tick exists only during `MOVEMENT`
-   and never changes phases. Never add independent round timers.
+   and never changes phases. Never add independent round timers. Single exception: the Final Showdown window timer
+   (`FINAL_DUEL` only) commits press windows and may END the duel early on a push-off — always through `setPhase`,
+   which clears it; the duel clock itself is the phase timer.
 5. **Rules live in `packages/shared/src`** (`rules.ts`, `attacks.ts`, `tempo.ts`), not in React components.
 6. **Validate every client payload** with a Zod schema (`.strict()`), keep handlers idempotent (inputs with an
    already-applied seq are ignored; targets are full replacements).
@@ -54,7 +56,11 @@ npm run measure:server       # server tick time + bytes per client
     Client prediction and server must use the same physics; movement state is quantized (1e-5) inside `stepMovement`.
 12. Round flow: `ROLE_ASSIGNMENT` (observe, nobody moves) → `MOVEMENT` → `FREEZE` → `REVEAL` → `DANGER` →
     `COLLAPSE` → `ROUND_RESULT`. Sudden-death shrink is announced one round before it collapses; never eliminate
-    anyone at random.
+    anyone at random. **Final Showdown** (exactly 2 alive, exactly 1 standing block, both on it) is checked at the
+    start of the next round BEFORE the destroyer pick / attack draw / fallback and before the hard-limit draw:
+    `FINAL_COUNTDOWN → FINAL_DUEL → FINAL_RESULT → GAME_OVER` (no destroyer, no targeting, no movement). The client
+    only sends `final:push {duel, seq}`; the shared `Duel` model (`showdown.ts`) counts presses in fixed server-time
+    windows with the cap from `GameBalanceConfig.showdown` (same for keyboard and touch). Never claim macro detection.
 13. After a balance change run `npm run simulate` and update `docs/BALANCE-REPORT.md`; bot results are not player tests.
 14. **Effects are presentation only** (`docs/POLISH.md`). The server picks `{ id, seed }` with its own fx RNG
     (never the game RNG) and publishes it from `REVEAL`; blocks vanish and players fall at the server break
@@ -65,6 +71,15 @@ npm run measure:server       # server tick time + bytes per client
 15. Moments are computed only on the server, published at `ROUND_RESULT`, never name the destroyer.
 16. The Polish Lab is dev/test-only (`LAB_ENABLED`); never make it reachable in production builds.
 17. Assets: everything is procedural. If you ever add an external asset, document its licence in README.
+18. **Attacks are exact-size.** A placement is valid only if every cell is on the board and standing
+    (`resolveAttack`); client preview (`pickPlacement`), Lab and server use the same shared functions. The server
+    falls back to a smaller shape before publishing the type if nothing fits (`placeableType`).
+19. **Edge Falling** (`settings.edgeFalling`, default ON; missing = ON): OFF adds the map's ORIGINAL exterior as a
+    barrier in `stepMovement` (client + server build it the same way). Never put barriers around destroyed blocks.
+20. **Destroyer selection** is weighted random (`RoleManager`, `GameBalanceConfig.roles`): never round-robin, never
+    serialize weights / history / seeds, max 2 rounds in a row while others are alive.
+21. **World trails** are presentation only (`three/effects/trails.ts`): own trail only during the secret phase,
+    cleared when it starts, fixed pool + budget, no network traffic.
 
 ## Adding things
 - **New world:** add an entry to `WORLDS` in `maps.ts` (+ enum in `schemas.ts` + i18n name). Sea/particle kinds in
@@ -72,6 +87,10 @@ npm run measure:server       # server tick time + bytes per client
 - **New event:** add to `C2S`/`S2C` + `ClientToServerEvents` in `events.ts`, Zod schema in `schemas.ts`, handler via
   `on(...)` in `createServer.ts`, case in `net/localTransport.ts`, and tests.
 - **New phase:** extend `Phase`, `GameEngine.onPhaseTimeout`, `StateSerializer` gates, client overlays.
+
+## Gameplay Refinement docs
+Details, root causes and measurements: `docs/GAMEPLAY-REFINEMENT.md`; destroyer statistics: `docs/DESTROYER-SELECTION.md`
+(`npx tsx tools/destroyer-sim.ts`). The Polish Lab (`/?lab`) has showdown, trails, Edge Falling, targeting and role tools.
 
 ## Testing expectations
 Multiplayer features must be covered by tests with **multiple real clients** (socket clients in Vitest or browser
