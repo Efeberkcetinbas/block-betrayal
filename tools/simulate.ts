@@ -41,10 +41,16 @@ class VirtualClock implements Scheduler {
   }
 }
 
+// mulberry32. (Until the Gameplay Refinement update this was an LCG used as `seed % max`, whose low
+// bits are periodic — rng(2) strictly alternated — so simulated matches were strongly correlated.)
 let seed = 12345;
 const rng = (max: number) => {
-  seed = (seed * 1103515245 + 12345) & 0x7fffffff;
-  return max <= 1 ? 0 : seed % max;
+  seed = (seed + 0x6d2b79f5) >>> 0;
+  let t = seed;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  const u = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  return max <= 1 ? 0 : Math.floor(u * max);
 };
 
 interface MatchResult {

@@ -88,6 +88,15 @@ export const GameBalanceConfig = {
     minBlocksPerPlayer: 4,
   },
 
+  /** Secret destroyer selection (server only; never sent to clients). */
+  roles: {
+    /** weight = 1 + roundsWithoutDestroyer × waitWeight … */
+    waitWeight: 0.75,
+    /** … capped at maxWeight. */
+    maxWeight: 6,
+    /** A player can be the destroyer at most this many rounds in a row (if anyone else is alive). */
+    maxConsecutive: 2,
+  },
   match: {
     /** Hard end: after this many rounds or this much time, survivors share a draw. */
     maxRounds: 40,

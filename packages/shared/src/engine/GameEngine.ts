@@ -120,7 +120,8 @@ export class GameEngine {
   private readonly rng: Rng;
   private readonly output: EngineOutput;
   private readonly timings: PhaseTimings;
-  private readonly roles: RoleManager;
+  /** Exposed read-only for tests; its state is never serialized. */
+  readonly roles: RoleManager;
   private readonly maps: MapManager;
   private readonly bots: BotManager;
   private timer: TimerHandle | null = null;
@@ -279,6 +280,7 @@ export class GameEngine {
     this.destroyerHistory = [];
     this.history = [];
     this.effectHistory = [];
+    this.roles.reset(); // destroyer counters never carry over between matches
     this.stallRounds = 0;
     this.suddenDeathActive = false;
     this.suddenDeathRounds = 0;
@@ -457,8 +459,8 @@ export class GameEngine {
       this.suddenDeathActive = true;
       ctx.suddenDeath = true;
     }
-    // Uniform, independent draw every round: the same player can be picked again.
-    const destroyerId = this.roles.pickDestroyer(alive);
+    // Weighted random draw (server only): longer waits weigh more, max two rounds in a row.
+    const destroyerId = this.roles.pickDestroyer(alive, this.round);
     this.stats.get(destroyerId)!.timesDestroyer++;
     const starts = new Map<string, Vec2>();
     for (const id of alive) starts.set(id, this.members.get(id)!.position!);
