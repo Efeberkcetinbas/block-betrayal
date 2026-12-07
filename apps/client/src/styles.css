@@ -16,6 +16,8 @@
   --radius: 16px;
   --font: 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
   --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
 }
 
 * { box-sizing: border-box; }
@@ -290,11 +292,19 @@ input, select { user-select: text; -webkit-user-select: text; }
 .hint-keys kbd { display: inline-block; min-width: 22px; padding: 2px 6px; margin: 0 1px; border-radius: 6px; background: rgba(255, 255, 255, 0.12); border: 1px solid rgba(255, 255, 255, 0.2); border-bottom-width: 3px; font: 800 11px var(--font); text-align: center; }
 .hint-keys .touch { display: none; }
 .touch-controls { display: none; }
-.joystick { position: absolute; left: 18px; bottom: calc(24px + var(--safe-b)); width: 128px; height: 128px; border-radius: 50%; background: radial-gradient(circle, rgba(107, 77, 255, 0.25), rgba(16, 13, 46, 0.7)); border: 2px solid var(--panel-border); touch-action: none; display: grid; place-items: center; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.4); }
-.joystick .knob { width: 56px; height: 56px; border-radius: 50%; background: linear-gradient(160deg, var(--violet), var(--purple)); box-shadow: 0 4px 0 rgba(0, 0, 0, 0.4), inset 0 2px 0 rgba(255, 255, 255, 0.3); pointer-events: none; transition: transform 0.03s linear; }
-.sprint-btn { position: absolute; right: 22px; bottom: calc(40px + var(--safe-b)); width: 92px; height: 92px; border-radius: 50%; border: 0; color: #2a1400; font-size: 28px; font-weight: 900; background: linear-gradient(180deg, #ffb35c, #e0560a); box-shadow: 0 6px 0 rgba(0, 0, 0, 0.45), inset 0 2px 0 rgba(255, 255, 255, 0.3); touch-action: none; display: flex; flex-direction: column; align-items: center; justify-content: center; }
-.sprint-btn span { font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; }
-.sprint-btn:active { transform: translateY(4px); box-shadow: 0 2px 0 rgba(0, 0, 0, 0.45); }
+/* Mobile Controls 2.0 — joystick zone bottom-RIGHT (floating base), sprint + rotate bottom-LEFT. */
+.joy-zone { position: absolute; right: 0; bottom: 0; width: min(46vw, 330px); height: min(52vh, 300px); touch-action: none; pointer-events: auto; -webkit-tap-highlight-color: transparent; }
+.joy-base { position: absolute; left: 0; top: 0; width: 124px; height: 124px; margin: -62px 0 0 -62px; border-radius: 50%; background: radial-gradient(circle, rgba(107, 77, 255, 0.22), rgba(16, 13, 46, 0.55)); border: 2px solid var(--panel-border); display: grid; place-items: center; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35); opacity: 0.55; pointer-events: none; will-change: transform; }
+.joy-base.on { opacity: 1; }
+.joy-base .knob { width: 54px; height: 54px; border-radius: 50%; background: linear-gradient(160deg, var(--violet), var(--purple)); box-shadow: 0 4px 0 rgba(0, 0, 0, 0.4), inset 0 2px 0 rgba(255, 255, 255, 0.3); pointer-events: none; will-change: transform; }
+.sprint-btn { --stamina: 100%; position: absolute; left: calc(20px + var(--safe-l)); bottom: calc(28px + var(--safe-b)); width: 96px; height: 96px; border-radius: 50%; border: 0; color: #2a1400; font-size: 28px; font-weight: 900; background: linear-gradient(180deg, #ffb35c, #e0560a); box-shadow: 0 6px 0 rgba(0, 0, 0, 0.45), inset 0 2px 0 rgba(255, 255, 255, 0.3); touch-action: none; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: auto; -webkit-tap-highlight-color: transparent; }
+.sprint-btn::after { content: ''; position: absolute; inset: -6px; border-radius: 50%; background: conic-gradient(#ffd23f var(--stamina), rgba(255, 255, 255, 0.14) 0); -webkit-mask: radial-gradient(circle, transparent 0 calc(50% - 5px), #000 calc(50% - 4px)); mask: radial-gradient(circle, transparent 0 calc(50% - 5px), #000 calc(50% - 4px)); pointer-events: none; }
+.sprint-btn span { position: relative; font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; }
+.sprint-btn.on { transform: translateY(4px) scale(1.04); box-shadow: 0 2px 0 rgba(0, 0, 0, 0.45), 0 0 26px rgba(255, 196, 70, 0.9); }
+.sprint-btn.empty { filter: grayscale(0.85) brightness(0.75); }
+.sprint-btn.empty span { color: #ffd0d6; }
+.touch-rotate { position: absolute; left: calc(134px + var(--safe-l)); bottom: calc(44px + var(--safe-b)); width: 66px; height: 66px; border-radius: 50%; border: 2px solid rgba(255, 59, 79, 0.8); background: rgba(40, 10, 24, 0.85); color: white; font-size: 30px; font-weight: 900; touch-action: none; pointer-events: auto; box-shadow: 0 0 18px rgba(255, 59, 79, 0.4); }
+.touch-rotate:active { transform: scale(0.94); }
 .big-count.small { font-size: clamp(60px, 12vw, 110px); }
 .memo-hint { margin-top: 12px; text-align: center; font-weight: 800; color: var(--blue); text-shadow: 0 2px 8px rgba(0, 0, 0, 0.7); }
 .status-strip.danger { border-color: var(--red); color: #ffd0d6; bottom: calc(138px + var(--safe-b)); }
@@ -303,7 +313,9 @@ input, select { user-select: text; -webkit-user-select: text; }
   .hint-keys .desk { display: none; }
   .hint-keys .touch { display: inline; }
   .hud-bottom { bottom: calc(150px + var(--safe-b)); }
-  .cam-btns { bottom: calc(160px + var(--safe-b)); left: auto; right: 10px; flex-direction: column; }
+  .cam-btns { bottom: auto; top: 50%; transform: translateY(-50%); left: auto; right: 10px; flex-direction: column; }
+  .hud-bl { bottom: calc(140px + var(--safe-b)); padding: 6px 8px; }
+  canvas { touch-action: none; }
   .destroyer-strip { top: 150px; bottom: auto; white-space: normal; max-width: 92vw; text-align: center; line-height: 1.35; }
   .status-strip.danger { top: 205px; bottom: auto; white-space: normal; max-width: 92vw; text-align: center; }
 }
@@ -445,3 +457,40 @@ input, select { user-select: text; -webkit-user-select: text; }
 .badge.ready { animation: pop 0.3s ease-out; }
 .hist-row .m { grid-column: 2; color: #ffd23f; font-size: 11px; font-weight: 800; }
 @media (pointer: coarse), (max-width: 900px) { .hint-bar { top: 210px; bottom: auto; } }
+
+/* Compact HUD on small / portrait phones. */
+@media (max-width: 600px), (max-height: 460px) {
+  .hud-right { width: 160px; font-size: 12px; padding: 6px; }
+  .info-pill { min-width: 0; padding: 6px 10px; }
+  .role-panel { max-width: 70vw; padding: 6px 10px; }
+  .joy-zone { width: 50vw; height: 46vh; }
+}
+@media (orientation: portrait) and (pointer: coarse) {
+  .hud-right { top: auto; bottom: calc(320px + var(--safe-b)); max-height: 24vh; }
+}
+
+/* Landscape phones (short screens): keep the middle of the board free for tapping. Role info goes to
+   the bottom strip between the two thumbs, camera buttons to a small row top-left, stamina above sprint. */
+@media (pointer: coarse) and (max-height: 520px), (max-width: 900px) and (max-height: 520px) {
+  .hud-top { top: 6px; transform: translateX(-50%) scale(0.78); transform-origin: top center; }
+  .info-pill { padding: 5px 9px; font-size: 11px; }
+  .info-pill .alive { font-size: 14px; }
+  .role-panel, .destroyer-strip { top: auto; bottom: calc(6px + var(--safe-b)); max-width: min(40vw, 380px); padding: 5px 10px; gap: 1px; line-height: 1.25; }
+  .role-panel b { font-size: 12px; }
+  .role-panel .hint, .role-panel span { font-size: 11px; }
+  .role-panel button { padding: 3px 8px; font-size: 12px; }
+  .destroyer-strip #btn-rotate, .role-panel [data-testid='btn-rotate'] { display: none; } /* left-thumb ↻ replaces it */
+  .hud-bl { left: calc(10px + var(--safe-l)); bottom: calc(134px + var(--safe-b)); padding: 5px 8px; width: 104px; }
+  .hud-bl .hint-keys { display: none; }
+  .hud-bl .stamina { min-width: 0; width: 100%; }
+  .cam-btns { top: calc(72px); bottom: auto; left: calc(10px + var(--safe-l)); right: auto; transform: none; flex-direction: row; gap: 4px; }
+  .cam-btns button { width: 34px; height: 34px; font-size: 15px; }
+  .hud-right { top: 52px; width: 150px; max-height: 38vh; font-size: 11px; padding: 6px; }
+  .hint-bar { top: 64px; bottom: auto; max-width: 46vw; font-size: 11px; padding: 4px 10px; }
+  .hint-bar .sub { display: none; }
+  .status-strip.danger, .status-strip.shrink { top: 64px; }
+}
+/* Portrait phones: a shorter joystick zone so the lower board stays tappable for the destroyer. */
+@media (pointer: coarse) and (orientation: portrait) {
+  .joy-zone { height: min(30vh, 260px); width: 56vw; }
+}

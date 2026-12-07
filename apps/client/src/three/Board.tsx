@@ -117,14 +117,46 @@ export function Board({ size, holes, mapId, shadows, crumbling = [], shrinking =
     return [Math.min(c[0] + 0.5, Math.max(c[0] - 0.5, gx)), Math.min(c[1] + 0.5, Math.max(c[1] - 0.5, gy))];
   };
   const interactive = !!onCellClick;
+  // Touch taps are detected per pointer (pointerdown → pointerup, short and still), so a block can be
+  // tapped with one finger while the other thumb holds the joystick (multi-touch). Browsers often
+  // suppress the synthetic click in that situation.
+  const taps = useRef(new Map<number, { x: number; y: number; t: number }>());
+  const lastTap = useRef(0);
 
   return (
     <group>
       <group
+        onPointerDown={
+          interactive
+            ? (e) => {
+                const ne = e.nativeEvent as PointerEvent;
+                if (ne.pointerType !== 'mouse') taps.current.set(ne.pointerId, { x: ne.clientX, y: ne.clientY, t: performance.now() });
+              }
+            : undefined
+        }
+        onPointerUp={
+          interactive
+            ? (e) => {
+                const ne = e.nativeEvent as PointerEvent;
+                const d = taps.current.get(ne.pointerId);
+                taps.current.delete(ne.pointerId);
+                if (!d || ne.pointerType === 'mouse') return;
+                if (Math.hypot(ne.clientX - d.x, ne.clientY - d.y) > 14 || performance.now() - d.t > 600) return;
+                const c = cellOf(e);
+                if (c && !hidden.has(`${c[0]},${c[1]}`)) {
+                  e.stopPropagation();
+                  lastTap.current = performance.now();
+                  onCellHover?.(c, pointOf(e, c));
+                  onCellClick!(c, pointOf(e, c));
+                }
+              }
+            : undefined
+        }
         onClick={
           interactive
             ? (e) => {
                 if (e.delta > 10) return;
+                if (performance.now() - lastTap.current < 500) return; // already handled as a touch tap
                 const c = cellOf(e);
                 if (c && !hidden.has(`${c[0]},${c[1]}`)) {
                   e.stopPropagation();

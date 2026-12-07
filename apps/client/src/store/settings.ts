@@ -39,6 +39,10 @@ interface SettingsState {
   reducedFlashing: boolean;
   /** Short contextual control hints for new players. */
   hints: boolean;
+  /** Mobile joystick sensitivity (0.6 – 1.6; higher = full speed with a smaller thumb movement). */
+  joySensitivity: number;
+  /** World-themed movement trails. */
+  trails: boolean;
   tutorialSeen: boolean;
   set: (patch: Partial<Omit<SettingsState, 'set'>>) => void;
 }
@@ -70,12 +74,14 @@ export const useSettings = create<SettingsState>()(
       reducedMotion: typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
       reducedFlashing: false,
       hints: true,
+      joySensitivity: 1,
+      trails: true,
       tutorialSeen: false,
       set: (patch) => set(patch),
     }),
     {
       name: 'block-betrayal-settings',
-      version: 3,
+      version: 4,
       migrate: (old, version) =>
         ({
           shadows: null,
@@ -89,6 +95,8 @@ export const useSettings = create<SettingsState>()(
           reducedMotion: false,
           reducedFlashing: false,
           hints: true,
+          joySensitivity: 1,
+          trails: true,
           ...(version >= 3 ? (old as object) : {}),
         }) as never,
     },

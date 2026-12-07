@@ -185,6 +185,28 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
           <Seg value={s.cameraFx} options={[{ value: true, label: t.on }, { value: false, label: t.off }]} onChange={(cameraFx) => s.set({ cameraFx })} testId="set-camera-fx" />
         </div>
       </div>
+      <div className="setting-row">
+        <span>{t.trails}</span>
+        <div className="ctl">
+          <Seg value={s.trails} options={[{ value: true, label: t.on }, { value: false, label: t.off }]} onChange={(trails) => s.set({ trails })} testId="set-trails" />
+        </div>
+      </div>
+      <div className="setting-row">
+        <span>{t.joySensitivity}</span>
+        <div className="ctl">
+          <input
+            className="slider"
+            type="range"
+            min={0.6}
+            max={1.6}
+            step={0.1}
+            value={s.joySensitivity}
+            data-testid="set-joy-sensitivity"
+            onChange={(e) => s.set({ joySensitivity: Number(e.target.value) })}
+          />
+          <span className="val">{s.joySensitivity.toFixed(1)}×</span>
+        </div>
+      </div>
       <div className="setting-section">{t.accessibilitySection}</div>
       <div className="setting-row">
         <span>{t.reducedMotion}</span>

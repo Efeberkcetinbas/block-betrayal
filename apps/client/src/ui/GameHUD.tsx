@@ -12,6 +12,7 @@ import { SettingsModal } from './Modals';
 import { Overlays } from './Overlays';
 import { GameOver } from './GameOver';
 import { Announcer } from './Announcer';
+import { TouchControls } from './TouchControls';
 
 type Dir = 'up' | 'down' | 'left' | 'right';
 const KEYMAP: Record<string, Dir> = {
@@ -107,76 +108,6 @@ function StaminaBar() {
         <i style={{ width: `${pct}%` }} />
       </div>
     </div>
-  );
-}
-
-/** Virtual joystick for touch screens (also works with a mouse). */
-function Joystick() {
-  const base = useRef<HTMLDivElement>(null);
-  const [knob, setKnob] = useState({ x: 0, y: 0 });
-  const pointer = useRef<number | null>(null);
-  const update = (e: React.PointerEvent) => {
-    const el = base.current;
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    const radius = r.width / 2;
-    let dx = (e.clientX - (r.left + radius)) / radius;
-    let dy = (e.clientY - (r.top + radius)) / radius;
-    const len = Math.hypot(dx, dy);
-    if (len > 1) {
-      dx /= len;
-      dy /= len;
-    }
-    const k = len < 0.15 ? 0 : 1; // dead zone
-    movement.joystick = { x: dx * k, y: dy * k };
-    setKnob({ x: dx, y: dy });
-  };
-  const end = () => {
-    pointer.current = null;
-    movement.joystick = { x: 0, y: 0 };
-    setKnob({ x: 0, y: 0 });
-  };
-  return (
-    <div
-      ref={base}
-      className="joystick"
-      data-testid="joystick"
-      onPointerDown={(e) => {
-        e.preventDefault();
-        pointer.current = e.pointerId;
-        try {
-          (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-        } catch {
-          /* synthetic / already released pointer */
-        }
-        update(e);
-      }}
-      onPointerMove={(e) => pointer.current === e.pointerId && update(e)}
-      onPointerUp={end}
-      onPointerCancel={end}
-    >
-      <div className="knob" style={{ transform: `translate(${knob.x * 34}px, ${knob.y * 34}px)` }} />
-    </div>
-  );
-}
-
-function SprintButton() {
-  const t = useT();
-  const off = () => (movement.sprintHeld = false);
-  return (
-    <button
-      className="sprint-btn"
-      data-testid="sprint-btn"
-      onPointerDown={(e) => {
-        e.preventDefault();
-        movement.sprintHeld = true;
-      }}
-      onPointerUp={off}
-      onPointerCancel={off}
-      onPointerLeave={off}
-    >
-      ⚡<span>{t.sprint}</span>
-    </button>
   );
 }
 
@@ -382,10 +313,7 @@ export function GameHUD() {
         <>
           <MoveDock />
           <RolePanel />
-          <div className="touch-controls">
-            <Joystick />
-            {room.settings.sprint && <SprintButton />}
-          </div>
+          <TouchControls sprint={room.settings.sprint} />
           <MyPos size={room.gridSize} />
         </>
       )}
@@ -420,10 +348,11 @@ function HintBar({ destroyer }: { destroyer: boolean }) {
     hintRounds++;
   }
   if (!hints || hintRounds > 3) return null;
+  const touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
   return (
     <div className="hint-bar" data-testid="hint-bar">
-      <span>💡 {destroyer ? t.hintDestroyer : t.hintRunner}</span>
-      <span className="sub">{t.hintMove}</span>
+      <span>💡 {destroyer ? (touch ? t.hintDestroyerTouch : t.hintDestroyer) : t.hintRunner}</span>
+      <span className="sub">{touch ? t.hintMoveTouch : t.hintMove}</span>
       <button onClick={() => useSettings.getState().set({ hints: false })} data-testid="hint-dismiss">
         {t.hintDismiss}
       </button>

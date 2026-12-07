@@ -48,6 +48,7 @@ test.describe('client UI', () => {
     await waitMovement(p);
     const joy = p.page.getByTestId('joystick');
     await expect(joy).toBeInViewport();
+    await p.page.screenshot({ path: test.info().outputPath('portrait.png') });
     await expect(p.page.getByTestId('sprint-btn')).toBeInViewport();
     const [x, y] = await myPos(p);
     const size = Number(await p.page.getByTestId('my-pos').getAttribute('data-size'));
