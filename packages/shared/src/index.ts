@@ -16,3 +16,4 @@ export * from './engine/MapManager';
 export * from './engine/BotManager';
 export * from './engine/StateSerializer';
 export * from './presentation';
+export * from './showdown';

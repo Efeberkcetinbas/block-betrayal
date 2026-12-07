@@ -34,6 +34,14 @@ export function GameOver() {
         <div className="sub">
           {go.draw ? t.drawSub : `${t.winner}: ${winner?.name ?? '—'}`} · {t.roundsPlayed}: {go.rounds} · {t.matchTime}: {fmt(go.durationMs)}
         </div>
+        {go.final && (
+          <div className="sub go-final" data-testid="go-final">
+            ⚔ {t.finalShowdown}: {t.duelReason[go.final.reason]} ·{' '}
+            {Object.entries(go.final.presses)
+              .map(([id, n]) => `${room.players.find((p) => p.id === id)?.name ?? '—'} ${n}`)
+              .join(' – ')}
+          </div>
+        )}
         <div className="go-grid">
           <div>
             <h3>{t.ranking}</h3>

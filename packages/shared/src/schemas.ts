@@ -64,10 +64,14 @@ export const moveBatchSchema = z
 
 export const targetSchema = z.object({ round: roundSchema, anchor: cellSchema.nullable(), rotation: z.number().int().min(0).max(3) }).strict();
 
+/** One Final Showdown press. `duel` = match id (stale messages from an earlier match are rejected). */
+export const pushSchema = z.object({ duel: z.number().int().nonnegative(), seq: z.number().int().positive().max(1_000_000) }).strict();
+
 export const emptySchema = z.object({}).strict().optional();
 
 export type CreateRoomPayload = z.infer<typeof createRoomSchema>;
 export type JoinRoomPayload = z.infer<typeof joinRoomSchema>;
 export type MoveBatchPayload = z.infer<typeof moveBatchSchema>;
 export type TargetPayload = z.infer<typeof targetSchema>;
+export type PushPayload = z.infer<typeof pushSchema>;
 export type SettingsPatch = z.infer<typeof settingsPatchSchema>;

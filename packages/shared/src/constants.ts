@@ -28,6 +28,10 @@ export interface PhaseTimings {
   collapse: number;
   roundResult: number;
   gameOverAutoLobby: number;
+  /** Final Showdown: intro + 3-2-1, duel clock, result (fall / victory). */
+  finalCountdown: number;
+  finalDuel: number;
+  finalResult: number;
 }
 
 const P = GameBalanceConfig.phases;
@@ -40,6 +44,9 @@ export const DEFAULT_TIMINGS: PhaseTimings = {
   collapse: P.collapseMs,
   roundResult: P.roundResultMs,
   gameOverAutoLobby: P.gameOverAutoLobbyMs,
+  finalCountdown: GameBalanceConfig.showdown.introMs,
+  finalDuel: GameBalanceConfig.showdown.duelMs,
+  finalResult: GameBalanceConfig.showdown.resultMs,
 };
 
 export const PLAYER_COLORS = [

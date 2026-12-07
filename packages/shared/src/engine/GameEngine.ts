@@ -2,7 +2,9 @@
  * Authoritative per-room game state machine:
  *
  * LOBBY → COUNTDOWN → ROLE_ASSIGNMENT (observe) → MOVEMENT (secret) → FREEZE → REVEAL
- *       → DANGER → COLLAPSE → ROUND_RESULT → (ROLE_ASSIGNMENT | GAME_OVER)
+ *       → DANGER → COLLAPSE → ROUND_RESULT → (ROLE_ASSIGNMENT | FINAL_COUNTDOWN | GAME_OVER)
+ * Final Showdown (last two players on the last standing block):
+ *       FINAL_COUNTDOWN → FINAL_DUEL → FINAL_RESULT → GAME_OVER
  *
  * The engine is transport-agnostic: it receives already-validated payload shapes and
  * emits PUBLIC state to everyone, PRIVATE state and live movement snapshots to one player
@@ -37,6 +39,8 @@ import { MapManager, type Board } from './MapManager';
 import { RoleManager } from './RoleManager';
 import { RoundManager } from './RoundManager';
 import { placeableType } from '../attacks';
+import { walkableCells } from '../rules';
+import { Duel, SHOWDOWN, type DuelResult } from '../showdown';
 import { exteriorCells } from '../movement';
 import { computeMoments, pickEffect, type DestructionEffectId } from '../presentation';
 import { StateSerializer } from './StateSerializer';
@@ -132,6 +136,11 @@ export class GameEngine {
   private joinCounter = 0;
   private botCounter = 0;
   private disposed = false;
+  /** Final Showdown duel (FINAL_* phases only). Its state is fully public. */
+  duel: Duel | null = null;
+  /** Evaluates closed press windows during FINAL_DUEL (not a phase timer; may only END the duel early via setPhase). */
+  private duelTimer: TimerHandle | null = null;
+  private botSeq = new Map<string, number>();
 
   /** Effects used this match (rotation). Presentation only. */
   effectHistory: DestructionEffectId[] = [];
@@ -201,6 +210,12 @@ export class GameEngine {
     if (this.hostId === id) this.hostId = this.pickNewHost();
     if (this.phase === 'LOBBY') this.board = this.previewBoard();
 
+    // A duellist who leaves for good (after the reconnect grace) forfeits the Final Showdown.
+    if ((this.phase === 'FINAL_COUNTDOWN' || this.phase === 'FINAL_DUEL') && this.duel?.side(id)) {
+      this.duel.forfeit(id);
+      this.endMatch();
+      return;
+    }
     // If too few living players remain before the round is resolved, end immediately.
     if (['COUNTDOWN', 'ROLE_ASSIGNMENT', 'MOVEMENT'].includes(this.phase) && this.aliveIds().length <= 1) {
       this.endMatch();
@@ -281,6 +296,7 @@ export class GameEngine {
     this.history = [];
     this.effectHistory = [];
     this.roles.reset(); // destroyer counters never carry over between matches
+    this.duel = null;
     this.stallRounds = 0;
     this.suddenDeathActive = false;
     this.suddenDeathRounds = 0;
@@ -352,6 +368,25 @@ export class GameEngine {
     return res;
   }
 
+  /**
+   * One Final Showdown press. Only the two duellists, only during FINAL_DUEL of this match; seq must
+   * increase; the duel window cap rejects presses above the configured rate (keyboard = touch).
+   */
+  push(id: string, duelId: number, seq: number): ErrorCode | null {
+    const m = this.members.get(id);
+    if (!m) return 'NOT_IN_ROOM';
+    if (duelId !== this.matchId) return 'WRONG_ROUND';
+    if (this.phase !== 'FINAL_DUEL' || !this.duel) return 'WRONG_PHASE';
+    if (!this.duel.side(id)) return 'NOT_IN_MATCH';
+    // Late grace: presses in transit when the clock ended still count, nothing after the phase timer.
+    return this.duel.press(id, seq, this.scheduler.now());
+  }
+
+  /** Duel clock length (without the late grace). */
+  duelMs(): number {
+    return this.timings.finalDuel;
+  }
+
   matchSeconds(): number {
     return this.matchStartedAt === null ? 0 : Math.max(0, (this.scheduler.now() - this.matchStartedAt) / 1000);
   }
@@ -413,6 +448,8 @@ export class GameEngine {
     this.timer = null;
     if (this.tickTimer) this.scheduler.clearTimeout(this.tickTimer);
     this.tickTimer = null;
+    if (this.duelTimer) this.scheduler.clearTimeout(this.duelTimer);
+    this.duelTimer = null;
   }
 
   private onPhaseTimeout(expected: Phase) {
@@ -434,6 +471,12 @@ export class GameEngine {
         return this.endRound();
       case 'ROUND_RESULT':
         return this.nextRoundOrEnd();
+      case 'FINAL_COUNTDOWN':
+        return this.beginDuel();
+      case 'FINAL_DUEL':
+        return this.finishDuel(this.duel!.finish(this.scheduler.now()));
+      case 'FINAL_RESULT':
+        return this.endMatch();
       case 'GAME_OVER':
         return this.resetToLobby();
     }
@@ -453,6 +496,8 @@ export class GameEngine {
   private beginRound() {
     const alive = this.aliveIds();
     if (alive.length <= 1) return this.endMatch();
+    // Checked before any destroyer pick, attack draw/fallback or sudden-death step.
+    if (this.showdownReady()) return this.beginShowdown();
     this.round++;
     const ctx = this.tempo();
     if (this.settings.suddenDeath && !this.suddenDeathActive && shouldStartSuddenDeath(ctx)) {
@@ -642,8 +687,116 @@ export class GameEngine {
   }
 
   private nextRoundOrEnd() {
-    if (this.aliveIds().length <= 1 || isMatchOverByLimit(this.round, this.matchSeconds())) return this.endMatch();
+    if (this.aliveIds().length <= 1) return this.endMatch();
+    // The showdown replaces the hard-limit draw too: two players, one block, one winner.
+    if (this.showdownReady()) return this.beginShowdown();
+    if (isMatchOverByLimit(this.round, this.matchSeconds())) return this.endMatch();
     this.beginRound();
+  }
+
+  // ───────────────────────────── Final Showdown ─────────────────────────────
+
+  /** Exactly two players alive, exactly one standing block, both of them on it. */
+  showdownReady(): boolean {
+    const alive = this.aliveIds();
+    if (alive.length !== 2) return false;
+    const cells = walkableCells(this.board);
+    if (cells.length !== 1) return false;
+    const [cx, cy] = cells[0];
+    return alive.every((id) => {
+      const p = this.members.get(id)!.position;
+      return !!p && Math.round(p[0]) === cx && Math.round(p[1]) === cy;
+    });
+  }
+
+  private beginShowdown() {
+    const cell = walkableCells(this.board)[0];
+    // Keep each player on the side they are already standing on (−x side = a).
+    const [p, q] = this.aliveIds()
+      .map((id) => ({ id, x: this.members.get(id)!.position![0] }))
+      .sort((u, v) => u.x - v.x || (u.id < v.id ? -1 : 1));
+    this.round++; // the final counts as its own round (ranking: loser places above earlier eliminations)
+    this.current = null; // no destroyer, no targeting, no attack this round
+    this.targetLockAt = null;
+    const t = this.timings;
+    this.duel = new Duel(cell, p.id, q.id, SHOWDOWN.windowMs, SHOWDOWN.maxPressRate, SHOWDOWN.leadToWin);
+    this.botSeq.clear();
+    this.placeDuellists();
+    this.setPhase('FINAL_COUNTDOWN', t.finalCountdown);
+  }
+
+  private placeDuellists() {
+    const d = this.duel!;
+    const [pa, pb] = d.positions();
+    const a = this.members.get(d.a.id);
+    const b = this.members.get(d.b.id);
+    if (a) a.position = pa;
+    if (b) b.position = pb;
+  }
+
+  private beginDuel() {
+    const d = this.duel!;
+    d.start(this.scheduler.now());
+    // The phase timer covers the duel clock plus a short grace for presses already in transit.
+    this.setPhase('FINAL_DUEL', this.timings.finalDuel + SHOWDOWN.lateGraceMs);
+    this.scheduleDuelWindow();
+  }
+
+  private scheduleDuelWindow() {
+    const d = this.duel!;
+    const now = this.scheduler.now();
+    const next = d.startedAt! + (d.windowAt(now) + 1) * d.windowMs;
+    this.duelTimer = this.scheduler.setTimeout(() => this.duelWindow(), Math.max(1, next - now));
+  }
+
+  /** Window boundary: bots press, closed windows are committed, push-off ends the duel at once. */
+  private duelWindow() {
+    this.duelTimer = null;
+    const d = this.duel;
+    if (this.disposed || this.phase !== 'FINAL_DUEL' || !d) return;
+    const now = this.scheduler.now();
+    this.botPresses(now);
+    const changed = d.evaluate(now);
+    if (d.result) return this.finishDuel(d.result);
+    if (changed) {
+      this.placeDuellists();
+      this.broadcast();
+    }
+    this.scheduleDuelWindow();
+  }
+
+  private botPresses(now: number) {
+    const d = this.duel!;
+    for (const side of [d.a, d.b]) {
+      const m = this.members.get(side.id);
+      if (!m?.isBot) continue;
+      const rate = SHOWDOWN.botRate[this.settings.botDifficulty] ?? SHOWDOWN.botRate.normal;
+      const expected = (rate * d.windowMs) / 1000;
+      const n = Math.floor(expected) + (this.rng(1000) < (expected % 1) * 1000 ? 1 : 0);
+      for (let i = 0; i < n; i++) {
+        const seq = (this.botSeq.get(side.id) ?? 0) + 1;
+        this.botSeq.set(side.id, seq);
+        d.press(side.id, seq, now);
+      }
+    }
+  }
+
+  private finishDuel(res: DuelResult) {
+    if (this.duelTimer) this.scheduler.clearTimeout(this.duelTimer);
+    this.duelTimer = null;
+    this.placeDuellists();
+    if (res.loserId) {
+      const m = this.members.get(res.loserId);
+      if (m) {
+        m.alive = false;
+        m.eliminatedRound = this.round;
+        const st = this.stats.get(m.id);
+        if (st) st.fellOffEdge++;
+      }
+    }
+    const winner = res.winnerId ? this.stats.get(res.winnerId) : null;
+    if (winner) winner.roundsSurvived++;
+    this.setPhase('FINAL_RESULT', this.timings.finalResult);
   }
 
   private endMatch() {
@@ -678,6 +831,15 @@ export class GameEngine {
       durationMs: Math.round(this.matchSeconds() * 1000),
       rankings,
       destroyerHistory: this.destroyerHistory.map((h) => ({ ...h, name: this.members.get(h.playerId)?.name ?? h.name })),
+      ...(this.duel?.result
+        ? {
+            final: {
+              winnerId: this.duel.result.winnerId,
+              reason: this.duel.result.reason,
+              presses: { [this.duel.a.id]: this.duel.a.presses, [this.duel.b.id]: this.duel.b.presses },
+            },
+          }
+        : {}),
     };
     this.current = null;
     this.targetLockAt = null;
@@ -686,6 +848,7 @@ export class GameEngine {
 
   private resetToLobby() {
     this.current = null;
+    this.duel = null;
     this.gameOver = null;
     this.round = 0;
     this.history = [];

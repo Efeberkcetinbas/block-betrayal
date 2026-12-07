@@ -10,6 +10,7 @@ import { useSettings } from '../store/settings';
 import { COLLAPSE_BREAK_AT } from './Board';
 import { cellToWorld } from './coords';
 import { effectRuntime } from './effects/DestructionEffects';
+import { pressFeedback } from '../game/showdownInput';
 
 /*
  * Characters: 5 draw calls each (merged torso with vertex colours + 4 animated limbs), shared
@@ -99,7 +100,7 @@ export function CharacterModel({ color, refs, shadows }: { color: string; refs?:
   );
 }
 
-export type Pose = 'move' | 'freeze' | 'panic' | 'fall' | 'victory' | 'dance';
+export type Pose = 'move' | 'freeze' | 'panic' | 'fall' | 'victory' | 'dance' | 'push';
 
 /** Limbs from a stride phase. amp: 0 idle … 0.55 walk … 0.8 run … 1.05 sprint. */
 export function animateLimbs(r: CharacterRefs, stride: number, amp: number, t: number, pose: Pose, k = 0) {
@@ -113,6 +114,17 @@ export function animateLimbs(r: CharacterRefs, stride: number, amp: number, t: n
     if (r.armR) r.armR.rotation.set(Math.PI * 0.92 - wave, 0, 0.35);
     if (r.legL) r.legL.rotation.x = pose === 'dance' ? swing : Math.sin(t * 10) * 0.25;
     if (r.legR) r.legR.rotation.x = pose === 'dance' ? -swing : -Math.sin(t * 10) * 0.25;
+    return;
+  }
+  if (pose === 'push') {
+    // Final Showdown: both arms forward on the opponent (k = press jab 0…1), braced legs that
+    // shuffle (foot drag) while the character is being moved.
+    const jab = k;
+    if (r.armL) r.armL.rotation.set(-1.42 - jab * 0.28, 0, -0.14);
+    if (r.armR) r.armR.rotation.set(-1.42 - jab * 0.28, 0, 0.14);
+    const drag = Math.sin(stride) * amp;
+    if (r.legL) r.legL.rotation.x = 0.42 + drag;
+    if (r.legR) r.legR.rotation.x = -0.38 - drag;
     return;
   }
   if (pose === 'panic' || pose === 'fall') {
@@ -151,7 +163,7 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
   const body = useRef<THREE.Group>(null);
   const tag = useRef<HTMLDivElement>(null);
   const blob = useRef<THREE.Mesh>(null);
-  const anim = useRef({ facing: 0, turnVel: 0, stride: 0, amp: 0, speed: 0, lean: 0, bank: 0, lastSpeed: 0, fallStart: 0, lastPuff: 0, revealedRound: -1, frozenStride: 0 });
+  const anim = useRef({ facing: 0, turnVel: 0, stride: 0, amp: 0, speed: 0, lean: 0, bank: 0, lastSpeed: 0, fallStart: 0, lastPuff: 0, revealedRound: -1, frozenStride: 0, duelKey: '', dx: 0, dy: 0, presses: 0, jabAt: 0, panicAt: 0 });
   const seed = useMemo(() => Math.random() * 10, []);
 
   useFrame((_, dtRaw) => {
@@ -220,8 +232,65 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
         if (!reduced) px += Math.sin(t * 40) * 0.02;
       }
     }
+    // ───── Final Showdown: face each other, push, get dragged, panic at the edge, fall / celebrate.
+    const sd = room.showdown;
+    const finalPhase = room.phase === 'FINAL_COUNTDOWN' || room.phase === 'FINAL_DUEL' || room.phase === 'FINAL_RESULT';
+    const duellist = !!sd && finalPhase && (player.id === sd.a || player.id === sd.b);
+    let duelJab = 0;
+    let duelFace: number | null = null;
+    let duelDrag = 0;
+    if (duellist && sd) {
+      const side = player.id === sd.a ? 1 : -1; // +1 faces +x
+      const key = `${room.matchId}:${room.round}`;
+      if (a.duelKey !== key) {
+        a.duelKey = key;
+        a.dx = px;
+        a.dy = py;
+        a.presses = 0;
+      }
+      // Server positions arrive per press window; ease between them (never through each other:
+      // both ease toward positions that are always DUEL_GAP apart, with the same rate).
+      const ox = a.dx;
+      a.dx += (px - a.dx) * Math.min(1, dt * 9);
+      a.dy += (py - a.dy) * Math.min(1, dt * 9);
+      px = a.dx;
+      py = a.dy;
+      duelDrag = Math.abs(a.dx - ox) / Math.max(dt, 1e-3);
+      duelFace = side > 0 ? Math.PI / 2 : -Math.PI / 2;
+      const mine = side > 0 ? sd.presses[0] : sd.presses[1];
+      if (mine > a.presses) {
+        a.presses = mine;
+        a.jabAt = now;
+      }
+      // Own presses jab instantly (local feedback); everyone's jab when their committed count rises.
+      const sinceJab = Math.min(now - a.jabAt, isMe ? performance.now() - pressFeedback.at : Infinity);
+      duelJab = sinceJab < 140 ? 1 - sinceJab / 140 : 0;
+      const against = -side * sd.offset; // > 0: I am being pushed toward my edge
+      if (room.phase !== 'FINAL_RESULT') {
+        pose = room.phase === 'FINAL_DUEL' || elapsed > 1500 ? 'push' : 'move';
+        if (room.phase === 'FINAL_DUEL' && against > 0.62) {
+          // Panic near the edge: wobble + the occasional flail.
+          if (!reduced) px += Math.sin(t * 38) * 0.01 * against;
+          if (Math.sin(t * 6) > 0.4) {
+            pose = 'panic';
+            panicK = 0.5;
+          }
+        }
+      } else if (sd.result?.winnerId && sd.result.winnerId !== player.id) {
+        // Loser: shoved past the edge, then falls into the void.
+        const k = elapsed / 1000;
+        px += -side * Math.min(0.45, k * 1.6);
+        fallT = Math.max(0, k - 0.12);
+      }
+      if (room.phase === 'FINAL_DUEL' && duelDrag > 0.05 && against > 0 && now - a.lastPuff > 110 && !reduced) {
+        a.lastPuff = now;
+        const [fx, , fz] = cellToWorld([px - side * 0.12, py], size);
+        effectRuntime.manager?.puff(fx, fz, '#cbbfae', 2);
+      }
+    }
     if (fallT >= 0) pose = 'fall';
-    const victory = room.phase === 'GAME_OVER' && room.gameOver?.winnerId === player.id;
+    const victory =
+      (room.phase === 'GAME_OVER' && room.gameOver?.winnerId === player.id) || (room.phase === 'FINAL_RESULT' && !!sd?.result?.winnerId && sd.result.winnerId === player.id && elapsed > 600);
     if (victory) pose = 'victory';
 
     // Gait: separate acceleration / deceleration smoothing so starts are snappy and stops are soft.
@@ -235,7 +304,12 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
       a.amp *= Math.max(0, 1 - dt * 3);
     } else a.stride += dt * (4 + a.speed * 3.4);
     // Natural turning: a damped spring toward the movement direction (no instant snaps).
-    if (speed > 0.2) {
+    if (duelFace !== null && !victory) {
+      a.facing += angleDiff(a.facing, duelFace) * Math.min(1, dt * 10);
+      a.turnVel = 0;
+      // Foot drag: the legs shuffle while the duel moves the character.
+      a.amp += (Math.min(0.35, duelDrag * 0.6) - a.amp) * Math.min(1, dt * 10);
+    } else if (speed > 0.2) {
       const d = angleDiff(a.facing, Math.atan2(vx, vy));
       a.turnVel += (d * 160 - a.turnVel * 22) * dt;
       a.facing += a.turnVel * dt;
@@ -243,7 +317,7 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
     // Lean: forward with speed + acceleration, bank into turns.
     const accel = (a.speed - a.lastSpeed) / Math.max(dt, 1e-3);
     a.lastSpeed = a.speed;
-    const leanTarget = pose === 'move' ? (sprinting ? 0.3 : 0.12) * Math.min(1, a.speed / 2.6) + THREE.MathUtils.clamp(accel * 0.012, -0.08, 0.1) : 0;
+    const leanTarget = pose === 'push' ? 0.1 + duelJab * 0.1 : pose === 'move' ? (sprinting ? 0.3 : 0.12) * Math.min(1, a.speed / 2.6) + THREE.MathUtils.clamp(accel * 0.012, -0.08, 0.1) : 0;
     a.lean += (leanTarget - a.lean) * Math.min(1, dt * 8);
     a.bank += (THREE.MathUtils.clamp(-a.turnVel * 0.025, -0.18, 0.18) * Math.min(1, a.speed / 2) - a.bank) * Math.min(1, dt * 8);
 
@@ -293,7 +367,7 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
     const goneEarly = room.phase !== 'REVEAL' && room.phase !== 'MOVEMENT' && room.phase !== 'FREEZE' && !!room.reveal?.fellDuringMove.includes(player.id);
     g.visible = y > -14 && !goneEarly;
     if (tag.current) tag.current.style.opacity = fallT > 0.25 || !g.visible ? '0' : String(showK);
-    animateLimbs(refs.current, a.stride, a.amp, t, pose, pose === 'fall' ? 1 : panicK);
+    animateLimbs(refs.current, a.stride, a.amp, t, pose, pose === 'fall' ? 1 : pose === 'push' ? duelJab : panicK);
   });
 
   return (

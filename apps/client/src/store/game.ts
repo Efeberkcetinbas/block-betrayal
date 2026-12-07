@@ -39,6 +39,14 @@ export function musicFor(s: PublicRoomState | null, playerId: string | null): Mu
     case 'DANGER':
     case 'COLLAPSE':
       return 'reveal';
+    case 'FINAL_COUNTDOWN':
+    case 'FINAL_DUEL':
+      return 'showdown';
+    case 'FINAL_RESULT': {
+      const r = s.showdown?.result;
+      if (!r || r.winnerId === null) return 'showdown';
+      return r.winnerId === playerId || !s.players.find((p) => p.id === playerId)?.inMatch ? 'victory' : 'defeat';
+    }
     case 'GAME_OVER': {
       const me = s.players.find((p) => p.id === playerId);
       if (s.gameOver?.winnerId === playerId || !me?.inMatch) return 'victory';
@@ -204,8 +212,27 @@ export const useGame = create<GameState>((set, get) => {
         if (s.moments.length) setTimeout(() => audio.play('moment'), 450);
         break;
       }
+      case 'FINAL_COUNTDOWN':
+        audio.heartbeat(false);
+        audio.play('showdown');
+        break;
+      case 'FINAL_DUEL':
+        audio.play('fight');
+        break;
+      case 'FINAL_RESULT': {
+        audio.showdownIntensity = 0;
+        const r = s.showdown?.result;
+        const id = get().playerId;
+        if (r?.winnerId) {
+          setTimeout(() => audio.play('fall'), 150);
+          if (r.winnerId === id) setTimeout(() => audio.play('winner'), 700);
+          else if (id && (s.showdown?.a === id || s.showdown?.b === id)) setTimeout(() => audio.play('eliminated'), 700);
+        } else audio.play('draw');
+        break;
+      }
       case 'GAME_OVER':
         audio.heartbeat(false);
+        if (prev?.phase === 'FINAL_RESULT') break; // the showdown result already played its sting
         if (s.gameOver?.draw) audio.play('draw');
         else if (s.gameOver?.winnerId === get().playerId) audio.play('winner');
         else audio.play('gameover');

@@ -13,6 +13,7 @@ import {
   removeBotSchema,
   settingsSchema,
   targetSchema,
+  pushSchema,
   type AckResult,
   type ErrorCode,
   type RoomSettings,
@@ -75,6 +76,10 @@ export class LocalTransport implements Transport {
       case C2S.setTargets: {
         const p = parse<{ round: number; anchor: [number, number] | null; rotation: number }>(targetSchema);
         return p ? res(e.setTarget(LOCAL_ID, p.round, p.anchor, p.rotation)) : res('BAD_PAYLOAD');
+      }
+      case C2S.push: {
+        const p = parse<{ duel: number; seq: number }>(pushSchema);
+        return p ? res(e.push(LOCAL_ID, p.duel, p.seq)) : res('BAD_PAYLOAD');
       }
       case C2S.playAgain:
         return res(e.playAgain(LOCAL_ID));

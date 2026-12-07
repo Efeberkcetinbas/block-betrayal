@@ -47,4 +47,62 @@ test.describe('Polish Lab — destruction effects', () => {
     expect(errors).toEqual([]);
     await p.close();
   });
+
+  test('Final Showdown (real duel model): SPACE counts once per press, holding / auto-repeat adds nothing, result shows', async ({ browser }) => {
+    const p = await newPlayer(browser, 'Lab', { viewport: { width: 1100, height: 700 } });
+    const errors: string[] = [];
+    p.page.on('pageerror', (e) => errors.push(String(e)));
+    await p.page.goto('./?lab');
+    await p.page.getByTestId('lab-opp-rate').selectOption('0');
+    await p.page.getByTestId('lab-showdown').click();
+    await expect(p.page.getByTestId('showdown')).toHaveAttribute('data-phase', 'FINAL_COUNTDOWN');
+    await expect(p.page.getByTestId('showdown-count')).toBeVisible({ timeout: 6000 });
+    await expect(p.page.getByTestId('showdown')).toHaveAttribute('data-phase', 'FINAL_DUEL', { timeout: 6000 });
+    await expect(p.page.getByTestId('showdown-fight')).toBeVisible();
+    const a = p.page.getByTestId('presses-a');
+    // 5 separate presses → 5.
+    for (let i = 0; i < 5; i++) {
+      await p.page.keyboard.press('Space');
+      await p.page.waitForTimeout(110);
+    }
+    await expect(a).toHaveText('5', { timeout: 2000 });
+    // Holding SPACE for 1.2 s (the browser sends auto-repeat keydowns) counts as ONE press.
+    await p.page.keyboard.down('Space');
+    for (let i = 0; i < 20; i++) await p.page.dispatchEvent('body', 'keydown', { code: 'Space', key: ' ', repeat: true });
+    await p.page.waitForTimeout(1200);
+    await p.page.keyboard.up('Space');
+    await expect(a).toHaveText('6', { timeout: 2000 });
+    // Pressing faster than the cap: the client never sends more than maxPressRate per second.
+    for (let i = 0; i < 40; i++) await p.page.keyboard.press('Space');
+    await p.page.waitForTimeout(500);
+    expect(Number(await a.textContent())).toBeLessThanOrEqual(6 + 15);
+    // Keep pushing until the rival is pushed off → result.
+    for (let i = 0; i < 40 && !(await p.page.getByTestId('showdown-result').count()); i++) {
+      await p.page.keyboard.press('Space');
+      await p.page.waitForTimeout(80);
+    }
+    await expect(p.page.getByTestId('showdown-result')).toHaveAttribute('data-reason', 'push', { timeout: 5000 });
+    await expect(p.page.getByTestId('showdown-result')).toHaveAttribute('data-winner', 'me');
+    expect(errors).toEqual([]);
+    await p.close();
+  });
+
+  test('Final Showdown on a phone: big PUSH button, one tap = one press, joystick/sprint hidden', async ({ browser }) => {
+    const p = await newPlayer(browser, 'LabM', { viewport: { width: 915, height: 412 }, hasTouch: true, isMobile: true });
+    await p.page.goto('./?lab');
+    await p.page.getByTestId('lab-opp-rate').selectOption('0');
+    await p.page.getByTestId('lab-showdown-duel').click({ force: true });
+    const btn = p.page.getByTestId('push-btn');
+    await expect(btn).toBeVisible();
+    await expect(p.page.getByTestId('joystick')).toHaveCount(0);
+    await expect(p.page.getByTestId('sprint-btn')).toHaveCount(0);
+    const box = (await btn.boundingBox())!;
+    for (let i = 0; i < 6; i++) {
+      await p.page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+      await p.page.waitForTimeout(120);
+    }
+    await expect(p.page.getByTestId('presses-a')).toHaveText('6', { timeout: 2000 });
+    expect(await p.page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+    await p.close();
+  });
 });

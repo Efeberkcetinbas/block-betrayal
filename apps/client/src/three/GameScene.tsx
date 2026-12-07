@@ -66,6 +66,8 @@ function CameraRig({ framing, autoRotate, game = false }: { framing: Framing; au
   const cinematicOk = cameraFxOn && !reducedMotion;
   /** Arena intro: extra azimuth that eases back to the normal view during COUNTDOWN. */
   const intro = useRef({ key: '', applied: 0 });
+  /** Final Showdown: turn once so the duel axis (world x) runs left-right on screen. */
+  const duelTurn = useRef('');
   const { bounds, size } = framing;
 
   const fit = useMemo(() => {
@@ -120,6 +122,18 @@ function CameraRig({ framing, autoRotate, game = false }: { framing: Framing; au
       }
     }
 
+    {
+      const r = useGame.getState().room;
+      if (game && r?.showdown && (r.phase === 'FINAL_COUNTDOWN' || r.phase === 'FINAL_DUEL')) {
+        const key = `${r.matchId}:${r.round}`;
+        if (duelTurn.current !== key) {
+          duelTurn.current = key;
+          const cur = c.getAzimuthalAngle();
+          // Near azimuth 0 or π (whichever is closer): x runs left-right; a slight angle keeps depth.
+          targetAz.current = (Math.abs(Math.atan2(Math.sin(cur), Math.cos(cur))) < Math.PI / 2 ? 0 : Math.PI) + 0.28;
+        }
+      }
+    }
     // Where to look: the remaining platform, drifting toward me while I move.
     const st = useGame.getState();
     const room = st.room;
@@ -171,6 +185,13 @@ function CameraRig({ framing, autoRotate, game = false }: { framing: Framing; au
             fz += (vz / n - fz) * 0.3;
           }
         }
+      }
+      // Final Showdown: focus the last block (the framing already fits it), slow push-in during the intro.
+      if (room.showdown && (room.phase === 'FINAL_COUNTDOWN' || room.phase === 'FINAL_DUEL' || room.phase === 'FINAL_RESULT')) {
+        const [sx, , sz] = cellToWorld(room.showdown.cell, size);
+        fx = sx;
+        fz = sz;
+        if (cinematicOk) zoomMul *= room.phase === 'FINAL_COUNTDOWN' ? 0.9 + 0.15 * Math.min(1, elapsed / 3) : 1.05;
       }
       // Winner focus at the end (static framing when Reduced Motion is on).
       if (room.phase === 'GAME_OVER' && room.gameOver?.winnerId) {
@@ -350,6 +371,8 @@ function GameContent({ shadows, particleScale, quality }: { shadows: boolean; pa
     // Secret movement + freeze: other players are not rendered at all (no model, shadow, name or sound).
     if (phase === 'MOVEMENT' || phase === 'FREEZE') return p.id === playerId && p.alive;
     if (p.alive) return true;
+    // Final Showdown: the loser stays drawn while being pushed off and falling.
+    if (phase === 'FINAL_RESULT' && room.showdown && (p.id === room.showdown.a || p.id === room.showdown.b)) return true;
     // Eliminated players are only drawn while they fall.
     return phase === 'COLLAPSE' && d?.eliminated.includes(p.id);
   });

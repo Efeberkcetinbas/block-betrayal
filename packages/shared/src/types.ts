@@ -18,6 +18,12 @@ export type Phase =
   | 'DANGER'
   | 'COLLAPSE'
   | 'ROUND_RESULT'
+  /** Final Showdown intro: last two players on the last block, both visible, nobody can move. */
+  | 'FINAL_COUNTDOWN'
+  /** Final Showdown push duel (max SHOWDOWN.duelMs). */
+  | 'FINAL_DUEL'
+  /** Loser falls / winner celebrates, then GAME_OVER. */
+  | 'FINAL_RESULT'
   | 'GAME_OVER';
 
 export type Role = 'destroyer' | 'runner';
@@ -135,9 +141,28 @@ export interface DestroyerHistoryEntry {
   autoTarget: boolean;
 }
 
+/** Public Final Showdown state (everything here is visible to everyone, spectators included). */
+export interface ShowdownState {
+  cell: Cell;
+  /** Player on the −x side / +x side. */
+  a: string;
+  b: string;
+  /** Valid (accepted + committed) presses of a and b. */
+  presses: [number, number];
+  /** −1 … 1; positive = a is pushing b toward the +x edge. ±1 = pushed off. */
+  offset: number;
+  leadToWin: number;
+  maxPressRate: number;
+  /** Server time when the duel clock ends (null before the duel starts). */
+  duelEndsAt: number | null;
+  result: { winnerId: string | null; reason: 'push' | 'time' | 'draw' | 'forfeit' } | null;
+}
+
 export interface GameOverData {
   winnerId: string | null;
   draw: boolean;
+  /** Present when the match was decided (or drawn) by the Final Showdown. */
+  final?: { winnerId: string | null; reason: 'push' | 'time' | 'draw' | 'forfeit'; presses: Record<string, number> };
   rounds: number;
   durationMs: number;
   rankings: RankingEntry[];
@@ -179,6 +204,8 @@ export interface PublicRoomState {
   destruction: DestructionData | null;
   gameOver: GameOverData | null;
   matchId: number;
+  /** Final Showdown (only during FINAL_* phases). */
+  showdown: ShowdownState | null;
 }
 
 /** State only ever sent to one specific player. */

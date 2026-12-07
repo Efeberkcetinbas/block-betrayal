@@ -13,6 +13,7 @@ import { Overlays } from './Overlays';
 import { GameOver } from './GameOver';
 import { Announcer } from './Announcer';
 import { TouchControls } from './TouchControls';
+import { ShowdownHUD } from './ShowdownHUD';
 
 type Dir = 'up' | 'down' | 'left' | 'right';
 const KEYMAP: Record<string, Dir> = {
@@ -248,10 +249,11 @@ export function GameHUD() {
   const total = room.players.filter((p) => p.inMatch).length;
   const connClass = mode === 'practice' ? '' : status === 'connected' ? '' : status === 'reconnecting' || status === 'connecting' ? 'warn' : 'bad';
   const moving = participating && room.phase === 'MOVEMENT';
+  const finalPhase = room.phase === 'FINAL_COUNTDOWN' || room.phase === 'FINAL_DUEL' || room.phase === 'FINAL_RESULT';
 
   return (
     <div className="ui" data-testid="game-hud">
-      <Timer />
+      {finalPhase ? <ShowdownHUD /> : <Timer />}
       <div className="hud-tl">
         <div className="info-pill panel" data-testid="alive-count">
           <span className="round">

@@ -97,6 +97,24 @@ export const GameBalanceConfig = {
     /** A player can be the destroyer at most this many rounds in a row (if anyone else is alive). */
     maxConsecutive: 2,
   },
+  /**
+   * Final Showdown: the last two players on the last standing block push each other (server only).
+   * Presses are counted in fixed server-time windows; every window accepts at most
+   * maxPressRate × windowMs / 1000 presses per player (same cap for keyboard and touch).
+   */
+  showdown: {
+    introMs: 4500,
+    duelMs: 30_000,
+    /** Presses that arrive this long after the duel clock ends still count (network transit). */
+    lateGraceMs: 120,
+    resultMs: 3500,
+    maxPressRate: 15,
+    windowMs: 200,
+    /** Press lead that pushes the opponent off the block (offset reaches ±1). */
+    leadToWin: 24,
+    /** Bot press rates (presses / s) by difficulty — bots use the same validated press path. */
+    botRate: { easy: 6, normal: 9, hard: 12 },
+  },
   match: {
     /** Hard end: after this many rounds or this much time, survivors share a draw. */
     maxRounds: 40,

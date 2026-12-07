@@ -43,11 +43,16 @@ export type Sfx =
   | 'survived'
   | 'moment'
   | 'winner'
-  | 'draw';
+  | 'draw'
+  | 'showdown'
+  | 'fight'
+  | 'push'
+  | 'shove'
+  | 'edgePanic';
 
 export type Bus = 'music' | 'ambience' | 'ui' | 'character' | 'destruction' | 'announcer';
 export type EffectStage = 'anticipation' | 'charge' | 'impact' | 'tail';
-export type MusicState = 'off' | 'menu' | 'lobby' | 'matchStart' | 'round' | 'finalCountdown' | 'reveal' | 'finalTwo' | 'suddenDeath' | 'victory' | 'defeat';
+export type MusicState = 'off' | 'menu' | 'lobby' | 'matchStart' | 'round' | 'finalCountdown' | 'reveal' | 'finalTwo' | 'suddenDeath' | 'showdown' | 'victory' | 'defeat';
 
 interface ToneOpts {
   type?: OscillatorType;
@@ -91,6 +96,8 @@ class AudioManager {
   private lastHover = 0;
   // music
   private musicState: MusicState = 'off';
+  /** Final Showdown music intensity 0 … 1 (rises over the last 10 s of the duel). */
+  showdownIntensity = 0;
   private wanted: MusicState = 'off';
   private musicOut: GainNode | null = null;
   private musicTimer: ReturnType<typeof setInterval> | null = null;
@@ -307,6 +314,24 @@ class AudioManager {
         an(330, 0.5, { type: 'triangle', vol: 0.1 });
         an(494, 0.5, { type: 'triangle', vol: 0.07, at: 0.12 });
         return an(659, 0.6, { type: 'sine', vol: 0.07, at: 0.24 });
+      case 'showdown':
+        this.duck(2.2, 0.12);
+        this.noiseBurst(0.9, { bus: 'announcer', freq: 180, q: 0.8, vol: 0.32, type: 'lowpass', slideTo: 1800, priority: 3 });
+        [98, 147, 196].forEach((f) => an(f, 1.6, { type: 'sawtooth', vol: 0.06 }));
+        return [392, 466, 587, 784].forEach((f, i) => an(f, 0.32, { type: 'square', vol: 0.07, at: 0.35 + i * 0.12 }));
+      case 'fight':
+        this.duck(0.8, 0.2);
+        an(196, 0.35, { type: 'sawtooth', vol: 0.12, slideTo: 392 });
+        an(1175, 0.3, { type: 'square', vol: 0.1, at: 0.04 });
+        return this.noiseBurst(0.35, { bus: 'announcer', freq: 2500, q: 0.6, vol: 0.18, type: 'bandpass', priority: 3 });
+      case 'push':
+        // Own press feedback: short, light, low priority (may be dropped by the voice limiter).
+        return this.tone(150 + Math.random() * 30, 0.06, { bus: 'character', type: 'square', vol: 0.05, slideTo: 90, priority: 0 });
+      case 'shove':
+        this.noiseBurst(0.12, { bus: 'character', freq: 900, q: 0.9, vol: 0.09, type: 'bandpass', priority: 1 });
+        return this.tone(110, 0.12, { bus: 'character', type: 'triangle', vol: 0.12, slideTo: 70, priority: 1 });
+      case 'edgePanic':
+        return [988, 880].forEach((f, i) => an(f, 0.08, { type: 'square', vol: 0.06, at: i * 0.09 }));
       case 'final3':
         an(1318, 0.07, { type: 'square', vol: 0.1 });
         return an(659, 0.1, { type: 'sine', vol: 0.08 });
@@ -602,6 +627,9 @@ class AudioManager {
         return 0.19;
       case 'finalCountdown':
         return 0.11;
+      case 'showdown':
+        // Tension rises: 0.15 s per step at intensity 0 → 0.09 s in the last seconds.
+        return 0.15 - 0.06 * this.showdownIntensity;
       case 'suddenDeath':
         return 0.125;
       case 'finalTwo':
@@ -663,6 +691,16 @@ class AudioManager {
         this.mtone(7000, 0.015, at, 'square', 0.025);
         if (s % 4 === 0) this.mtone(60, 0.12, at, 'sine', 0.28, 40);
         if (s % 8 === 6) this.mtone(root * 8 * (1 + (s % 32) / 64), 0.07, at, 'sawtooth', 0.035);
+        return;
+      }
+      case 'showdown': {
+        const root = 82.4;
+        const k = this.showdownIntensity;
+        if (s % 2 === 0) this.mtone(root * (s % 8 < 4 ? 1 : 1.122), 0.14, at, 'sawtooth', 0.13 + 0.06 * k);
+        if (s % 4 === 0) this.mtone(55, 0.14, at, 'sine', 0.3, 38);
+        if (s % 4 === 2) this.mtone(5000, 0.02, at, 'square', 0.02 + 0.02 * k);
+        if (k > 0.3 && s % 2 === 1) this.mtone(root * 8 * minor[(s + bar) % 6], 0.06, at, 'square', 0.025 + 0.02 * k);
+        if (k > 0.7 && s % 8 === 0) this.mtone(root * 16, 0.4, at, 'sine', 0.03, root * 24);
         return;
       }
       case 'reveal':

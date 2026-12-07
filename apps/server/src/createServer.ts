@@ -18,6 +18,7 @@ import {
   sanitizeName,
   settingsSchema,
   targetSchema,
+  pushSchema,
   type AckResult,
   type ClientToServerEvents,
   type ErrorCode,
@@ -224,6 +225,8 @@ export function createGameServer(overrides: Partial<ServerConfig> = {}): GameSer
     // Inputs only — the server integrates them; clients can never send positions.
     on(C2S.moveInput, moveBatchSchema, (p) => withRoom(({ s, engine }) => engine.applyMoveInputs(s.playerId, p.round, p.inputs)));
     on(C2S.setTargets, targetSchema, (p) => withRoom(({ s, engine }) => engine.setTarget(s.playerId, p.round, p.anchor, p.rotation)));
+    // Final Showdown: a press is just {duel, seq}; the engine counts it in its server-time window.
+    on(C2S.push, pushSchema, (p) => withRoom(({ s, engine }) => engine.push(s.playerId, p.duel, p.seq)));
     on(C2S.playAgain, emptySchema, () => withRoom(({ s, engine }) => engine.playAgain(s.playerId)));
     on(C2S.toLobby, emptySchema, () => withRoom(({ s, engine }) => engine.toLobby(s.playerId)));
 

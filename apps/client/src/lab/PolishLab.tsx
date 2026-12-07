@@ -22,6 +22,9 @@ import { cameraFx } from '../three/effects/CameraEffectController';
 import { perf } from '../three/perf';
 import { animPreview } from '../three/Characters';
 import { COLLAPSE_BREAK_AT } from '../three/Board';
+import { ShowdownHUD } from '../ui/ShowdownHUD';
+import { pushOnce } from '../game/showdownInput';
+import { startShowdownLab, stopShowdownLab, type ShowdownLabOptions } from './showdownLab';
 
 /**
  * POLISH LAB — development tool. Plays every destruction effect, the reveal sequence, character
@@ -109,12 +112,14 @@ function baseRoom(mapId: MapId, players: number): PublicRoomState {
     destruction: null,
     gameOver: null,
     matchId: 1,
+    showdown: null,
   };
 }
 
 const timers: ReturnType<typeof setTimeout>[] = [];
 function clearTimers() {
   timers.splice(0).forEach(clearTimeout);
+  stopShowdownLab();
 }
 
 function setPhase(room: PublicRoomState, phase: Phase, duration: number, patch: Partial<PublicRoomState> = {}) {
@@ -124,8 +129,8 @@ function setPhase(room: PublicRoomState, phase: Phase, duration: number, patch: 
   return next;
 }
 
-const SOUNDS: Sfx[] = ['click', 'hover', 'copy', 'confirm', 'deny', 'target', 'targetMove', 'step', 'sprint', 'sprintEmpty', 'roundStart', 'final3', 'freeze', 'materialize', 'fall', 'survived', 'eliminated', 'moment', 'finalRound', 'suddenDeath', 'winner', 'gameover', 'draw'];
-const MUSIC: MusicState[] = ['menu', 'lobby', 'matchStart', 'round', 'finalCountdown', 'reveal', 'finalTwo', 'suddenDeath', 'victory', 'defeat', 'off'];
+const SOUNDS: Sfx[] = ['showdown', 'fight', 'push', 'shove', 'edgePanic', 'click', 'hover', 'copy', 'confirm', 'deny', 'target', 'targetMove', 'step', 'sprint', 'sprintEmpty', 'roundStart', 'final3', 'freeze', 'materialize', 'fall', 'survived', 'eliminated', 'moment', 'finalRound', 'suddenDeath', 'winner', 'gameover', 'draw'];
+const MUSIC: MusicState[] = ['menu', 'lobby', 'matchStart', 'round', 'finalCountdown', 'reveal', 'finalTwo', 'suddenDeath', 'showdown', 'victory', 'defeat', 'off'];
 
 export function PolishLab() {
   const [effect, setEffect] = useState<DestructionEffectId>('classic');
@@ -135,6 +140,7 @@ export function PolishLab() {
   const [players, setPlayers] = useState(4);
   const [anim, setAnim] = useState<'off' | 'idle' | 'walk' | 'run' | 'sprint' | 'fall'>('off');
   const [cleanup, setCleanup] = useState<string>('');
+  const [oppRate, setOppRate] = useState(8);
   const settings = useSettings();
   const loopRef = useRef(loop);
   loopRef.current = loop;
@@ -263,12 +269,22 @@ export function PolishLab() {
     );
   };
 
+  /** Final Showdown on the real shared duel model (local, no server). */
+  const playShowdown = (o: Partial<ShowdownLabOptions> = {}) => {
+    clearTimers();
+    effectRuntime.manager?.reset();
+    startShowdownLab(baseRoom(mapId, 2), { mapId, gridSize: SIZE, opponentRate: oppRate, ...o });
+  };
+
   const st = effectRuntime.manager?.stats;
   const hasRoom = !!useGame((x) => x.room);
   return (
     <>
       {hasRoom && <GameScene mode="game" />}
-      <div className="ui">{hasRoom && <Overlays />}</div>
+      <div className="ui">
+        {hasRoom && <Overlays />}
+        {hasRoom && <ShowdownHUD />}
+      </div>
       <div className="lab panel" data-testid="polish-lab">
         <h2>🧪 Polish Lab</h2>
         <p className="hint">Dev only · local fake room · no server commands</p>
@@ -319,6 +335,37 @@ export function PolishLab() {
             {cleanup}
           </div>
         )}
+        <label>Final Showdown</label>
+        <div className="lab-row">
+          <button className="go" onClick={() => playShowdown()} data-testid="lab-showdown">
+            ⚔ Showdown (intro)
+          </button>
+          <button onClick={() => playShowdown({ introMs: 0 })} data-testid="lab-showdown-duel">
+            Duel now
+          </button>
+          <button onClick={() => pushOnce()} data-testid="lab-push">
+            PUSH (or SPACE)
+          </button>
+        </div>
+        <div className="lab-row">
+          <span className="hint">rival presses/s</span>
+          <select value={oppRate} onChange={(e) => setOppRate(Number(e.target.value))} data-testid="lab-opp-rate">
+            {[0, 4, 8, 12, 15].map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
+          <button onClick={() => playShowdown({ introMs: 0, startLead: -0.75, opponentRate: 4 })} data-testid="lab-showdown-edge">
+            Edge panic
+          </button>
+          <button onClick={() => playShowdown({ introMs: 0, duelMs: 12_000 })} data-testid="lab-showdown-timer">
+            Timer test (12 s)
+          </button>
+          <button onClick={() => playShowdown({ introMs: 0, duelMs: 3000, tie: true })} data-testid="lab-showdown-draw">
+            Draw
+          </button>
+        </div>
         <label>Character animation</label>
         <div className="lab-grid">
           {(['off', 'idle', 'walk', 'run', 'sprint', 'fall'] as const).map((a) => (
