@@ -105,4 +105,84 @@ test.describe('Polish Lab — destruction effects', () => {
     expect(await p.page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
     await p.close();
   });
+
+  test('world trails: every world, none when idle, density walk < run < sprint, setting OFF = none, nothing over the void', async ({ browser }) => {
+    test.setTimeout(240_000);
+    const p = await newPlayer(browser, 'LabT', { viewport: { width: 1100, height: 700 } });
+    const errors: string[] = [];
+    p.page.on('pageerror', (e) => errors.push(String(e)));
+    await p.page.goto('./?lab');
+    const rate = async (anim: string) => {
+      await p.page.getByTestId(`lab-anim-${anim}`).click();
+      await p.page.waitForTimeout(2300); // two measurement windows
+      return Number(await p.page.getByTestId('lab-trail-rate').getAttribute('data-rate'));
+    };
+    const rows: string[] = [];
+    for (const world of ['grass', 'lava', 'frozen', 'cyber', 'desert', 'space']) {
+      await p.page.getByTestId('lab-world').selectOption(world);
+      const idle = await rate('idle');
+      const walk = await rate('walk');
+      const run = await rate('run');
+      const sprint = await rate('sprint');
+      rows.push(`${world}: idle ${idle} walk ${walk} run ${run} sprint ${sprint}`);
+      expect(idle).toBe(0);
+      expect(walk).toBeGreaterThan(0);
+      expect(run).toBeGreaterThan(walk);
+      expect(sprint).toBeGreaterThan(run);
+    }
+    test.info().annotations.push({ type: 'trail rates (particles/s, Low quality)', description: rows.join(' | ') });
+    console.log('TRAIL_RATES', rows.join(' | '));
+    await p.page.getByTestId('lab-trails-toggle').click(); // OFF
+    expect(await rate('sprint')).toBe(0);
+    await p.page.getByTestId('lab-trails-toggle').click(); // back ON
+    expect(Number(await p.page.getByTestId('lab-trail-rate').getAttribute('data-void'))).toBe(0);
+    expect(errors).toEqual([]);
+    await p.close();
+  });
+
+  test('Lab tools: Edge Falling ON/OFF on the shared physics, exact-size targeting with holes + rotation, role simulation, mobile preview', async ({ browser }) => {
+    test.setTimeout(180_000);
+    const p = await newPlayer(browser, 'LabX', { viewport: { width: 1100, height: 700 } });
+    await p.page.goto('./?lab');
+    await p.page.getByTestId('lab-edge-on').click();
+    await expect(p.page.getByTestId('lab-edge-result')).toContainText('fell off the edge ✓', { timeout: 6000 });
+    await p.page.getByTestId('lab-edge-off').click();
+    await expect(p.page.getByTestId('lab-edge-result')).toContainText('stopped at the barrier ✓', { timeout: 6000 });
+
+    // Double strike on a board with 35 % of the blocks removed: every confirmed target has exactly 2 cells.
+    await p.page.getByTestId('lab-atk-double').click();
+    const canvas = p.page.locator('canvas');
+    const box = (await canvas.boundingBox())!;
+    let confirmed = 0;
+    for (let round = 0; round < 3; round++) {
+      await p.page.getByTestId(round === 0 ? 'lab-target' : 'lab-target-holes').click();
+      for (const [dx, dy] of [[0, 0], [40, 20], [-50, 30], [30, -40], [-20, -20], [70, 10]]) {
+        await p.page.mouse.move(box.x + box.width * 0.45 + dx, box.y + box.height * 0.55 + dy);
+        await p.page.mouse.click(box.x + box.width * 0.45 + dx, box.y + box.height * 0.55 + dy);
+        const info = p.page.getByTestId('lab-target-info');
+        await expect(info).not.toHaveAttribute('data-sync', 'pending', { timeout: 2000 });
+        const cells = Number(await info.getAttribute('data-cells'));
+        const sync = await info.getAttribute('data-sync');
+        // Never a 1-cell "double", never a client-valid target the shared validation rejects.
+        expect(sync).not.toBe('error');
+        expect([0, 2]).toContain(cells);
+        if (cells === 2) confirmed++;
+      }
+    }
+    expect(confirmed).toBeGreaterThan(0);
+    // Rotation cycles the placement options of the hovered block.
+    await p.page.getByTestId('lab-target').click();
+    await p.page.mouse.move(box.x + box.width * 0.45, box.y + box.height * 0.55);
+    const info = p.page.getByTestId('lab-target-info');
+    await expect(info).toContainText('option 1/', { timeout: 3000 });
+    await p.page.keyboard.press('KeyR');
+    await expect(info).toContainText('option 2/', { timeout: 3000 });
+
+    await p.page.getByTestId('lab-roles-3').click();
+    await expect(p.page.getByTestId('lab-roles-result')).toContainText('max in a row 2');
+    await p.page.getByTestId('lab-touch').click();
+    await expect(p.page.getByTestId('joystick')).toBeVisible();
+    await expect(p.page.getByTestId('sprint-btn')).toBeVisible();
+    await p.close();
+  });
 });

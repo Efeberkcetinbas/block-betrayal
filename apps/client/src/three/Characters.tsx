@@ -152,6 +152,22 @@ export const animPreview = { active: false, state: 'idle' as 'idle' | 'walk' | '
 
 const tmpV = new THREE.Vector3();
 
+/** Standing-block lookup for trails (cached per holes array). */
+const standingCache = new WeakMap<readonly string[], { size: number; fn: (wx: number, wz: number) => boolean }>();
+function standingFn(holes: readonly string[], size: number) {
+  const hit = standingCache.get(holes);
+  if (hit && hit.size === size) return hit.fn;
+  const h = new Set(holes);
+  const half = (size - 1) / 2;
+  const fn = (wx: number, wz: number) => {
+    const cx = Math.round(wx + half);
+    const cy = Math.round(wz + half);
+    return cx >= 0 && cy >= 0 && cx < size && cy < size && !h.has(`${cx},${cy}`);
+  };
+  standingCache.set(holes, { size, fn });
+  return fn;
+}
+
 /**
  * A player's character. During the secret MOVEMENT phase only the local player's avatar is mounted
  * (others are not rendered and their positions are not even known); it follows the predicted state.
@@ -239,6 +255,7 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
     let duelJab = 0;
     let duelFace: number | null = null;
     let duelDrag = 0;
+    let duelDir = 1;
     if (duellist && sd) {
       const side = player.id === sd.a ? 1 : -1; // +1 faces +x
       const key = `${room.matchId}:${room.round}`;
@@ -256,6 +273,7 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
       px = a.dx;
       py = a.dy;
       duelDrag = Math.abs(a.dx - ox) / Math.max(dt, 1e-3);
+      duelDir = Math.sign(a.dx - ox) || 1;
       duelFace = side > 0 ? Math.PI / 2 : -Math.PI / 2;
       const mine = side > 0 ? sd.presses[0] : sd.presses[1];
       if (mine > a.presses) {
@@ -362,6 +380,17 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
       a.lastPuff = now;
       tmpV.set(Math.sin(a.facing), 0, Math.cos(a.facing)).multiplyScalar(-0.25);
       effectRuntime.manager?.puff(wx + tmpV.x, wz + tmpV.z, '#cbbfae', 2);
+    }
+    // World trail (presentation only): my own character while I move (the only one rendered in the
+    // secret phase), the Lab preview, and duellists being dragged in the public Final Showdown.
+    const trailSpeed = duellist ? duelDrag : Math.hypot(vx, vy);
+    if ((live || (isMe && animPreview.active) || duellist) && fallT < 0 && trailSpeed > 0.3 && useSettings.getState().trails) {
+      const tm = effectRuntime.manager?.trails;
+      if (tm) {
+        const dirX = duellist ? duelDir : vx / (Math.hypot(vx, vy) || 1);
+        const dirZ = duellist ? 0 : vy / (Math.hypot(vx, vy) || 1);
+        tm.emit(player.id, room.mapId, { x: wx, z: wz, dirX, dirZ, speed: trailSpeed, standing: standingFn(room.holes, size) }, dt);
+      }
     }
     // Someone who already fell during the reveal stays gone for the rest of the round.
     const goneEarly = room.phase !== 'REVEAL' && room.phase !== 'MOVEMENT' && room.phase !== 'FREEZE' && !!room.reveal?.fellDuringMove.includes(player.id);

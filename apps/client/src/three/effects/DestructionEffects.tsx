@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import type * as THREE from 'three';
 import type { MapId } from '@bb/shared';
@@ -30,9 +30,18 @@ export function DestructionEffects({ quality, shadows, mapId }: { quality: Quali
     };
   }, [manager, gl, scene, camera, mapId]);
 
+  const secretKey = useRef('');
   useFrame((_, dt) => {
     const st = useGame.getState();
     const room = st.room;
+    // Secret phase: clear every trail so nobody ever sees an opponent's trail (only your own appears).
+    if (room?.phase === 'MOVEMENT') {
+      const k = `${room.matchId}:${room.round}`;
+      if (secretKey.current !== k) {
+        secretKey.current = k;
+        manager.trails.clear();
+      }
+    }
     if (room && room.effect && room.destruction && (room.phase === 'DANGER' || room.phase === 'COLLAPSE' || room.phase === 'ROUND_RESULT')) {
       // t = 0 at COLLAPSE start + break; during DANGER that is the end of DANGER + break.
       const breakMs = COLLAPSE_BREAK_AT * 1000;

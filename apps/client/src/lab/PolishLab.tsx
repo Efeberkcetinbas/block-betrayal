@@ -25,6 +25,9 @@ import { COLLAPSE_BREAK_AT } from '../three/Board';
 import { ShowdownHUD } from '../ui/ShowdownHUD';
 import { pushOnce } from '../game/showdownInput';
 import { startShowdownLab, stopShowdownLab, type ShowdownLabOptions } from './showdownLab';
+import { runEdgeLab, simulateRoles, startTargetingLab, stopLabTools } from './labTools';
+import { TouchControls } from '../ui/TouchControls';
+import { ATTACK_TYPES, attackSize, pickPlacement, type AttackType } from '@bb/shared';
 
 /**
  * POLISH LAB — development tool. Plays every destruction effect, the reveal sequence, character
@@ -76,7 +79,19 @@ function baseRoom(mapId: MapId, players: number): PublicRoomState {
   return {
     code: 'LAB000',
     hostId: 'me',
-    settings: { maxPlayers: 10, map: mapId, gridSize: SIZE, moveSeconds: 0, moveSpeed: 'normal', sprint: true, suddenDeath: true, isPrivate: true, attackMode: 'classic', targetLock: false, botDifficulty: 'normal' } as PublicRoomState['settings'],
+    settings: {
+      maxPlayers: 10,
+      map: mapId,
+      gridSize: SIZE,
+      moveSeconds: 0,
+      moveSpeed: 'normal',
+      sprint: true,
+      suddenDeath: true,
+      isPrivate: true,
+      attackMode: 'classic',
+      targetLock: false,
+      botDifficulty: 'normal',
+    } as PublicRoomState['settings'],
     phase: 'ROLE_ASSIGNMENT',
     round: 1,
     phaseEndsAt: null,
@@ -120,16 +135,53 @@ const timers: ReturnType<typeof setTimeout>[] = [];
 function clearTimers() {
   timers.splice(0).forEach(clearTimeout);
   stopShowdownLab();
+  stopLabTools();
 }
 
 function setPhase(room: PublicRoomState, phase: Phase, duration: number, patch: Partial<PublicRoomState> = {}) {
   const now = Date.now();
-  const next = { ...room, ...patch, phase, phaseDuration: duration, phaseEndsAt: duration ? now + duration : null, serverNow: now };
+  const next = {
+    ...room,
+    ...patch,
+    phase,
+    phaseDuration: duration,
+    phaseEndsAt: duration ? now + duration : null,
+    serverNow: now,
+  };
   useGame.setState({ room: next, phaseStartLocal: now, clockOffset: 0 });
   return next;
 }
 
-const SOUNDS: Sfx[] = ['showdown', 'fight', 'push', 'shove', 'edgePanic', 'click', 'hover', 'copy', 'confirm', 'deny', 'target', 'targetMove', 'step', 'sprint', 'sprintEmpty', 'roundStart', 'final3', 'freeze', 'materialize', 'fall', 'survived', 'eliminated', 'moment', 'finalRound', 'suddenDeath', 'winner', 'gameover', 'draw'];
+const SOUNDS: Sfx[] = [
+  'showdown',
+  'fight',
+  'push',
+  'shove',
+  'edgePanic',
+  'click',
+  'hover',
+  'copy',
+  'confirm',
+  'deny',
+  'target',
+  'targetMove',
+  'step',
+  'sprint',
+  'sprintEmpty',
+  'roundStart',
+  'final3',
+  'freeze',
+  'materialize',
+  'fall',
+  'survived',
+  'eliminated',
+  'moment',
+  'finalRound',
+  'suddenDeath',
+  'winner',
+  'gameover',
+  'draw',
+];
 const MUSIC: MusicState[] = ['menu', 'lobby', 'matchStart', 'round', 'finalCountdown', 'reveal', 'finalTwo', 'suddenDeath', 'showdown', 'victory', 'defeat', 'off'];
 
 export function PolishLab() {
@@ -141,13 +193,29 @@ export function PolishLab() {
   const [anim, setAnim] = useState<'off' | 'idle' | 'walk' | 'run' | 'sprint' | 'fall'>('off');
   const [cleanup, setCleanup] = useState<string>('');
   const [oppRate, setOppRate] = useState(8);
+  const [atkType, setAtkType] = useState<AttackType>('double');
+  const [touchPreview, setTouchPreview] = useState(false);
+  const [edgeResult, setEdgeResult] = useState('');
+  const [roleResult, setRoleResult] = useState('');
+  const trailMark = useRef({ at: performance.now(), emitted: 0, rate: 0 });
   const settings = useSettings();
   const loopRef = useRef(loop);
   loopRef.current = loop;
   const [, force] = useState(0);
 
   useEffect(() => {
-    useGame.setState({ playerId: 'me', mode: 'practice', priv: { playerId: 'me', round: 1, role: 'runner', attackType: null, target: null }, transport: null });
+    useGame.setState({
+      playerId: 'me',
+      mode: 'practice',
+      priv: {
+        playerId: 'me',
+        round: 1,
+        role: 'runner',
+        attackType: null,
+        target: null,
+      },
+      transport: null,
+    });
     setPhase(baseRoom(mapId, players), 'ROLE_ASSIGNMENT', 0);
     const t = setInterval(() => force((x) => x + 1), 250);
     return () => {
@@ -171,22 +239,35 @@ export function PolishLab() {
     const { targets, shrink } = targetsFor(lay);
     let room = baseRoom(mapId, players);
     // Keep the dummies off the targets so the effect is fully visible.
-    room = { ...room, players: room.players.map((p) => (p.id === 'p1' ? { ...p, position: [6.2, 6.1] as [number, number] } : p)) };
-    room = setPhase(room, 'REVEAL', 400, { effect: { id, seed }, reveal: { round: 1, finals: {}, fellDuringMove: [] } });
+    room = {
+      ...room,
+      players: room.players.map((p) => (p.id === 'p1' ? { ...p, position: [6.2, 6.1] as [number, number] } : p)),
+    };
+    room = setPhase(room, 'REVEAL', 400, {
+      effect: { id, seed },
+      reveal: { round: 1, finals: {}, fellDuringMove: [] },
+    });
     timers.push(
       setTimeout(() => {
-        room = setPhase(room, 'DANGER', DEFAULT_TIMINGS.danger, { destruction: { round: 1, targets, shrink, eliminated: [] } });
+        room = setPhase(room, 'DANGER', DEFAULT_TIMINGS.danger, {
+          destruction: { round: 1, targets, shrink, eliminated: [] },
+        });
       }, 400),
     );
     timers.push(
       setTimeout(() => {
-        room = setPhase(room, 'COLLAPSE', DEFAULT_TIMINGS.collapse, { holes: [...targets, ...shrink].map((c) => `${c[0]},${c[1]}`) });
+        room = setPhase(room, 'COLLAPSE', DEFAULT_TIMINGS.collapse, {
+          holes: [...targets, ...shrink].map((c) => `${c[0]},${c[1]}`),
+        });
       }, 400 + DEFAULT_TIMINGS.danger),
     );
     timers.push(
-      setTimeout(() => {
-        room = setPhase(room, 'ROUND_RESULT', DEFAULT_TIMINGS.roundResult);
-      }, 400 + DEFAULT_TIMINGS.danger + DEFAULT_TIMINGS.collapse),
+      setTimeout(
+        () => {
+          room = setPhase(room, 'ROUND_RESULT', DEFAULT_TIMINGS.roundResult);
+        },
+        400 + DEFAULT_TIMINGS.danger + DEFAULT_TIMINGS.collapse,
+      ),
     );
     timers.push(
       setTimeout(
@@ -209,7 +290,19 @@ export function PolishLab() {
     room.players.forEach((p, i) => (finals[p.id] = SPOTS[i % SPOTS.length]));
     // p1 stands on the target (falls), p3 at its edge (close call).
     const victims = room.players.filter((p) => p.id === 'p1').map((p) => p.id);
-    const moments: GameplayMoment[] = finalTwo ? [{ kind: 'finalTwo', playerIds: room.players.filter((p) => p.id !== 'p1').map((p) => p.id) }] : [{ kind: 'closeCall', playerIds: room.players.some((p) => p.id === 'p3') ? ['p3'] : [] }];
+    const moments: GameplayMoment[] = finalTwo
+      ? [
+          {
+            kind: 'finalTwo',
+            playerIds: room.players.filter((p) => p.id !== 'p1').map((p) => p.id),
+          },
+        ]
+      : [
+          {
+            kind: 'closeCall',
+            playerIds: room.players.some((p) => p.id === 'p3') ? ['p3'] : [],
+          },
+        ];
     const T = DEFAULT_TIMINGS;
     room = setPhase(room, 'MOVEMENT', 1500);
     let at = 1500;
@@ -218,16 +311,46 @@ export function PolishLab() {
       at += wait;
     };
     step(() => (room = setPhase(room, 'FREEZE', T.freeze)), T.freeze);
-    step(() => (room = setPhase(room, 'REVEAL', T.reveal, { reveal: { round: 1, finals, fellDuringMove: [] }, effect: { id: effect, seed: 42 } })), T.reveal);
-    step(() => (room = setPhase(room, 'DANGER', T.danger, { destruction: { round: 1, targets, shrink: [], eliminated: victims } })), T.danger);
-    step(() => (room = setPhase(room, 'COLLAPSE', T.collapse, { holes: targets.map((c) => `${c[0]},${c[1]}`) })), T.collapse);
+    step(
+      () =>
+        (room = setPhase(room, 'REVEAL', T.reveal, {
+          reveal: { round: 1, finals, fellDuringMove: [] },
+          effect: { id: effect, seed: 42 },
+        })),
+      T.reveal,
+    );
+    step(
+      () =>
+        (room = setPhase(room, 'DANGER', T.danger, {
+          destruction: { round: 1, targets, shrink: [], eliminated: victims },
+        })),
+      T.danger,
+    );
+    step(
+      () =>
+        (room = setPhase(room, 'COLLAPSE', T.collapse, {
+          holes: targets.map((c) => `${c[0]},${c[1]}`),
+        })),
+      T.collapse,
+    );
     step(
       () =>
         (room = setPhase(room, 'ROUND_RESULT', T.roundResult, {
           players: room.players.map((p) => (victims.includes(p.id) ? { ...p, alive: false, eliminatedRound: 1 } : p)),
           aliveCount: room.aliveCount - victims.length,
           moments,
-          history: [{ round: 1, attackType: 'single', effect, moments, suddenDeath: false, eliminated: victims, fellDuringMove: [], blocksDestroyed: targets.length }],
+          history: [
+            {
+              round: 1,
+              attackType: 'single',
+              effect,
+              moments,
+              suddenDeath: false,
+              eliminated: victims,
+              fellDuringMove: [],
+              blocksDestroyed: targets.length,
+            },
+          ],
         })),
       T.roundResult,
     );
@@ -246,12 +369,30 @@ export function PolishLab() {
       place: draw ? 1 : i + 1,
       roundsSurvived: 6 - i,
       eliminatedRound: i === 0 && !draw ? null : 6 - i,
-      stats: { roundsSurvived: 6 - i, timesDestroyer: i % 3, eliminationsCaused: i % 2, blocksDestroyed: 3 + i, selfHits: 0, fellOffEdge: 0, closeCalls: i % 2 },
+      stats: {
+        roundsSurvived: 6 - i,
+        timesDestroyer: i % 3,
+        eliminationsCaused: i % 2,
+        blocksDestroyed: 3 + i,
+        selfHits: 0,
+        fellOffEdge: 0,
+        closeCalls: i % 2,
+      },
     }));
     setPhase(room, 'GAME_OVER', 90000, {
-      players: room.players.map((p, i) => ({ ...p, alive: draw ? i < 2 : i === 0 })),
+      players: room.players.map((p, i) => ({
+        ...p,
+        alive: draw ? i < 2 : i === 0,
+      })),
       aliveCount: draw ? 0 : 1,
-      gameOver: { winnerId: draw ? null : 'me', draw, rounds: 6, durationMs: 151000, rankings, destroyerHistory: [] },
+      gameOver: {
+        winnerId: draw ? null : 'me',
+        draw,
+        rounds: 6,
+        durationMs: 151000,
+        rankings,
+        destroyerHistory: [],
+      },
     });
   };
 
@@ -263,7 +404,9 @@ export function PolishLab() {
       () => {
         const s = effectRuntime.manager?.stats;
         const ok = s && s.running === 0 && s.particles === 0 && s.debris === 0 && s.rings === 0 && s.bolt === 0 && s.owned === 0;
-        setCleanup(`${ok ? '✅ clean' : '❌ leftovers'} · particles ${s?.particles} · debris ${s?.debris} · rings ${s?.rings} · owned ${s?.owned} · geometries ${before.geo}→${perf.geometries} · textures ${before.tex}→${perf.textures}`);
+        setCleanup(
+          `${ok ? '✅ clean' : '❌ leftovers'} · particles ${s?.particles} · debris ${s?.debris} · rings ${s?.rings} · owned ${s?.owned} · geometries ${before.geo}→${perf.geometries} · textures ${before.tex}→${perf.textures}`,
+        );
       },
       400 + DEFAULT_TIMINGS.danger + DEFAULT_TIMINGS.collapse + 3600,
     );
@@ -273,8 +416,40 @@ export function PolishLab() {
   const playShowdown = (o: Partial<ShowdownLabOptions> = {}) => {
     clearTimers();
     effectRuntime.manager?.reset();
-    startShowdownLab(baseRoom(mapId, 2), { mapId, gridSize: SIZE, opponentRate: oppRate, ...o });
+    startShowdownLab(baseRoom(mapId, 2), {
+      mapId,
+      gridSize: SIZE,
+      opponentRate: oppRate,
+      ...o,
+    });
   };
+
+  const tr = effectRuntime.manager?.trails;
+  {
+    const m = trailMark.current;
+    const now = performance.now();
+    if (tr && now - m.at > 900) {
+      m.rate = ((tr.emitted - m.emitted) / (now - m.at)) * 1000;
+      m.emitted = tr.emitted;
+      m.at = now;
+    }
+  }
+  const startTargeting = (remove: number) => {
+    clearTimers();
+    startTargetingLab(baseRoom(mapId, players), atkType, remove);
+  };
+  const g = useGame.getState();
+  const pick =
+    g.priv?.role === 'destroyer' && g.hoverCell && g.room && g.priv.attackType
+      ? pickPlacement(g.priv.attackType, g.hoverCell, g.hoverPoint, { size: g.room.gridSize, holes: new Set(g.room.holes) }, g.aimCycle)
+      : null;
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => {
+      if (e.code === 'KeyR' && !e.repeat && useGame.getState().priv?.role === 'destroyer') useGame.getState().rotateAim();
+    };
+    window.addEventListener('keydown', down);
+    return () => window.removeEventListener('keydown', down);
+  }, []);
 
   const st = effectRuntime.manager?.stats;
   const hasRoom = !!useGame((x) => x.room);
@@ -284,6 +459,11 @@ export function PolishLab() {
       <div className="ui">
         {hasRoom && <Overlays />}
         {hasRoom && <ShowdownHUD />}
+        {touchPreview && (
+          <div className="lab-touch">
+            <TouchControls sprint />
+          </div>
+        )}
       </div>
       <div className="lab panel" data-testid="polish-lab">
         <h2>🧪 Polish Lab</h2>
@@ -366,10 +546,79 @@ export function PolishLab() {
             Draw
           </button>
         </div>
+        <label>Trails · world {mapId}</label>
+        <div className="lab-row">
+          <button className={settings.trails ? 'on' : ''} onClick={() => settings.set({ trails: !settings.trails })} data-testid="lab-trails-toggle">
+            trails {settings.trails ? 'ON' : 'OFF'}
+          </button>
+          <span className="hint" data-testid="lab-trail-rate" data-rate={trailMark.current.rate.toFixed(1)} data-active={tr?.active ?? 0} data-void={tr?.skippedVoid ?? 0}>
+            {trailMark.current.rate.toFixed(1)} particles/s · live {tr?.active ?? 0} · skipped (void) {tr?.skippedVoid ?? 0} · (budget) {tr?.skippedBudget ?? 0}
+          </span>
+        </div>
+        <label>Edge Falling</label>
+        <div className="lab-row">
+          <button onClick={() => (clearTimers(), runEdgeLab(baseRoom(mapId, players), mapId, true, setEdgeResult))} data-testid="lab-edge-on">
+            walk off · ON
+          </button>
+          <button onClick={() => (clearTimers(), runEdgeLab(baseRoom(mapId, players), mapId, false, setEdgeResult))} data-testid="lab-edge-off">
+            walk off · OFF
+          </button>
+          <span className="hint" data-testid="lab-edge-result">
+            {edgeResult}
+          </span>
+        </div>
+        <label>Targeting (shared validation)</label>
+        <div className="lab-grid small">
+          {ATTACK_TYPES.map((a) => (
+            <button key={a} className={a === atkType ? 'on' : ''} onClick={() => setAtkType(a)} data-testid={`lab-atk-${a}`}>
+              {a}
+            </button>
+          ))}
+        </div>
+        <div className="lab-row">
+          <button onClick={() => startTargeting(0)} data-testid="lab-target">
+            Target (full board)
+          </button>
+          <button onClick={() => startTargeting(0.35)} data-testid="lab-target-holes">
+            Remove 35 % blocks
+          </button>
+          <button onClick={() => useGame.getState().rotateAim()} data-testid="lab-rotate">
+            ↻ rotate (R)
+          </button>
+        </div>
+        {g.priv?.role === 'destroyer' && (
+          <div className="hint" data-testid="lab-target-info" data-sync={g.targetSync} data-cells={g.priv.target?.cells.length ?? 0}>
+            {g.priv.attackType} ({g.priv.attackType ? attackSize(g.priv.attackType) : 0} blocks) · hover {pick ? `option ${pick.index + 1}/${pick.options}` : g.hoverCell ? 'no valid area' : '—'} · sync {g.targetSync} ·
+            server cells {g.priv.target?.cells.map((c) => c.join(',')).join(' ') || '—'}
+          </div>
+        )}
+        <label>Mobile · roles</label>
+        <div className="lab-row">
+          <button className={touchPreview ? 'on' : ''} onClick={() => setTouchPreview(!touchPreview)} data-testid="lab-touch">
+            mobile controls preview
+          </button>
+          {[2, 3, 6, 10].map((n) => (
+            <button
+              key={n}
+              onClick={() => {
+                const r = simulateRoles(n);
+                setRoleResult(`${n}p: shares ${r.shares} % · max in a row ${r.maxStreak} · repeat ${r.repeatPct} %`);
+              }}
+              data-testid={`lab-roles-${n}`}
+            >
+              roles {n}p
+            </button>
+          ))}
+        </div>
+        {roleResult && (
+          <div className="hint" data-testid="lab-roles-result">
+            {roleResult}
+          </div>
+        )}
         <label>Character animation</label>
         <div className="lab-grid">
           {(['off', 'idle', 'walk', 'run', 'sprint', 'fall'] as const).map((a) => (
-            <button key={a} className={a === anim ? 'on' : ''} onClick={() => setAnim(a)}>
+            <button key={a} className={a === anim ? 'on' : ''} onClick={() => setAnim(a)} data-testid={`lab-anim-${a}`}>
               {a}
             </button>
           ))}
@@ -397,7 +646,7 @@ export function PolishLab() {
         </div>
         <label>World · players</label>
         <div className="lab-row">
-          <select value={mapId} onChange={(e) => setMapId(e.target.value as MapId)}>
+          <select value={mapId} onChange={(e) => setMapId(e.target.value as MapId)} data-testid="lab-world">
             {MAP_IDS.map((m) => (
               <option key={m}>{m}</option>
             ))}
@@ -424,7 +673,9 @@ export function PolishLab() {
         </div>
         <div className="lab-stats" data-testid="lab-stats" data-particles={perf.particles} data-effects={perf.effects} data-fps={perf.fps}>
           <span>FPS {perf.fps}</span>
-          <span>frame {perf.frameAvgMs.toFixed(1)} ms (p95 {perf.frameP95Ms.toFixed(1)})</span>
+          <span>
+            frame {perf.frameAvgMs.toFixed(1)} ms (p95 {perf.frameP95Ms.toFixed(1)})
+          </span>
           <span>draw calls {perf.drawCalls}</span>
           <span>triangles {perf.triangles}</span>
           <span>particles {perf.particles}</span>

@@ -539,3 +539,6 @@ input, select { user-select: text; -webkit-user-select: text; }
   .sd-intro { top: 10%; }
   .push-btn { height: 80px; font-size: 26px; }
 }
+
+/* Polish Lab: force the touch controls visible on desktop for the preview. */
+.lab-touch .touch-controls { display: block; }

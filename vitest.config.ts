@@ -2,7 +2,7 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
-    include: ['packages/**/*.test.ts', 'apps/server/**/*.test.ts', 'tests/integration/**/*.test.ts', 'apps/client/src/game/**/*.test.ts'],
+    include: ['packages/**/*.test.ts', 'apps/server/**/*.test.ts', 'tests/integration/**/*.test.ts', 'apps/client/src/game/**/*.test.ts', 'apps/client/src/three/effects/trails.test.ts'],
     environment: 'node',
     testTimeout: 40_000,
     hookTimeout: 20_000,

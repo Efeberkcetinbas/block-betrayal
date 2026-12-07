@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { TrailEmitter } from './trails';
 import { WORLDS, type Cell, type DestructionEffectId, type MapId } from '@bb/shared';
 import { audio } from '../../audio/AudioManager';
 import { BODY_H, TOP_H, blockEdgeGeo, blockMaterials, bodyGeo, crackGeo, topGeo } from '../blockMaterials';
@@ -54,6 +55,8 @@ export class DestructionEffectManager {
   private bolt: LightningGenerator;
   private lights: LightPool;
   private budget: EffectBudget;
+  /** World trails (presentation only): own fixed pool, cleared when the secret phase starts. */
+  readonly trails: TrailEmitter;
   private running: Running | null = null;
   private finished = new Set<string>();
   reducedFlash = false;
@@ -66,7 +69,8 @@ export class DestructionEffectManager {
     this.rings = new ShockwaveRenderer(14);
     this.bolt = new LightningGenerator();
     this.lights = new LightPool(this.budget.lights);
-    this.root.add(this.glow.points, this.smoke.points, this.debris.group, this.rings.group, this.bolt.group, this.lights.group);
+    this.trails = new TrailEmitter(quality);
+    this.root.add(this.trails.pool.points, this.glow.points, this.smoke.points, this.debris.group, this.rings.group, this.bolt.group, this.lights.group);
   }
 
   /**
@@ -182,6 +186,8 @@ export class DestructionEffectManager {
   update(now: number, dt: number, pixelsPerUnit: number, viewW: number, viewH: number) {
     this.glow.setScale(pixelsPerUnit);
     this.smoke.setScale(pixelsPerUnit);
+    this.trails.pool.setScale(pixelsPerUnit);
+    this.trails.tick(dt);
     this.bolt.dim = this.reducedFlash;
     this.bolt.setResolution(viewW, viewH);
     const run = this.running;
@@ -214,7 +220,7 @@ export class DestructionEffectManager {
     this.rings.update(dt);
     this.bolt.update(dt, run?.ctx.rand ?? seeded(1));
     this.lights.update(dt);
-    perfCounters.particles = this.glow.active + this.smoke.active + this.debris.active;
+    perfCounters.particles = this.glow.active + this.smoke.active + this.debris.active + this.trails.active;
   }
 
   private impact(run: Running, shake: number) {
@@ -318,6 +324,7 @@ export class DestructionEffectManager {
     this.rings.clear();
     this.bolt.clear();
     this.lights.clear();
+    this.trails.clear();
     this.finished.clear();
   }
 
@@ -333,5 +340,6 @@ export class DestructionEffectManager {
     this.rings.dispose();
     this.bolt.dispose();
     this.lights.dispose();
+    this.trails.dispose();
   }
 }
