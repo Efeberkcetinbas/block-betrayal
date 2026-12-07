@@ -42,7 +42,37 @@ export interface MoveRules {
   speed: number;
   sprintEnabled: boolean;
   board: BoardInfo;
+  /**
+   * Edge Falling OFF: cells of the map's ORIGINAL exterior (outside the grid + initial holes connected
+   * to it). Movement into them is blocked like an invisible wall. Destroyed blocks, shrink and inner
+   * holes are never part of it, so players still fall there. null/undefined = Edge Falling ON.
+   */
+  barrier?: ReadonlySet<string> | null;
 }
+
+/**
+ * The original outer perimeter of a map: flood fill from outside the grid through the initial holes.
+ * Holes enclosed by blocks are NOT exterior (falling into them stays possible).
+ */
+export function exteriorCells(size: number, initialHoles: ReadonlySet<string>): Set<string> {
+  const out = new Set<string>();
+  const stack: [number, number][] = [];
+  for (let i = 0; i < size; i++) stack.push([i, 0], [i, size - 1], [0, i], [size - 1, i]);
+  while (stack.length) {
+    const [x, y] = stack.pop()!;
+    const k = `${x},${y}`;
+    if (x < 0 || y < 0 || x >= size || y >= size || out.has(k) || !initialHoles.has(k)) continue;
+    out.add(k);
+    stack.push([x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]);
+  }
+  return out;
+}
+
+const blockedBy = (barrier: ReadonlySet<string>, size: number, x: number, y: number) => {
+  const cx = Math.round(x);
+  const cy = Math.round(y);
+  return cx < 0 || cy < 0 || cx >= size || cy >= size || barrier.has(`${cx},${cy}`);
+};
 
 export const initialMoveState = (x: number, y: number): MoveState => ({
   x,
@@ -132,9 +162,24 @@ export function stepMovement(s: MoveState, input: MoveInput, rules: MoveRules, d
   let x = s.x;
   let y = s.y;
   let fallen = false;
+  const barrier = rules.barrier;
+  const EDGE = 0.5 - 1e-3;
   for (let i = 0; i < steps && !fallen; i++) {
-    x += (vx * dt) / steps;
-    y += (vy * dt) / steps;
+    let nx = x + (vx * dt) / steps;
+    let ny = y + (vy * dt) / steps;
+    if (barrier) {
+      // Axis-separated: stop exactly at the wall on the blocked axis and keep sliding along it.
+      if (blockedBy(barrier, rules.board.size, nx, y)) {
+        nx = Math.round(x) + (nx > x ? EDGE : -EDGE);
+        vx = 0;
+      }
+      if (blockedBy(barrier, rules.board.size, nx, ny)) {
+        ny = Math.round(y) + (ny > y ? EDGE : -EDGE);
+        vy = 0;
+      }
+    }
+    x = nx;
+    y = ny;
     fallen = !isSupported(x, y, rules.board);
   }
   // Quantize the state itself so server and client predictions are bit-identical

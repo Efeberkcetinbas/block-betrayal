@@ -26,6 +26,7 @@ export const settingsPatchSchema = z
     suddenDeath: z.boolean(),
     attackMode: z.enum(['classic', 'mixed']),
     targetLock: z.boolean(),
+    edgeFalling: z.boolean(),
     botDifficulty: z.enum(['easy', 'normal', 'hard']),
   })
   .partial()

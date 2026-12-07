@@ -41,6 +41,12 @@ export interface RoomSettings {
   /** Optional rule: the target locks in the last seconds of the movement phase. */
   targetLock: boolean;
   botDifficulty: BotDifficulty;
+  /**
+   * Edge Falling (default ON = original behaviour). OFF: an invisible barrier on the map's original
+   * outer perimeter stops players walking off; destroyed blocks / inner holes / shrink still drop them.
+   * Older room configs without the field behave as ON (`edgeFalling !== false`).
+   */
+  edgeFalling: boolean;
 }
 
 export type BotDifficulty = 'easy' | 'normal' | 'hard';

@@ -37,6 +37,7 @@ import { MapManager, type Board } from './MapManager';
 import { RoleManager } from './RoleManager';
 import { RoundManager } from './RoundManager';
 import { placeableType } from '../attacks';
+import { exteriorCells } from '../movement';
 import { computeMoments, pickEffect, type DestructionEffectId } from '../presentation';
 import { StateSerializer } from './StateSerializer';
 
@@ -82,6 +83,7 @@ export const DEFAULT_SETTINGS: RoomSettings = {
   attackMode: GameBalanceConfig.attacks.defaultMode,
   targetLock: false,
   botDifficulty: 'normal',
+  edgeFalling: true,
 };
 
 const emptyStats = (): PlayerStats => ({ roundsSurvived: 0, timesDestroyer: 0, eliminationsCaused: 0, blocksDestroyed: 0, selfHits: 0, fellOffEdge: 0, closeCalls: 0 });
@@ -291,6 +293,8 @@ export class GameEngine {
     const mapId = this.maps.resolveMap(this.settings.map);
     const size = this.maps.resolveSize(this.settings.gridSize, participants.length);
     this.board = this.maps.createBoard(mapId, size);
+    // Captured before anything is destroyed: the barrier follows the ORIGINAL outer perimeter only.
+    this.exterior = exteriorCells(this.board.size, new Set(this.board.holes));
     const spawns = this.maps.spawns(this.board, participants.length);
     participants.forEach((m, i) => {
       m.inMatch = true;
@@ -350,8 +354,16 @@ export class GameEngine {
     return this.matchStartedAt === null ? 0 : Math.max(0, (this.scheduler.now() - this.matchStartedAt) / 1000);
   }
 
+  /** Original exterior of the current match's map (Edge Falling OFF barrier). */
+  private exterior: Set<string> = new Set();
+
   moveRules(): MoveRules {
-    return { speed: MOVE_CONFIG.speeds[this.settings.moveSpeed] ?? MOVE_CONFIG.speeds.normal, sprintEnabled: this.settings.sprint, board: this.board };
+    return {
+      speed: MOVE_CONFIG.speeds[this.settings.moveSpeed] ?? MOVE_CONFIG.speeds.normal,
+      sprintEnabled: this.settings.sprint,
+      board: this.board,
+      barrier: this.settings.edgeFalling === false ? this.exterior : null,
+    };
   }
 
   dispose() {

@@ -3,6 +3,9 @@ import {
   C2S,
   MOVE_CONFIG,
   pickPlacement,
+  exteriorCells,
+  layoutHoles,
+  WORLDS,
   type AckResult,
   type BoardInfo,
   type Cell,
@@ -244,6 +247,8 @@ export const useGame = create<GameState>((set, get) => {
           speed: MOVE_CONFIG.speeds[room!.settings.moveSpeed] ?? MOVE_CONFIG.speeds.normal,
           sprintEnabled: room!.settings.sprint,
           board: { size: room!.gridSize, holes: new Set(room!.holes) },
+          // Same barrier as the server: derived from the map's deterministic ORIGINAL layout.
+          barrier: room!.settings.edgeFalling === false ? exteriorCells(room!.gridSize, layoutHoles(WORLDS[room!.mapId].layout, room!.gridSize)) : null,
         },
         transport!,
       );

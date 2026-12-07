@@ -1,5 +1,8 @@
 import { io, type Socket } from 'socket.io-client';
 import {
+  exteriorCells,
+  layoutHoles,
+  WORLDS,
   C2S,
   MOVE_CONFIG,
   S2C,
@@ -137,7 +140,12 @@ export class TestClient {
 
   rules(): MoveRules {
     const s = this.state;
-    return { speed: MOVE_CONFIG.speeds[s.settings.moveSpeed], sprintEnabled: s.settings.sprint, board: { size: s.gridSize, holes: new Set(s.holes) } };
+    return {
+      speed: MOVE_CONFIG.speeds[s.settings.moveSpeed],
+      sprintEnabled: s.settings.sprint,
+      board: { size: s.gridSize, holes: new Set(s.holes) },
+      barrier: s.settings.edgeFalling === false ? exteriorCells(s.gridSize, layoutHoles(WORLDS[s.mapId].layout, s.gridSize)) : null,
+    };
   }
 
   /** Reset prediction at the start of a movement phase. */

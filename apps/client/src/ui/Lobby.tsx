@@ -235,6 +235,12 @@ export function Lobby() {
             <Seg disabled={disabled} value={s.targetLock} options={[{ value: false, label: t.off }, { value: true, label: t.on }]} onChange={(targetLock) => update({ targetLock })} testId="set-target-lock" />
           </div>
         </div>
+        <div className="setting-row" title={t.edgeFallingHint}>
+          <span>{t.edgeFalling}</span>
+          <div className="ctl">
+            <Seg disabled={disabled} value={s.edgeFalling !== false} options={[{ value: false, label: t.off }, { value: true, label: t.on }]} onChange={(edgeFalling) => update({ edgeFalling })} testId="set-edge-falling" />
+          </div>
+        </div>
         {room.players.some((p) => p.isBot) && (
           <div className="setting-row">
             <span>{t.botDifficulty}</span>

@@ -80,6 +80,8 @@ const en = {
   getReady: 'Get ready',
   noStamina: 'NO STAMINA',
   noValidArea: 'No valid attack area on this block',
+  edgeFalling: 'Edge Falling',
+  edgeFallingHint: 'Off: an invisible barrier keeps players from walking off the outer edge. Destroyed blocks and holes still drop them.',
   targetPending: 'Sending…',
   effects: {
     classic: 'Classic Explosion',
@@ -339,6 +341,8 @@ const tr: Dict = {
   getReady: 'Hazırlan',
   noStamina: 'STAMINA BİTTİ',
   noValidArea: 'Bu blokta geçerli saldırı alanı yok',
+  edgeFalling: 'Kenarlardan düşme',
+  edgeFallingHint: 'Kapalı: görünmez bir bariyer dış kenardan yürüyerek düşmeyi engeller. Yıkılan bloklardan ve boşluklardan yine düşülür.',
   targetPending: 'Gönderiliyor…',
   effects: {
     classic: 'Klasik Patlama',
