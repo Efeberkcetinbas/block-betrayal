@@ -27,13 +27,31 @@ test.describe('destruction effects in real multiplayer', () => {
     await a.page.getByTestId('lobby-ready').click();
     await b.page.getByTestId('lobby-ready').click();
     await Promise.all([waitMovement(a), waitMovement(b)]);
-    // "BLOCK DESTROYED · <effect>" appears on both right after the break.
-    const banner = async (p: Player) => {
-      const el = p.page.locator('[data-testid="announcer"][data-kind="destroyed"]');
-      await expect(el).toBeVisible({ timeout: 40_000 });
-      return { text: await el.textContent(), at: Date.now() };
+    // "BLOCK DESTROYED · <effect>" appears on both right after the break. The banner lives ~1 s; polling for it
+    // could step over it on a slow software-rendered page and then catch the NEXT round's banner (that was a
+    // flaky failure, also on the previous release), so every banner is recorded in the page with a
+    // MutationObserver and the FIRST one of each client is compared.
+    const record = (p: Player) =>
+      p.page.evaluate(() => {
+        const w = window as unknown as { __banners: { text: string; at: number }[] };
+        w.__banners = [];
+        const seen = new WeakSet<Element>();
+        const scan = () =>
+          document.querySelectorAll('[data-testid="announcer"][data-kind="destroyed"]').forEach((el) => {
+            if (seen.has(el)) return;
+            seen.add(el);
+            w.__banners.push({ text: el.textContent ?? '', at: Date.now() });
+          });
+        new MutationObserver(scan).observe(document.body, { childList: true, subtree: true, attributes: true });
+        scan();
+      });
+    await Promise.all([record(a), record(b)]);
+    const first = async (p: Player) => {
+      await expect.poll(() => p.page.evaluate(() => (window as unknown as { __banners: unknown[] }).__banners.length), { timeout: 40_000 }).toBeGreaterThan(0);
+      return p.page.evaluate(() => (window as unknown as { __banners: { text: string; at: number }[] }).__banners[0]);
     };
-    const [ba, bb] = await Promise.all([banner(a), banner(b)]);
+    const [ba, bb] = await Promise.all([first(a), first(b)]);
+    expect(ba.text).toContain('BLOCK DESTROYED');
     expect(ba.text).toBe(bb.text);
     expect(Math.abs(ba.at - bb.at)).toBeLessThan(1500);
     // Same round result on both.

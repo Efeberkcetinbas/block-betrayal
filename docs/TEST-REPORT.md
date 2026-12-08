@@ -9,7 +9,7 @@ Run date: 2026-12-08 · Node 22 · Linux container (2 CPU cores, no GPU) · Chro
 | Typecheck | `npm run typecheck` | ✅ exit 0 |
 | Unit + multiplayer integration | `npm test` (Vitest) | ✅ **142 / 142** (17 files; 120 before + 22 new/changed) |
 | Production build + no Lab | `npm run build`, `scripts/check-no-lab.mjs` | ✅ |
-| E2E | `npm run test:e2e` (Playwright) | ✅ **21 / 21** on the final full run (3 opt-in profile tests skipped by design). The first full run had 1 failure in the existing `effects › Low and Ultra…` test (the two clients' "BLOCK DESTROYED" banners named different effects — most likely one client caught round 2's banner after missing round 1's under CPU load; not confirmed because the rerun overwrote the screenshots). That test then passed 3/3 alone and in the complete rerun. |
+| E2E | `npm run test:e2e` (Playwright) | ✅ **21 / 21** on the final full run (3 opt-in profile tests skipped by design). The existing `effects › Low and Ultra…` test was **flaky**: it polled for a 1-second banner and on a slow software-rendered page could step over it and catch the next round's banner. Proven pre-existing: with the round logged, it failed 4/8 on the previous release (2edbea0) and 2/8 on this update, always exactly one round apart (it also failed in CI for this push). Fixed in the test (every banner is recorded in the page with a MutationObserver and the first ones are compared): 8/8. |
 | Bot simulation | 3000 matches, previous release vs this update | ✅ → [perf/sim-compare-flex.md](perf/sim-compare-flex.md) |
 
 Tests changed because they encoded the old rules this update replaces (each rewritten to the new rule, none deleted
