@@ -441,11 +441,14 @@ export function PolishLab() {
   const g = useGame.getState();
   const pick =
     g.priv?.role === 'destroyer' && g.hoverCell && g.room && g.priv.attackType
-      ? pickPlacement(g.priv.attackType, g.hoverCell, g.hoverPoint, { size: g.room.gridSize, holes: new Set(g.room.holes) }, g.aimCycle)
+      ? pickPlacement(g.priv.attackType, g.hoverCell, g.hoverPoint, { size: g.room.gridSize, holes: new Set(g.room.holes) }, g.aimCycle, g.aimN())
       : null;
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
-      if (e.code === 'KeyR' && !e.repeat && useGame.getState().priv?.role === 'destroyer') useGame.getState().rotateAim();
+      if (e.repeat || useGame.getState().priv?.role !== 'destroyer') return;
+      if (e.code === 'KeyR') useGame.getState().rotateAim();
+      if (e.code === 'KeyZ') useGame.getState().changeAimCount(-1);
+      if (e.code === 'KeyX') useGame.getState().changeAimCount(1);
     };
     window.addEventListener('keydown', down);
     return () => window.removeEventListener('keydown', down);
@@ -585,10 +588,16 @@ export function PolishLab() {
           <button onClick={() => useGame.getState().rotateAim()} data-testid="lab-rotate">
             ↻ rotate (R)
           </button>
+          <button onClick={() => useGame.getState().changeAimCount(-1)} data-testid="lab-cap-minus">
+            − blocks (Z)
+          </button>
+          <button onClick={() => useGame.getState().changeAimCount(1)} data-testid="lab-cap-plus">
+            + blocks (X)
+          </button>
         </div>
         {g.priv?.role === 'destroyer' && (
-          <div className="hint" data-testid="lab-target-info" data-sync={g.targetSync} data-cells={g.priv.target?.cells.length ?? 0}>
-            {g.priv.attackType} ({g.priv.attackType ? attackSize(g.priv.attackType) : 0} blocks) · hover {pick ? `option ${pick.index + 1}/${pick.options}` : g.hoverCell ? 'no valid area' : '—'} · sync {g.targetSync} ·
+          <div className="hint" data-testid="lab-target-info" data-sync={g.targetSync} data-cells={g.priv.target?.cells.length ?? 0} data-draft={g.draftTarget?.cells.map((c) => c.join(',')).sort().join(' ') ?? ''} data-server={g.priv.target?.cells.map((c) => c.join(',')).sort().join(' ') ?? ''}>
+            {g.priv.attackType} (capacity {g.priv.attackType ? attackSize(g.priv.attackType) : 0}, using {g.aimN()}) · selected {pick?.cells.length ?? g.draftTarget?.cells.length ?? 0} · hover {pick ? `option ${pick.index + 1}/${pick.options}` : g.hoverCell ? 'no valid area' : '—'} · sync {g.targetSync} ·
             server cells {g.priv.target?.cells.map((c) => c.join(',')).join(' ') || '—'}
           </div>
         )}

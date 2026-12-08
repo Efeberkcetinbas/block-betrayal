@@ -36,13 +36,13 @@ function targetTransport(type: AttackType): Transport {
     async request<T>(event: string, payload: unknown): Promise<AckResult<T>> {
       if (event !== C2S.setTargets) return { ok: true, data: null as T };
       const { room } = useGame.getState();
-      const p = payload as { anchor: [number, number] | null; rotation: number };
+      const p = payload as { anchor: [number, number] | null; rotation: number; cells?: [number, number][] };
       if (!room) return { ok: false, error: 'NOT_IN_ROOM' };
       if (!p.anchor) {
         useGame.setState((s) => ({ priv: s.priv && { ...s.priv, target: null } }));
         return { ok: true, data: null as T };
       }
-      const res = resolveAttack(type, p.anchor, p.rotation, { size: room.gridSize, holes: new Set(room.holes) });
+      const res = resolveAttack(type, p.anchor, p.rotation, { size: room.gridSize, holes: new Set(room.holes) }, p.cells);
       if (!res.ok) return { ok: false, error: 'INVALID_TARGET' };
       useGame.setState((s) => ({ priv: s.priv && { ...s.priv, target: { anchor: p.anchor!, rotation: p.rotation, cells: res.cells } } }));
       return { ok: true, data: null as T };
@@ -74,6 +74,7 @@ export function startTargetingLab(base: PublicRoomState, type: AttackType, remov
     priv: { playerId: 'me', round: room.round, role: 'destroyer', attackType: type, target: null },
     draftTarget: null,
     aimCycle: 0,
+    aimCount: null,
     targetSync: 'idle',
     phaseStartLocal: Date.now(),
   });

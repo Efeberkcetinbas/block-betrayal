@@ -38,6 +38,9 @@ function useKeyboard() {
         movement.keys.add(dir);
       } else if (e.key === 'Shift') movement.sprintHeld = true;
       else if (!e.repeat && e.code === 'KeyR') useGame.getState().rotateAim();
+      // Attack capacity: Q/E already rotate the camera, so Z/X (and −/+) choose fewer/more blocks.
+      else if (!e.repeat && (e.code === 'KeyZ' || e.code === 'Minus' || e.code === 'NumpadSubtract')) useGame.getState().changeAimCount(-1);
+      else if (!e.repeat && (e.code === 'KeyX' || e.code === 'Equal' || e.code === 'NumpadAdd')) useGame.getState().changeAimCount(1);
       else if (!e.repeat && e.code === 'KeyQ') viewState.rotateRequest -= 1;
       else if (!e.repeat && e.code === 'KeyE') viewState.rotateRequest += 1;
     };
@@ -148,6 +151,7 @@ function RolePanel() {
   const hover = useGame((s) => s.hoverCell);
   const hoverPoint = useGame((s) => s.hoverPoint);
   const targetSync = useGame((s) => s.targetSync);
+  useGame((s) => s.aimCount);
   useTick(200);
   const { remaining } = usePhaseRemaining();
   if (movement.active && movement.state.fallen) return <div className="role-panel panel danger">💀 {t.youFellOff}</div>;
@@ -156,8 +160,11 @@ function RolePanel() {
     const board = { size: room.gridSize, holes: new Set(room.holes) };
     // How many valid placements cover the pointed (or placed) block — R steps through them.
     const ref = hover ?? draftTarget?.cell ?? null;
-    const pick = ref ? pickPlacement(priv.attackType, ref, hover ? hoverPoint : (draftTarget?.point ?? null), board, aimCycle) : null;
-    const rotations = attackSize(priv.attackType) > 1 ? Math.max(pick?.options ?? 0, 1) : 1;
+    const cap = attackSize(priv.attackType);
+    const n = useGame.getState().aimN();
+    const pick = ref ? pickPlacement(priv.attackType, ref, hover ? hoverPoint : (draftTarget?.point ?? null), board, aimCycle, n) : null;
+    // Selected = what a click would destroy now (hover), else the placed target.
+    const selected = pick?.cells.length ?? draftTarget?.cells.length ?? 0;
     const set = !!draftTarget && targetSync !== 'error';
     return (
       <div className="role-panel panel destroyer" data-testid="destroyer-strip">
@@ -169,6 +176,19 @@ function RolePanel() {
               {' '}
               · ↻ {pick.index + 1}/{pick.options}
             </em>
+          )}
+        </span>
+        <span className="capacity" data-testid="attack-capacity" data-cap={cap} data-count={n} data-selected={selected}>
+          {t.attackCapacity}: <b>{cap}</b> · {t.selectedBlocks}: <b>{selected}/{cap}</b>
+          {cap > 1 && !locked && (
+            <span className="cap-btns">
+              <button type="button" onClick={() => useGame.getState().changeAimCount(-1)} disabled={n <= 1} title={t.fewerBlocks} data-testid="cap-minus">
+                −
+              </button>
+              <button type="button" onClick={() => useGame.getState().changeAimCount(1)} disabled={n >= cap} title={t.moreBlocks} data-testid="cap-plus">
+                +
+              </button>
+            </span>
           )}
         </span>
         <span className={set ? 'ok' : 'warn'} data-testid="target-status" data-set={String(set)} data-sync={targetSync}>

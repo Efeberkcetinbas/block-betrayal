@@ -23,10 +23,10 @@ belirir, hedef blok parçalanır ve üstündeki herkes — ebe dahil — düşer
 | Hız/teleport hilesi engeli: istemci sadece input gönderir, sunucu gerçek zamandan hızlı input uygulamaz | ✅ test edildi |
 | Gizli ebe, görünmez hareket, ebenin fareyle hedef seçimi, eş zamanlı reveal, blok yıkımı, destek tabanlı elenme | ✅ |
 | State machine: `LOBBY → COUNTDOWN → ROLE_ASSIGNMENT (gözlem) → MOVEMENT → FREEZE → REVEAL → DANGER → COLLAPSE → ROUND_RESULT → NEXT_ROUND / FINAL_COUNTDOWN → FINAL_DUEL → FINAL_RESULT / GAME_OVER` | ✅ |
-| **Final Düellosu:** son iki oyuncu son kalan blokta kalırsa ebe/hedef yok; 3-2-1-SAVAŞ, 30 sn itme düellosu (PC: `SPACE`, mobil: büyük **İT** butonu), rakibi bloktan iten anında kazanır, süre bitince geçerli basışı fazla olan, eşitlikte berabere; basışlar sunucuda sabit 200 ms pencerelerde sayılır (en fazla 15/sn, klavye = dokunmatik) | ✅ test edildi |
+| **Final Düellosu:** son iki oyuncu aynı blokta ve o bloktan yürüyerek ulaşılabilecek başka sağlam blok yoksa (haritada başka, ulaşılamayan bloklar olabilir) ebe/hedef yok; 3-2-1-SAVAŞ, 30 sn itme düellosu (PC: `SPACE`, mobil: büyük **İT** butonu), rakibi bloktan iten anında kazanır, süre bitince geçerli basışı fazla olan, eşitlikte berabere; basışlar sunucuda sabit 200 ms pencerelerde sayılır (en fazla 15/sn, klavye = dokunmatik) | ✅ test edildi |
 | **Kenarlardan düşme** oda ayarı (varsayılan açık): kapalıyken haritanın dış kenarında görünmez bariyer (kayarak durma); yıkılan bloklar, iç boşluklar ve küçülme yine düşürür | ✅ test edildi |
 | **Ağırlıklı rastgele ebe seçimi:** uzun süre ebe olmayanın şansı artar (en fazla 6×), aynı oyuncu en fazla 2 tur üst üste; round-robin değil → [docs/DESTROYER-SELECTION.md](docs/DESTROYER-SELECTION.md) | ✅ |
-| **Çok bloklu hedefleme düzeltmesi:** her saldırı tam boyutunda (2'li saldırı asla 1 blok değil), üzerine gelinen bloğu içeren tüm geçerli yerleşimler, imlecin olduğu tarafa göre seçim, `R` ile seçenekler arasında geçiş, sunucu onayı gelmeden "seçildi" görünmez | ✅ test edildi |
+| **Esnek saldırı sistemi:** saldırının blok sayısı bir **üst sınırdır** (ikili: 1–2, üçlü: 1–3, kare: 1–4, artı: 1–5 blok); yalnız kalmış blok ve kısmen yıkılmış alanlar hedeflenebilir, ebe `Z`/`X` (veya `−`/`+`, mobilde − / + butonları) ile daha az blok seçebilir; arayüzde *SALDIRI KAPASİTESİ* ve *SEÇİLEN BLOK n/k*; önizleme = sunucunun kabul ettiği = yok edilen bloklar; `R` döndürme korunur | ✅ test edildi |
 | **Dünya izleri:** her dünyaya özgü hareket izi (çim, köz, kırağı, neon piksel, kum, yıldız tozu); duruyorken yok, yürürken az, sprintte çok; gizli fazda yalnızca kendi izin; ayarlardan kapatılabilir | ✅ |
 | **Mobil Kontroller 2.0:** sağda büyük yüzen joystick (hassasiyet ayarı, bırakınca anında durma), solda sprint + döndürme, ebe bloklara doğrudan dokunur (joystick basılıyken bile), yatay ekran için sade HUD | ✅ test edildi |
 | **Saldırı şekilleri** (deneysel, oda ayarı): Single, Double, Triple, Square, Cross, Diagonal — tür herkese açık, yer + `R` ile dönüş gizli; hover önizleme, geçersiz yerleşim uyarısı, tekrar tıklayınca taşıma, isteğe bağlı son 2 sn hedef kilidi | ✅ |
@@ -55,7 +55,7 @@ belirir, hedef blok parçalanır ve üstündeki herkes — ebe dahil — düşer
 | Türkçe / İngilizce arayüz, geçilebilir öğretici, Nasıl Oynanır | ✅ |
 | Özgün sentezlenmiş müzik ve efektler (Web Audio), ses seviyeleri, autoplay uyumlu | ✅ |
 | Rate limiting, Zod payload doğrulama, CORS, isim kontrolü, reconnect token, idempotent mesajlar | ✅ |
-| Vitest (120 test) + Playwright (21 E2E, bağımsız browser context'leri) + isteğe bağlı performans profili (`npm run profile`) | ✅ |
+| Vitest (142 test) + Playwright (21 E2E, bağımsız browser context'leri) + isteğe bağlı performans profili (`npm run profile`) | ✅ |
 | GitHub Actions: CI + GitHub Pages deploy · Render blueprint | ✅ |
 
 Hesap gerekmez; takma ad tarayıcıda saklanır. Lisanslı asset, ücretli API veya veritabanı kullanılmaz.
@@ -146,14 +146,17 @@ Test amaçlı farklı bir backend: `...?server=https://baska-sunucu.example.com`
    (ebe dahil). Komşu bloğa hâlâ basan kurtulur. Yıkılan bloklar geri gelmez.
 6. **Sudden Death:** maç tıkanırsa turlar kısalır, saldırılar büyür ve platformun kenarı **bir tur önceden turuncu ile
    duyurularak** küçülür. Son kalan kazanır; kalanların hepsi aynı anda düşerse **beraberlik**.
-7. **Final Düellosu:** son iki oyuncu son kalan sağlam blokta birlikte kalırsa normal tur başlamaz. 3-2-1-SAVAŞ!
+7. **Final Düellosu:** son iki oyuncu aynı blokta kalır ve o bloktan yürüyerek başka sağlam bloğa ulaşamazsa
+   (haritanın başka yerlerinde blok olsa bile) normal tur başlamaz; gizli hareket bitince bekleyen saldırıdan önce de
+   kontrol edilir. 3-2-1-SAVAŞ!
    ardından 30 saniye boyunca `SPACE`'e (mobilde **İT** butonuna) tek tek basarak rakibini kenara itersin. Rakibini
    bloktan düşüren anında kazanır; süre biterse geçerli basışı fazla olan kazanır, eşitse berabere. Basılı tutmak işe
    yaramaz; saniyede 15'ten fazla basış sayılmaz.
 
 **Kontroller:**
 - PC: `WASD`/oklar basılı tut = hareket · `Shift` = sprint · ebe: fareyle önizle, `R` = döndür, tıkla = yerleştir/taşı · `Q`/`E` veya sağ tık sürükle = kamerayı döndür · tekerlek veya ＋/－ = yakınlaştır.
-- Mobil: sağ alttaki joystick (başparmağın değdiği yerde belirir) = hareket · sol alttaki ⚡ = sprint · ebe: bloğa dokun, ↻ = döndür · Final: büyük **İT** butonu.
+- Mobil: sağ alttaki joystick (başparmağın değdiği yerde belirir) = hareket · sol alttaki ⚡ = sprint · ebe: bloğa dokun, ↻ = döndür, − / + = daha az / çok blok · Final: büyük **İT** butonu.
+- Ebe (PC): tık = yerleştir · `R` = döndür · `Z` / `X` (veya `−` / `+`) = daha az / çok blok (`Q`/`E` kamerayı döndürmeye devam eder).
 - Final Düellosu (PC): `SPACE` = it (her basış bir kez sayılır).
 
 Tüm denge değerleri (hızlar 2,2 / 2,7 / 3,2 blok/sn, sprint 1,5×, 3 sn stamina, tur süreleri, faz süreleri,
@@ -193,7 +196,7 @@ Ayrıntılar: [docs/SECURITY.md](docs/SECURITY.md).
 
 ## 🧪 Test sonuçları
 
-Son çalıştırma ([docs/TEST-REPORT.md](docs/TEST-REPORT.md)): **Vitest 120/120 ✅** (önceki 72 + 48 yeni), **Playwright 21/21 ✅**, production build ✅ (Polish Lab üretim paketinde yok).
+Son çalıştırma ([docs/TEST-REPORT.md](docs/TEST-REPORT.md)): **Vitest 142/142 ✅**, **Playwright 21/21 ✅**, production build ✅ (Polish Lab üretim paketinde yok).
 Yeni kapsam: çok bloklu hedefleme (her yön, tam blok sayısı, 300 rastgele haritada >10 000 çift), Kenarlardan düşme (gerçek
 istemcilerle tahmin = sunucu), ağırlıklı ebe seçimi (100 000 seçim × 7 oyuncu sayısı), Mobil Kontroller 2.0 (iki telefon,
 çoklu dokunma ile hedefleme), Final Düellosu (birim + 4 gerçek istemciyle ağ testi: sınır, tekrar/eskimiş mesaj, yeniden

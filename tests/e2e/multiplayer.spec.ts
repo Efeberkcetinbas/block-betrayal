@@ -46,6 +46,13 @@ test.describe('real online multiplayer (independent browser contexts)', () => {
         await destroyer.page.keyboard.press('KeyR');
         await expect(chip).not.toHaveText(before);
       }
+      // Flexible attacks: Z uses one block fewer (Q/E stay camera rotation), X one more.
+      const capEl = destroyer.page.getByTestId('attack-capacity');
+      const cap = Number(await capEl.getAttribute('data-cap'));
+      await destroyer.page.keyboard.press('KeyZ');
+      await expect(capEl).toHaveAttribute('data-count', String(cap - 1));
+      await destroyer.page.keyboard.press('KeyX');
+      await expect(capEl).toHaveAttribute('data-count', String(cap));
     }
     let placed = false;
     for (const [dx, dy] of [[0, 0], [0, 40], [30, -30], [-40, 20], [60, 60]]) {

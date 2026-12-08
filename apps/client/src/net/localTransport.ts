@@ -74,8 +74,8 @@ export class LocalTransport implements Transport {
         return p ? res(e.applyMoveInputs(LOCAL_ID, p.round, p.inputs)) : res('BAD_PAYLOAD');
       }
       case C2S.setTargets: {
-        const p = parse<{ round: number; anchor: [number, number] | null; rotation: number }>(targetSchema);
-        return p ? res(e.setTarget(LOCAL_ID, p.round, p.anchor, p.rotation)) : res('BAD_PAYLOAD');
+        const p = parse<{ round: number; anchor: [number, number] | null; rotation: number; cells?: [number, number][] }>(targetSchema);
+        return p ? res(e.setTarget(LOCAL_ID, p.round, p.anchor, p.rotation, p.cells)) : res('BAD_PAYLOAD');
       }
       case C2S.push: {
         const p = parse<{ duel: number; seq: number }>(pushSchema);

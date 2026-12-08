@@ -39,8 +39,8 @@ import { MapManager, type Board } from './MapManager';
 import { RoleManager } from './RoleManager';
 import { RoundManager } from './RoundManager';
 import { placeableType } from '../attacks';
-import { walkableCells } from '../rules';
 import { Duel, SHOWDOWN, type DuelResult } from '../showdown';
+import { reachableArea, supportingCell } from '../movement';
 import { exteriorCells } from '../movement';
 import { computeMoments, pickEffect, type DestructionEffectId } from '../presentation';
 import { StateSerializer } from './StateSerializer';
@@ -141,6 +141,8 @@ export class GameEngine {
   /** Evaluates closed press windows during FINAL_DUEL (not a phase timer; may only END the duel early via setPhase). */
   private duelTimer: TimerHandle | null = null;
   private botSeq = new Map<string, number>();
+  /** The Final Showdown can start at most once per match. */
+  private showdownDone = false;
 
   /** Effects used this match (rotation). Presentation only. */
   effectHistory: DestructionEffectId[] = [];
@@ -297,6 +299,7 @@ export class GameEngine {
     this.effectHistory = [];
     this.roles.reset(); // destroyer counters never carry over between matches
     this.duel = null;
+    this.showdownDone = false;
     this.stallRounds = 0;
     this.suddenDeathActive = false;
     this.suddenDeathRounds = 0;
@@ -359,11 +362,11 @@ export class GameEngine {
   }
 
   /** Destroyer places / moves / rotates / clears the attack until the movement time runs out. */
-  setTarget(id: string, round: number, anchor: Cell | null, rotation: number): ErrorCode | null {
+  setTarget(id: string, round: number, anchor: Cell | null, rotation: number, cells?: readonly Cell[]): ErrorCode | null {
     const err = this.movementCheck(id, round);
     if (err) return err;
     if (this.targetLockAt !== null && this.scheduler.now() >= this.targetLockAt && id === this.current!.destroyerId) return 'TARGET_LOCKED';
-    const res = this.current!.setTarget(id, anchor, rotation, this.board);
+    const res = this.current!.setTarget(id, anchor, rotation, this.board, cells);
     if (!res) this.sendPrivate(id);
     return res;
   }
@@ -586,6 +589,38 @@ export class GameEngine {
   private endMovement() {
     const cur = this.current!;
     const outcome = cur.finalize(this.board, this.rng, this.aliveIds());
+    // Final Showdown check when the secret movement ends, BEFORE the pending attack (and shrink) is
+    // applied: e.g. three on an isolated block and one walked off → no attack, straight to the duel.
+    const fell = new Set(outcome.reveal.fellDuringMove);
+    const remaining = this.aliveIds().filter((id) => !fell.has(id));
+    if (this.showdownReady(remaining, outcome.finals)) {
+      for (const [id, pos] of Object.entries(outcome.finals)) {
+        const m = this.members.get(id);
+        if (m) m.position = pos;
+      }
+      for (const id of fell) {
+        const m = this.members.get(id);
+        if (m) {
+          m.alive = false;
+          m.eliminatedRound = this.round;
+        }
+        const st = this.stats.get(id);
+        if (st) st.fellOffEdge++;
+      }
+      this.history.push({
+        round: this.round,
+        attackType: cur.attackType,
+        effect: null,
+        moments: [],
+        suddenDeath: cur.suddenDeath,
+        eliminated: [],
+        fellDuringMove: [...fell].sort(),
+        blocksDestroyed: 0,
+      });
+      this.brains.clear();
+      this.targetLockAt = null;
+      return this.beginShowdown();
+    }
     const destroyer = this.members.get(cur.destroyerId);
     this.destroyerHistory.push({
       round: cur.round,
@@ -696,21 +731,29 @@ export class GameEngine {
 
   // ───────────────────────────── Final Showdown ─────────────────────────────
 
-  /** Exactly two players alive, exactly one standing block, both of them on it. */
-  showdownReady(): boolean {
-    const alive = this.aliveIds();
-    if (alive.length !== 2) return false;
-    const cells = walkableCells(this.board);
-    if (cells.length !== 1) return false;
-    const [cx, cy] = cells[0];
-    return alive.every((id) => {
-      const p = this.members.get(id)!.position;
-      return !!p && Math.round(p[0]) === cx && Math.round(p[1]) === cy;
+  /**
+   * Final Showdown condition (server): exactly two players alive, both standing on the SAME block, and no
+   * other standing block reachable on foot from it (other, unreachable blocks elsewhere don't matter).
+   * `ids` / `positions` let the movement-end check use the post-movement state before the attack.
+   */
+  showdownReady(ids: readonly string[] = this.aliveIds(), positions?: Readonly<Record<string, Vec2>>): boolean {
+    return this.showdownCell(ids, positions) !== null;
+  }
+
+  private showdownCell(ids: readonly string[], positions?: Readonly<Record<string, Vec2>>): Cell | null {
+    if (this.showdownDone || ids.length !== 2) return null;
+    const cells = ids.map((id) => {
+      const p = positions?.[id] ?? this.members.get(id)?.position;
+      return p ? supportingCell(p[0], p[1], this.board) : null;
     });
+    const [a, b] = cells;
+    if (!a || !b || a[0] !== b[0] || a[1] !== b[1]) return null;
+    return reachableArea(this.board, a).length === 1 ? a : null;
   }
 
   private beginShowdown() {
-    const cell = walkableCells(this.board)[0];
+    const cell = this.showdownCell(this.aliveIds())!;
+    this.showdownDone = true;
     // Keep each player on the side they are already standing on (−x side = a).
     const [p, q] = this.aliveIds()
       .map((id) => ({ id, x: this.members.get(id)!.position![0] }))

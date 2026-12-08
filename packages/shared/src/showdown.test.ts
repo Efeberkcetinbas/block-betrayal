@@ -309,3 +309,107 @@ describe('Final Showdown in the engine', () => {
     expect(n.e.showdownReady()).toBe(false);
   });
 });
+
+/**
+ * Plays round 1, then (during ROUND_RESULT) leaves exactly the `keep` blocks standing and puts the given
+ * players at the given positions (everyone else eliminated).
+ */
+function arrange(e: GameEngine, sched: Sched, keep: string[], at: Record<string, [number, number]>) {
+  e.startMatch('h0');
+  sched.until(() => e.phase === 'ROUND_RESULT');
+  const k = new Set(keep);
+  e.board.holes.clear();
+  for (let x = 0; x < e.board.size; x++) for (let y = 0; y < e.board.size; y++) if (!k.has(`${x},${y}`)) e.board.holes.add(`${x},${y}`);
+  for (const m of e.members.values()) {
+    const pos = at[m.id];
+    m.alive = !!pos;
+    m.eliminatedRound = pos ? null : 1;
+    m.position = pos ?? null;
+  }
+}
+const nextPhase = (e: GameEngine, sched: Sched) => {
+  sched.until(() => e.phase !== 'ROUND_RESULT');
+  return e.phase;
+};
+
+describe('Final Showdown trigger: reachability, not the number of blocks (Final Showdown fix)', () => {
+  it('scenario 1: last block on the map, both on it → showdown', () => {
+    const { e, sched } = setup();
+    arrange(e, sched, ['3,3'], { h0: [2.8, 3], h1: [3.2, 3] });
+    expect(nextPhase(e, sched)).toBe('FINAL_COUNTDOWN');
+  });
+
+  it('scenario 2: five blocks left, but the duel block is cut off from the others → showdown on THAT block', () => {
+    const { e, sched, pub } = setup();
+    arrange(e, sched, ['1,1', '5,5', '5,6', '6,5', '3,3'], { h0: [2.8, 3], h1: [3.2, 3] });
+    expect(nextPhase(e, sched)).toBe('FINAL_COUNTDOWN');
+    expect(pub[pub.length - 1].showdown!.cell).toEqual([3, 3]);
+    expect(e.board.holes.has('1,1')).toBe(false); // the other blocks are untouched
+  });
+
+  it('scenario 3: a reachable neighbour (orthogonal OR diagonal — corners are walkable) → normal round', () => {
+    for (const extra of ['4,3', '3,4', '2,3', '4,4', '2,2']) {
+      const { e, sched } = setup();
+      arrange(e, sched, ['3,3', extra], { h0: [2.8, 3], h1: [3.2, 3] });
+      expect(nextPhase(e, sched)).toBe('ROLE_ASSIGNMENT');
+    }
+  });
+
+  it('scenario 4: two players on two different isolated blocks → normal round', () => {
+    const { e, sched } = setup();
+    arrange(e, sched, ['1,1', '5,5'], { h0: [1, 1], h1: [5, 5] });
+    expect(nextPhase(e, sched)).toBe('ROLE_ASSIGNMENT');
+  });
+
+  it('scenario 5: three players on the same isolated block → normal round (no 2-player showdown)', () => {
+    const { e, sched } = setup({ humans: 3 });
+    arrange(e, sched, ['3,3'], { h0: [2.8, 3], h1: [3.2, 3], h2: [3, 3.2] });
+    expect(nextPhase(e, sched)).toBe('ROLE_ASSIGNMENT');
+  });
+
+  it('checked when the secret movement ends, BEFORE the pending attack: 3 on an isolated block, one walks off → duel, no destruction', () => {
+    const { e, sched, pub } = setup({ humans: 3 });
+    arrange(e, sched, ['3,3', '0,0'], { h0: [2.8, 3], h1: [3.2, 3], h2: [3, 3.2] });
+    sched.until(() => e.phase === 'MOVEMENT');
+    const round = e.round;
+    // h2 walks off the block (down) during the secret movement; the attack is pending.
+    let seq = 0;
+    for (let i = 0; i < 30 && e.phase === 'MOVEMENT'; i++) {
+      sched.run(50);
+      e.applyMoveInputs('h2', round, [{ s: ++seq, x: 0, y: 1, r: false }]);
+    }
+    sched.until(() => e.phase !== 'MOVEMENT');
+    expect(e.phase).toBe('FINAL_COUNTDOWN');
+    expect(e.members.get('h2')!.alive).toBe(false);
+    expect(e.board.holes.has('3,3')).toBe(false); // the duel block was NOT destroyed by the pending attack
+    expect(e.board.holes.has('0,0')).toBe(false);
+    const s = pub[pub.length - 1];
+    expect(s.destruction).toBeNull();
+    expect(new Set([s.showdown!.a, s.showdown!.b])).toEqual(new Set(['h0', 'h1']));
+    expect(e.history[e.history.length - 1]).toMatchObject({ round, blocksDestroyed: 0, fellDuringMove: ['h2'] });
+  });
+
+  it('Edge Falling OFF: the loser is still pushed off the block', () => {
+    const { e, sched, pub } = setup();
+    e.updateSettings('h0', { edgeFalling: false });
+    arrange(e, sched, ['3,3', '0,6'], { h0: [2.8, 3], h1: [3.2, 3] });
+    expect(nextPhase(e, sched)).toBe('FINAL_COUNTDOWN');
+    sched.until(() => e.phase === 'FINAL_DUEL');
+    let seq = 0;
+    while (e.phase === 'FINAL_DUEL') {
+      for (let i = 0; i < 3; i++) e.push('h1', e.matchId, ++seq);
+      sched.run(SHOWDOWN.windowMs);
+    }
+    expect(pub[pub.length - 1].showdown!.result).toEqual({ winnerId: 'h1', reason: 'push' });
+    expect(e.members.get('h0')!.alive).toBe(false);
+    expect(e.settings.edgeFalling).toBe(false);
+  });
+
+  it('starts at most once per match', () => {
+    const { e, sched } = setup();
+    arrange(e, sched, ['3,3'], { h0: [2.8, 3], h1: [3.2, 3] });
+    expect(nextPhase(e, sched)).toBe('FINAL_COUNTDOWN');
+    expect(e.showdownReady()).toBe(false); // already used in this match, even though the condition still holds
+  });
+});
+

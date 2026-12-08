@@ -30,7 +30,8 @@ npm run measure:server       # server tick time + bytes per client
 ## Non-negotiable invariants
 1. **Server-authoritative.** Never trust client positions, deaths, roles, scores or winners. Clients only send
    movement INPUTS (`move:input` — seq, direction ≤ 1, sprint flag), the destroyer's attack placement
-   (`targets` event: `{round, anchor, rotation}` — the server resolves the cells), and lobby actions.
+   (`target:set`: `{round, anchor, rotation, cells?}` — the server validates the chosen cells with the shared
+   `resolveAttack`; without `cells` it uses the standing blocks of the shape), and lobby actions.
    Positions are always computed with the shared `stepMovement`; input count is capped by real time (anti speed-hack).
 2. **Secrets never leave the server early.** All payloads come from `StateSerializer` / `GameEngine.moveSnapshot`:
    - public: no destroyer identity before `GAME_OVER`; no live positions during `MOVEMENT` (start positions only);
@@ -56,8 +57,10 @@ npm run measure:server       # server tick time + bytes per client
     Client prediction and server must use the same physics; movement state is quantized (1e-5) inside `stepMovement`.
 12. Round flow: `ROLE_ASSIGNMENT` (observe, nobody moves) → `MOVEMENT` → `FREEZE` → `REVEAL` → `DANGER` →
     `COLLAPSE` → `ROUND_RESULT`. Sudden-death shrink is announced one round before it collapses; never eliminate
-    anyone at random. **Final Showdown** (exactly 2 alive, exactly 1 standing block, both on it) is checked at the
-    start of the next round BEFORE the destroyer pick / attack draw / fallback and before the hard-limit draw:
+    anyone at random. **Final Showdown** (exactly 2 alive, both on the SAME block, and no other standing block
+    reachable on foot from it — 8-neighbour reachability, because corners are walkable with the foot radius; other
+    unreachable blocks may exist) is checked at round transitions BEFORE the destroyer pick / attack draw and before
+    the hard-limit draw, and when the secret movement ends BEFORE the pending attack/shrink is applied; once per match:
     `FINAL_COUNTDOWN → FINAL_DUEL → FINAL_RESULT → GAME_OVER` (no destroyer, no targeting, no movement). The client
     only sends `final:push {duel, seq}`; the shared `Duel` model (`showdown.ts`) counts presses in fixed server-time
     windows with the cap from `GameBalanceConfig.showdown` (same for keyboard and touch). Never claim macro detection.
@@ -71,9 +74,11 @@ npm run measure:server       # server tick time + bytes per client
 15. Moments are computed only on the server, published at `ROUND_RESULT`, never name the destroyer.
 16. The Polish Lab is dev/test-only (`LAB_ENABLED`); never make it reachable in production builds.
 17. Assets: everything is procedural. If you ever add an external asset, document its licence in README.
-18. **Attacks are exact-size.** A placement is valid only if every cell is on the board and standing
-    (`resolveAttack`); client preview (`pickPlacement`), Lab and server use the same shared functions. The server
-    falls back to a smaller shape before publishing the type if nothing fits (`placeableType`).
+18. **Flexible attacks: the attack size is a MAXIMUM.** A target is 1 … `attackSize(type)` distinct, on-board,
+    standing blocks inside the shape footprint at (anchor, rotation); the anchor may overhang the board by one.
+    Client preview/click (`pickPlacement` with the chosen count), Lab, bots and server use the same `resolveAttack`;
+    the preview, the server's set and the destroyed blocks are identical. Effects run on `destruction.targets` only.
+    Destroyer keys: R rotate, **Z/X** (also −/+) fewer/more blocks (Q/E stay camera rotation); mobile − / + buttons.
 19. **Edge Falling** (`settings.edgeFalling`, default ON; missing = ON): OFF adds the map's ORIGINAL exterior as a
     barrier in `stepMovement` (client + server build it the same way). Never put barriers around destroyed blocks.
 20. **Destroyer selection** is weighted random (`RoleManager`, `GameBalanceConfig.roles`): never round-robin, never

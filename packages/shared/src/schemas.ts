@@ -62,7 +62,20 @@ export const moveBatchSchema = z
   .object({ round: roundSchema, inputs: z.array(moveInputSchema).min(1).max(MOVE_CONFIG.maxInputsPerMessage) })
   .strict();
 
-export const targetSchema = z.object({ round: roundSchema, anchor: cellSchema.nullable(), rotation: z.number().int().min(0).max(3) }).strict();
+/** Shape anchor: may overhang the board by one (a shape around an edge block); the cells must be on the board. */
+const anchorCoord = z.number().int().min(-1).max(16);
+/**
+ * Target placement (Flexible Attack System): `cells` = the blocks to destroy (1 … attack capacity,
+ * inside the shape footprint at anchor/rotation). Omitted `cells` = every standing footprint block.
+ */
+export const targetSchema = z
+  .object({
+    round: roundSchema,
+    anchor: z.tuple([anchorCoord, anchorCoord]).nullable(),
+    rotation: z.number().int().min(0).max(3),
+    cells: z.array(cellSchema).min(1).max(5).optional(),
+  })
+  .strict();
 
 /** One Final Showdown press. `duel` = match id (stale messages from an earlier match are rejected). */
 export const pushSchema = z.object({ duel: z.number().int().nonnegative(), seq: z.number().int().positive().max(1_000_000) }).strict();

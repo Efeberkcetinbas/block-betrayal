@@ -113,13 +113,13 @@ export class RoundManager {
   }
 
   /** The destroyer places (or clears, with anchor = null) their attack. Full replacement → idempotent. */
-  setTarget(id: string, anchor: Cell | null, rotation: number, board: BoardInfo): ErrorCode | null {
+  setTarget(id: string, anchor: Cell | null, rotation: number, board: BoardInfo, cells?: readonly Cell[]): ErrorCode | null {
     if (id !== this.destroyerId) return 'NOT_DESTROYER';
     if (anchor === null) {
       this.target = null;
       return null;
     }
-    const res = resolveAttack(this.attackType, anchor, rotation, board);
+    const res = resolveAttack(this.attackType, anchor, rotation, board, cells);
     if (!res.ok) return 'INVALID_TARGET';
     this.target = { anchor: [anchor[0], anchor[1]], rotation, cells: res.cells };
     return null;
@@ -139,10 +139,13 @@ export class RoundManager {
       else standing[id] = [s.x, s.y];
     }
     let autoTarget = false;
-    // Re-resolve against the final board; a missing target becomes a random valid placement.
-    let cells = this.target ? (resolveAttack(this.attackType, this.target.anchor, this.target.rotation, board) as { ok: boolean; cells?: Cell[] }).cells ?? [] : [];
+    // Exactly the blocks the destroyer chose (still standing); a missing target becomes a random
+    // placement that uses the full capacity whenever one exists (same strength as before).
+    let cells = this.target ? this.target.cells.filter(([x, y]) => !board.holes.has(`${x},${y}`)) : [];
     if (!cells.length) {
-      const options = validPlacements(this.attackType, board);
+      const all = validPlacements(this.attackType, board);
+      const most = all.reduce((m, p) => Math.max(m, p.cells.length), 0);
+      const options = all.filter((p) => p.cells.length === most);
       if (options.length) {
         const pick = options[rng(options.length)];
         this.target = pick;

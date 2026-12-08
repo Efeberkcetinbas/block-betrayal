@@ -61,59 +61,109 @@ export function attackCells(type: AttackType, anchor: Cell, rotation: number): C
   });
 }
 
-export type AttackCheck = { ok: true; cells: Cell[] } | { ok: false; reason: 'OUT_OF_BOUNDS' | 'NOT_STANDING' };
+export type AttackReason = 'OUT_OF_BOUNDS' | 'NOT_STANDING' | 'EMPTY' | 'TOO_MANY' | 'DUPLICATE' | 'OUTSIDE_SHAPE';
+export type AttackCheck = { ok: true; cells: Cell[] } | { ok: false; reason: AttackReason };
+
+const onBoard = ([x, y]: Cell, board: BoardInfo) => Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < board.size && y < board.size;
+const standingCell = (c: Cell, board: BoardInfo) => onBoard(c, board) && !board.holes.has(`${c[0]},${c[1]}`);
+
+/** The standing, on-board cells of a shape's footprint (destroyed / off-board cells are skipped). */
+export function standingFootprint(type: AttackType, anchor: Cell, rotation: number, board: BoardInfo): Cell[] {
+  return attackCells(type, anchor, rotation).filter((c) => standingCell(c, board));
+}
 
 /**
- * THE validation used by client preview, client click, server and bots: every cell of the shape
- * must be on the board AND still standing — an attack always destroys exactly `attackSize(type)`
- * blocks. (Before the Gameplay Refinement update a placement was accepted as soon as ONE cell was
- * standing, so e.g. a "double" next to a hole was shown and accepted as a one-block attack.)
+ * THE target validation used by client preview, client click, server, Lab and bots (Flexible Attack System).
+ *
+ * The attack type sets the shape and the MAXIMUM number of blocks (`attackSize`), not a required count:
+ * a target is any set of 1 … attackSize distinct, on-board, standing blocks that all lie inside the
+ * shape's footprint at (anchor, rotation). Destroyed or off-board footprint cells are simply not part of
+ * the target, and the destroyer may deliberately pick fewer blocks than the capacity.
+ * Without `cells` the target is every standing footprint cell (bots, auto-target, old clients).
  */
-export function resolveAttack(type: AttackType, anchor: Cell, rotation: number, board: BoardInfo): AttackCheck {
-  const cells = attackCells(type, anchor, rotation);
-  if (cells.some(([x, y]) => x < 0 || y < 0 || x >= board.size || y >= board.size)) return { ok: false, reason: 'OUT_OF_BOUNDS' };
-  if (cells.some(([x, y]) => board.holes.has(`${x},${y}`))) return { ok: false, reason: 'NOT_STANDING' };
-  return { ok: true, cells };
+export function resolveAttack(type: AttackType, anchor: Cell, rotation: number, board: BoardInfo, cells?: readonly Cell[]): AttackCheck {
+  const footprint = attackCells(type, anchor, rotation);
+  if (cells === undefined) {
+    const standing = footprint.filter((c) => standingCell(c, board));
+    return standing.length ? { ok: true, cells: standing } : { ok: false, reason: 'NOT_STANDING' };
+  }
+  if (cells.length === 0) return { ok: false, reason: 'EMPTY' };
+  if (cells.length > attackSize(type)) return { ok: false, reason: 'TOO_MANY' };
+  const keys = new Set(cells.map((c) => `${c[0]},${c[1]}`));
+  if (keys.size !== cells.length) return { ok: false, reason: 'DUPLICATE' };
+  if (cells.some((c) => !onBoard(c, board))) return { ok: false, reason: 'OUT_OF_BOUNDS' };
+  if (cells.some((c) => board.holes.has(`${c[0]},${c[1]}`))) return { ok: false, reason: 'NOT_STANDING' };
+  const fp = new Set(footprint.map((c) => `${c[0]},${c[1]}`));
+  if ([...keys].some((k) => !fp.has(k))) return { ok: false, reason: 'OUTSIDE_SHAPE' };
+  return { ok: true, cells: cells.map((c) => [c[0], c[1]] as const) };
 }
 
 export interface Placement {
   anchor: Cell;
   rotation: number;
+  /** The blocks this placement destroys (standing footprint cells, trimmed to the chosen count). */
   cells: Cell[];
 }
 
-/** Every valid placement of `type` that covers `cell` (any anchor, any rotation). */
-export function placementsContaining(type: AttackType, cell: Cell, board: BoardInfo): Placement[] {
+/**
+ * The `count` standing footprint blocks closest to the pointed block (always included): with a
+ * smaller count the destroyer gets a smaller part of the same shape around the block they point at.
+ */
+function trimAround(standing: Cell[], cell: Cell, count: number): Cell[] {
+  return standing
+    .map((c, i) => ({ c, i, d: (c[0] - cell[0]) ** 2 + (c[1] - cell[1]) ** 2 }))
+    .sort((a, b) => a.d - b.d || a.i - b.i)
+    .slice(0, Math.max(1, count))
+    .map((e) => e.c);
+}
+
+/**
+ * Every distinct target of `type` that contains the pointed (standing) block: all anchors and rotations
+ * whose footprint covers it, each reduced to its standing cells and then to `count` blocks (default =
+ * the full capacity). De-duplicated by the resulting block set; only the largest sets are kept.
+ */
+export function placementsContaining(type: AttackType, cell: Cell, board: BoardInfo, count = attackSize(type)): Placement[] {
+  if (!standingCell(cell, board)) return [];
   const out: Placement[] = [];
   const seen = new Set<string>();
   const shape = SHAPES[type];
+  const n = Math.max(1, Math.min(attackSize(type), count));
   for (let r = 0; r < ROTATIONS[type]; r++)
     for (const off of shape) {
       // Put shape cell `off` (after rotation) on the pointed block → that gives the anchor.
       const [dx, dy] = rot(off, r);
       const anchor: Cell = [cell[0] - dx, cell[1] - dy];
-      const res = resolveAttack(type, anchor, r, board);
-      if (!res.ok) continue;
-      const key = res.cells
+      const cells = trimAround(standingFootprint(type, anchor, r, board), cell, n);
+      const key = cells
         .map((c) => `${c[0]},${c[1]}`)
         .sort()
         .join('|');
       if (seen.has(key)) continue;
       seen.add(key);
-      out.push({ anchor, rotation: r, cells: res.cells });
+      out.push({ anchor, rotation: r, cells });
     }
-  return out;
+  // Offer only the largest achievable sets (up to `count`): near holes / edges as many blocks as fit;
+  // using fewer on purpose is the job of the count control, not of R.
+  const most = out.reduce((m, p) => Math.max(m, p.cells.length), 0);
+  return out.filter((p) => p.cells.length === most);
 }
 
 /**
- * Pointer-aware placement: among the valid placements that cover the pointed block, prefer the one
+ * Pointer-aware target choice: among the targets that contain the pointed block, prefer the one
  * whose centre is closest to the exact pointer position (`point` = fractional grid coordinates), so
- * pointing at the left half of a block selects it together with its LEFT neighbour, the top half with
- * the upper one, a corner picks that 2×2 square, and so on. `cycle` (R key / rotate button) steps
- * through the other valid placements. Returns null only if no valid placement covers the block.
+ * pointing at the left half of a block selects it together with its LEFT neighbour, and so on.
+ * `cycle` (R key / rotate button) steps through the other options; `count` (Z/X, −/+) is how many
+ * blocks the destroyer wants to use (1 … attackSize). Null only when the pointed block is not standing.
  */
-export function pickPlacement(type: AttackType, cell: Cell, point: readonly [number, number] | null, board: BoardInfo, cycle = 0): (Placement & { index: number; options: number }) | null {
-  const options = placementsContaining(type, cell, board);
+export function pickPlacement(
+  type: AttackType,
+  cell: Cell,
+  point: readonly [number, number] | null,
+  board: BoardInfo,
+  cycle = 0,
+  count = attackSize(type),
+): (Placement & { index: number; options: number }) | null {
+  const options = placementsContaining(type, cell, board, count);
   if (!options.length) return null;
   const px = point ? point[0] : cell[0];
   const py = point ? point[1] : cell[1];
@@ -124,7 +174,8 @@ export function pickPlacement(type: AttackType, cell: Cell, point: readonly [num
     const cy = p.cells.reduce((a, c) => a + c[1], 0) / p.cells.length;
     // Orientation tie-break for symmetric shapes (triple / diagonal centred on the block).
     const align = p.cells.reduce((a, c) => a + Math.abs((c[0] - cell[0]) * ox + (c[1] - cell[1]) * oy), 0) / p.cells.length;
-    return -Math.hypot(cx - px, cy - py) + 0.25 * align;
+    // Prefer using more of the chosen count, then the pointer position.
+    return p.cells.length * 10 - Math.hypot(cx - px, cy - py) + 0.25 * align;
   };
   const ranked = options
     .map((p) => ({ p, s: score(p) }))
@@ -133,7 +184,10 @@ export function pickPlacement(type: AttackType, cell: Cell, point: readonly [num
   return { ...ranked[index].p, index, options: ranked.length };
 }
 
-/** Smaller attack used when a type has no valid placement left on the board. */
+/**
+ * Smaller attack used when a type has no valid placement left on the board. With flexible targets a
+ * placement only needs one standing block, so this only matters on an empty board.
+ */
 const FALLBACK: Record<AttackType, AttackType | null> = { square: 'triple', cross: 'triple', triple: 'double', diagonal: 'double', double: 'single', single: null };
 
 /** The attack type actually playable on this board: `type`, or the next smaller one that fits. */
@@ -155,11 +209,15 @@ export function pickWeighted<T extends string>(weights: Record<T, number>, rng: 
   return entries.find(([, w]) => w > 0)![0];
 }
 
-/** Every valid (anchor, rotation) for a shape on the current board. */
+/**
+ * Every (anchor, rotation) of a shape that hits at least one standing block, with the blocks it would
+ * destroy. Anchors may lie off the board (a shape can overhang the edge), so isolated / edge blocks are
+ * reachable with every shape.
+ */
 export function validPlacements(type: AttackType, board: BoardInfo): Placement[] {
   const out: Placement[] = [];
-  for (let y = 0; y < board.size; y++)
-    for (let x = 0; x < board.size; x++)
+  for (let y = -1; y <= board.size; y++)
+    for (let x = -1; x <= board.size; x++)
       for (let r = 0; r < ROTATIONS[type]; r++) {
         const res = resolveAttack(type, [x, y], r, board);
         if (res.ok) out.push({ anchor: [x, y], rotation: r, cells: res.cells });

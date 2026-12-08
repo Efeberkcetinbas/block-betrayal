@@ -129,15 +129,18 @@ describe('attack shapes', () => {
     expect(ROTATIONS.single).toBe(1);
     expect(ROTATIONS.cross).toBe(1);
   });
-  it('rejects placements outside the board or entirely on holes', () => {
+  it('flexible targets: the shape is a maximum; placements only need one standing block on the board', () => {
     expect(resolveAttack('single', [1, 1], 0, board()).ok).toBe(true);
-    expect(resolveAttack('single', [1, 1], 0, board(5, ['1,1']))).toMatchObject({ ok: false });
-    expect(resolveAttack('cross', [0, 0], 0, board())).toMatchObject({ ok: false }); // arms leave the board
-    expect(resolveAttack('cross', [2, 2], 0, board()).ok).toBe(true);
-    expect(resolveAttack('square', [4, 4], 0, board()).ok).toBe(false);
-    // Exact size: a placement touching a destroyed block is invalid (no more one-block "doubles").
-    expect(resolveAttack('double', [1, 1], 0, board(5, ['2,1']))).toMatchObject({ ok: false, reason: 'NOT_STANDING' });
-    expect(resolveAttack('double', [1, 1], 0, board(5, ['1,1']))).toMatchObject({ ok: false });
+    expect(resolveAttack('single', [1, 1], 0, board(5, ['1,1']))).toMatchObject({ ok: false, reason: 'NOT_STANDING' });
+    // Arms leaving the board are simply not part of the target.
+    expect(resolveAttack('cross', [0, 0], 0, board())).toMatchObject({ ok: true, cells: [[0, 0], [1, 0], [0, 1]] });
+    expect(resolveAttack('cross', [2, 2], 0, board())).toMatchObject({ ok: true });
+    expect(resolveAttack('square', [4, 4], 0, board())).toMatchObject({ ok: true, cells: [[4, 4]] });
+    // A double next to a destroyed block destroys the one standing block.
+    expect(resolveAttack('double', [1, 1], 0, board(5, ['2,1']))).toMatchObject({ ok: true, cells: [[1, 1]] });
+    // Entirely off the board or entirely destroyed: invalid.
+    expect(resolveAttack('double', [1, 1], 0, board(5, ['1,1', '2,1']))).toMatchObject({ ok: false });
+    expect(resolveAttack('single', [-1, 0], 0, board())).toMatchObject({ ok: false });
   });
   it('validPlacements only lists legal placements', () => {
     for (const type of ATTACK_TYPES) {
@@ -394,7 +397,10 @@ describe('GameEngine (deterministic)', () => {
       const last = pub[pub.length - 1];
       if (last.phase === 'ROLE_ASSIGNMENT' && last.suddenDeath && !sawSd) {
         sawSd = true;
-        expect(last.attackType).not.toBe('single');
+        // Big attacks: whatever was drawn has weight in the sudden-death table for this many players
+        // (with 2 alive the duel table deliberately allows single, so "not single" was never guaranteed).
+        const w = last.aliveCount <= 2 ? GameBalanceConfig.attacks.suddenDeathDuelWeights : GameBalanceConfig.attacks.suddenDeathWeights;
+        expect(w[last.attackType]).toBeGreaterThan(0);
         expect(last.shrink.length).toBeGreaterThan(0); // announced before anyone moves
       }
       if (last.phase === 'MOVEMENT' && last.suddenDeath) expect(e.current!.moveSeconds).toBe(GameBalanceConfig.roundTime.suddenDeathSeconds);

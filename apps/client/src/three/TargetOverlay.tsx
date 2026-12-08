@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { pickPlacement, resolveAttack, type Cell } from '@bb/shared';
+import { pickPlacement, type Cell } from '@bb/shared';
 import { useGame } from '../store/game';
 import { cellToWorld } from './coords';
 
@@ -12,8 +12,8 @@ const bigFrame = new THREE.RingGeometry(0.52, 0.6, 4, 1).rotateZ(Math.PI / 4).ro
 const xBar = new THREE.PlaneGeometry(0.62, 0.08).rotateX(-Math.PI / 2);
 const beamGeo = new THREE.CylinderGeometry(0.04, 0.04, 2.4, 6);
 const mk = (color: string, opacity: number) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, toneMapped: false });
-const previewMat = mk('#ff6060', 0.32);
-const previewEdge = mk('#ffd0d0', 0.95);
+const previewMat = mk('#ff2a2a', 0.48);
+const previewEdge = mk('#ff5a5a', 0.95);
 const invalidMat = mk('#8a8a98', 0.3);
 const invalidEdge = mk('#c9c9d6', 0.8);
 const xMat = mk('#e0e0ea', 0.85);
@@ -34,6 +34,8 @@ export function TargetOverlay({ size }: { size: number }) {
   const aimCycle = useGame((s) => s.aimCycle);
   const hoverPoint = useGame((s) => s.hoverPoint);
   const confirmAt = useGame((s) => s.targetConfirmAt);
+  useGame((s) => s.aimCount);
+  const aimN = useGame.getState().aimN();
   if (!room) return null;
   const phase = room.phase;
   const showShrink = room.shrink.length > 0 && ['ROLE_ASSIGNMENT', 'MOVEMENT', 'FREEZE', 'REVEAL'].includes(phase);
@@ -43,14 +45,12 @@ export function TargetOverlay({ size }: { size: number }) {
   let placed: Cell[] = [];
   let preview: { cells: Cell[]; valid: boolean } | null = null;
   if (destroyer && (phase === 'MOVEMENT' || phase === 'FREEZE' || phase === 'REVEAL')) {
+    // Exactly the blocks that will be destroyed: the draft while moving (sent as-is), then the server's set.
     const t = phase === 'MOVEMENT' ? draftTarget : priv.target;
-    if (t) {
-      const r = resolveAttack(priv.attackType!, t.anchor, t.rotation, board);
-      placed = r.ok ? r.cells : [];
-    }
+    if (t) placed = t.cells.filter(([x, y]) => !board.holes.has(`${x},${y}`));
     if (phase === 'MOVEMENT' && hover && !board.holes.has(`${hover[0]},${hover[1]}`)) {
-      // Exactly what a click would place (shared pickPlacement / resolveAttack, same as the server).
-      const pick = pickPlacement(priv.attackType!, hover, hoverPoint, board, aimCycle);
+      // Exactly what a click would place (shared pickPlacement, same validation as the server).
+      const pick = pickPlacement(priv.attackType!, hover, hoverPoint, board, aimCycle, aimN);
       preview = pick ? { cells: pick.cells, valid: true } : { cells: [hover], valid: false };
     }
   }

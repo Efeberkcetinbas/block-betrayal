@@ -1,3 +1,87 @@
+# Update 2 — Final Showdown trigger & Flexible Attack System (2026-12-08)
+
+Only these two changes; everything else (multiplayer, effects, sounds, mobile controls, balance values) is unchanged.
+
+## Final Showdown: reachability instead of "one block left"
+
+**New condition (server, `GameEngine.showdownReady`)** — all three together:
+1. exactly two players alive;
+2. both stand on the **same** block (`supportingCell` = the standing block that supports the position);
+3. no other standing block is **reachable on foot** from it (`reachableArea(...).length === 1`).
+
+Other blocks elsewhere on the map do not matter. Reachability uses the **8 surrounding blocks**: the foot radius lets a
+player cross a shared corner between two diagonal blocks without falling (verified with `stepMovement`: walking from
+(2,2) to (3,3) on a board where only those two stand succeeds at 45° and even at 1 : 0.7). A 4-neighbour check would
+have started duels on blocks the players can actually walk off.
+
+**When it is checked:** at every round transition (after the destruction / round result and at round start) BEFORE the
+destroyer pick, the attack draw and the hard-limit draw; and when the secret movement ends, BEFORE the pending attack
+and shrink are applied (e.g. three players on an isolated block, one walks off → no attack, straight to the duel; the
+walker is eliminated, the duel block is not destroyed). The showdown starts **at most once per match**. The duel itself
+(30 s, SPACE / PUSH, windows, cap, tie rules) is unchanged and is fought on the players' block; it does not use movement,
+so Edge Falling OFF does not stop the push-off. The camera frames only the duel block while other blocks may remain.
+
+Scenarios 1–5 from the request are unit tests (`showdown.test.ts`: last block, isolated block among others,
+orthogonal *and* diagonal neighbour → normal round, two different islands → normal, three on one island → normal),
+plus the movement-end case, Edge Falling OFF, once-per-match, and a 3-client network test (`flexible.test.ts`).
+
+## Flexible Attack System
+
+**Real root cause (source):** `resolveAttack` in `packages/shared/src/attacks.ts` rejected every placement in which a
+single footprint cell was off the board or destroyed (`OUT_OF_BOUNDS` / `NOT_STANDING`) — this exactness was introduced
+in the previous update's P0 fix. On top of that `placementsContaining` / `pickPlacement` only listed such full
+placements (so an isolated block had **zero** options → "no valid area"), the target payload was only
+`{round, anchor, rotation}` (the server could not receive a deliberately smaller set), and `placeableType` replaced the
+drawn type when no full placement existed.
+
+**New rule** (one shared function for client preview, client click, Lab, bots and server):
+`resolveAttack(type, anchor, rotation, board, cells?)` accepts 1 ≤ cells ≤ `attackSize(type)` — single 1, double 1–2,
+triple/diagonal 1–3, square 1–4, cross 1–5 — distinct, on the board, standing, and **inside the shape footprint** at
+(anchor, rotation). Blocks far apart that the shape cannot cover are refused (`OUTSIDE_SHAPE`); duplicates
+(`DUPLICATE`), too many (`TOO_MANY`), empty, off-board and destroyed blocks are refused. The anchor may overhang the board
+by one, so edge and corner blocks are reachable with every shape. Unused capacity is not carried over. Without `cells`
+(bots, auto-target, old clients) the target is the standing part of the shape. The auto-target (destroyer chose
+nothing) uses the placement with the most standing blocks, as strong as before.
+
+**Controls:** the pointed block is always part of the target; R cycles the options (unchanged). **Z / X** (also `−` / `+`)
+use one block fewer / more — Q/E already rotate the camera, so they were kept. Mobile: − / + buttons with `n/k` next to
+the ↻ button. The destroyer panel shows `ATTACK CAPACITY: k · SELECTED BLOCKS: n/k`. For the chosen count the preview
+offers the largest achievable set (near holes as many blocks as fit; on an isolated block that block). Valid blocks are
+drawn in red; the client sends exactly the previewed cells, the server stores exactly those, and exactly those are
+destroyed (network test: the third block of a triple stays). Effects already run on `destruction.targets`, so a 1-block
+triple shows its lightning / meteor / laser only on that block (the Lab test runs all 11 effects on single targets).
+
+Tests: `targeting.test.ts` (17 — examples 1–5, every count of square/cross, all refusal reasons, and client pick ==
+server set over random boards × all shapes × every count), `flexbots.test.ts` (bots hit an isolated player with
+double/triple/square/cross), `flexible.test.ts` (3 network tests: triple with 1 and 2 chosen blocks seen identically by
+all clients, isolated double + every refusal, shape overhanging the edge), e2e: Lab Z/X capacity with server == preview,
+two-phone − button, desktop Z/X.
+
+## Bot simulation (3000 matches each, previous release 2edbea0 vs this update, same fixed simulator)
+
+| Config | Avg match | Avg rounds | Elims / round | Rounds w/o elim | Draws | Final Showdown | Showdown draws |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| classic 2 | 1:19 → 1:09 | 6.5 → 5.6 | 0.16 → 0.18 | 84.6% → 82.1% | 3.6% → 0.8% | 0.4% → 1.2% | 0.0% → 0.0% |
+| classic 3 | 1:44 → 1:43 | 8.5 → 8.3 | 0.24 → 0.24 | 78.5% → 77.5% | 5.2% → 0.8% | 0.8% → 2.0% | 0.0% → 0.4% |
+| classic 4 | 2:13 → 2:16 | 10.1 → 10.2 | 0.30 → 0.29 | 74.2% → 74.6% | 6.8% → 4.0% | 1.6% → 5.6% | 0.0% → 0.4% |
+| classic 6 | 3:09 → 3:07 | 13.9 → 13.6 | 0.37 → 0.36 | 71.5% → 71.2% | 10.0% → 2.8% | 2.4% → 6.8% | 0.0% → 0.4% |
+| classic 8 | 3:54 → 3:54 | 16.3 → 16.1 | 0.44 → 0.43 | 68.3% → 68.0% | 13.2% → 5.2% | 0.8% → 9.2% | 0.0% → 0.8% |
+| classic 10 | 4:38 → 4:37 | 18.7 → 18.5 | 0.49 → 0.49 | 67.9% → 66.3% | 10.8% → 7.6% | 0.4% → 4.4% | 0.0% → 0.0% |
+| mixed 2 | 0:48 → 0:51 | 3.9 → 4.1 | 0.26 → 0.25 | 74.3% → 75.6% | 2.0% → 1.2% | 0.4% → 0.4% | 0.0% → 0.0% |
+| mixed 3 | 1:05 → 1:02 | 5.3 → 4.9 | 0.39 → 0.41 | 68.0% → 64.8% | 3.6% → 3.2% | 0.0% → 2.8% | 0.0% → 0.0% |
+| mixed 4 | 1:43 → 1:30 | 7.8 → 6.7 | 0.39 → 0.44 | 68.5% → 64.2% | 8.0% → 1.6% | 0.4% → 2.0% | 0.4% → 0.4% |
+| mixed 6 | 2:21 → 2:18 | 10.3 → 10.0 | 0.49 → 0.50 | 65.8% → 63.3% | 9.2% → 3.2% | 1.2% → 4.0% | 0.4% → 0.8% |
+| mixed 8 | 3:02 → 2:51 | 12.6 → 11.6 | 0.56 → 0.60 | 64.0% → 61.2% | 9.6% → 4.4% | 2.0% → 5.2% | 0.0% → 0.4% |
+| mixed 10 | 3:35 → 3:27 | 14.5 → 13.8 | 0.63 → 0.65 | 62.0% → 60.6% | 12.0% → 4.8% | 0.8% → 3.6% | 0.4% → 0.4% |
+
+Draws drop clearly (the showdown now replaces "both fall together" endings and isolated players can be hit with any
+shape); Final Showdowns rise to 0.4–9.2 % of bot matches; match lengths stay about the same (mixed mode slightly
+shorter, eliminations per round slightly higher). Classic mode only uses single strikes, so its changes come from the
+showdown trigger alone. Standard error of a ~5–10 % rate at 250 matches is about ±1.4–1.9 points. No balance value was
+changed. Bot results are not player tests.
+
+---
+
 # Gameplay Refinement & Final Showdown update
 
 Date: 2026-12-07/08. Order of work (as specified): P0 targeting → P1 Edge Falling → P2 weighted destroyer →
@@ -5,6 +89,9 @@ P3 mobile controls → P4 Final Showdown → P5 world trails → P6 Lab / perfor
 Tests were run after every phase; the final numbers are in [TEST-REPORT.md](TEST-REPORT.md).
 
 ## P0 — Multi-block targeting bug (root cause + fix)
+
+> Partly superseded by Update 2: attacks are no longer exact-size — the attack size is now a maximum and the
+> panel shows the selected count explicitly. Pointer-aware picking, R cycling and ack handling from P0 remain.
 
 **Reproduction** (script on 300 random 8×8 boards with holes, default-rotation preview for *Double Strike*):
 16 % of the previews showed a **one-block "double"**, 13 % were invalid, only 71 % were a real pair; Triple,
@@ -94,8 +181,8 @@ multi-touch tap targeting (e2e), portrait regression (e2e), PUSH button taps (La
 
 ## P4 — Final Showdown
 
-**Trigger** (server): exactly two players alive, exactly one standing block, both on it. Checked at the start of the next
-round **before** the destroyer pick, the attack draw/fallback and sudden-death steps, and before the hard-limit draw.
+**Trigger** (server): *superseded by Update 2 above* (originally: exactly two players alive, exactly one standing block,
+both on it).
 
 **Phases:** `FINAL_COUNTDOWN` (4.5 s: “FINAL SHOWDOWN”, both names, 3-2-1) → `FINAL_DUEL` (30 s clock) → `FINAL_RESULT`
 (3.5 s: loser falls, winner victory) → `GAME_OVER`. No destroyer, no targeting, no attack; movement inputs are rejected;

@@ -146,7 +146,8 @@ describe('free real-time movement (server-authoritative)', () => {
     expect(runner.priv.target).toBeNull();
     expect(destroyer.priv.attackType).toBe('single');
     expect(await setTarget(runner, [1, 1])).toEqual({ ok: false, error: 'NOT_DESTROYER' });
-    expect(await setTarget(destroyer, [16, 1])).toEqual({ ok: false, error: 'BAD_PAYLOAD' });
+    expect(await setTarget(destroyer, [17, 1])).toEqual({ ok: false, error: 'BAD_PAYLOAD' });
+    expect(await setTarget(destroyer, [16, 1])).toEqual({ ok: false, error: 'INVALID_TARGET' }); // anchor may overhang, but no block there
     expect(await setTarget(destroyer, [1, 1], 7)).toEqual({ ok: false, error: 'BAD_PAYLOAD' });
     expect(await destroyer.emit(C2S.setTargets, { round: 1, targets: [[1, 1]] })).toEqual({ ok: false, error: 'BAD_PAYLOAD' }); // old API
     expect(await setTarget(destroyer, [5, 7])).toEqual({ ok: false, error: 'INVALID_TARGET' });

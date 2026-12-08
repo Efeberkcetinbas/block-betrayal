@@ -364,7 +364,14 @@ function GameContent({ shadows, particleScale, quality }: { shadows: boolean; pa
   const showCrumble = (phase === 'DANGER' || phase === 'COLLAPSE') && !!d;
   // Mouse/tap on blocks is ONLY for the destroyer's attack, and only while moving.
   const targeting = phase === 'MOVEMENT' && priv?.role === 'destroyer' && priv.round === room.round;
-  const framing = useMemo(() => ({ bounds: boundsOf(size, room.holes), size }), [size, room.holes]);
+  // Final Showdown: frame only the duel block (other, unreachable blocks may still exist).
+  const duelCell = room.showdown && room.phase.startsWith('FINAL_') ? room.showdown.cell : null;
+  const duelKey = duelCell ? `${duelCell[0]},${duelCell[1]}` : '';
+  const framing = useMemo(
+    () => ({ bounds: duelCell ? { minX: duelCell[0], maxX: duelCell[0], minY: duelCell[1], maxY: duelCell[1] } : boundsOf(size, room.holes), size }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [size, room.holes, duelKey],
+  );
 
   const visible = room.players.filter((p) => {
     if (!p.inMatch || !p.position) return false;

@@ -147,22 +147,35 @@ export function SprintButton() {
   );
 }
 
-/** Left-hand rotate button for the destroyer (only for multi-block attacks). */
+/** Left-hand destroyer buttons (multi-block attacks only): rotate ↻ and fewer / more blocks (− / +). */
 export function TouchRotate() {
   const priv = useGame((s) => s.priv);
   const room = useGame((s) => s.room);
+  useGame((s) => s.aimCount);
   if (!room || priv?.role !== 'destroyer' || priv.round !== room.round || !priv.attackType || attackSize(priv.attackType) < 2) return null;
+  const cap = attackSize(priv.attackType);
+  const n = useGame.getState().aimN();
+  const tap = (fn: () => void) => (e: React.PointerEvent) => {
+    e.preventDefault();
+    fn();
+  };
   return (
-    <button
-      className="touch-rotate"
-      data-testid="touch-rotate"
-      onPointerDown={(e) => {
-        e.preventDefault();
-        useGame.getState().rotateAim();
-      }}
-    >
-      ↻
-    </button>
+    <div className="touch-aim">
+      <button className="touch-rotate" data-testid="touch-rotate" onPointerDown={tap(() => useGame.getState().rotateAim())}>
+        ↻
+      </button>
+      <div className="touch-cap">
+        <button data-testid="touch-cap-minus" disabled={n <= 1} onPointerDown={tap(() => useGame.getState().changeAimCount(-1))}>
+          −
+        </button>
+        <span data-testid="touch-cap-count">
+          {n}/{cap}
+        </span>
+        <button data-testid="touch-cap-plus" disabled={n >= cap} onPointerDown={tap(() => useGame.getState().changeAimCount(1))}>
+          +
+        </button>
+      </div>
+    </div>
   );
 }
 

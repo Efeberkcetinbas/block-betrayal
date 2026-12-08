@@ -145,7 +145,7 @@ test.describe('Polish Lab — destruction effects', () => {
     await p.close();
   });
 
-  test('Lab tools: Edge Falling ON/OFF on the shared physics, exact-size targeting with holes + rotation, role simulation, mobile preview', async ({ browser }) => {
+  test('Lab tools: Edge Falling ON/OFF on the shared physics, flexible targeting with holes + rotation + capacity, role simulation, mobile preview', async ({ browser }) => {
     test.setTimeout(180_000);
     const p = await newPlayer(browser, 'LabX', { viewport: { width: 1100, height: 700 } });
     await p.page.goto('./?lab');
@@ -168,10 +168,14 @@ test.describe('Polish Lab — destruction effects', () => {
         await expect(info).not.toHaveAttribute('data-sync', 'pending', { timeout: 2000 });
         const cells = Number(await info.getAttribute('data-cells'));
         const sync = await info.getAttribute('data-sync');
-        // Never a 1-cell "double", never a client-valid target the shared validation rejects.
+        // Flexible attacks: 1 or 2 blocks (an isolated block is a 1-block double); never rejected,
+        // and the server holds exactly the blocks the preview showed.
         expect(sync).not.toBe('error');
-        expect([0, 2]).toContain(cells);
-        if (cells === 2) confirmed++;
+        expect([0, 1, 2]).toContain(cells);
+        if (cells > 0) {
+          confirmed++;
+          await expect.poll(async () => (await info.getAttribute('data-server')) === (await info.getAttribute('data-draft')), { timeout: 3000 }).toBe(true);
+        }
       }
     }
     expect(confirmed).toBeGreaterThan(0);
@@ -182,6 +186,20 @@ test.describe('Polish Lab — destruction effects', () => {
     await expect(info).toContainText('option 1/', { timeout: 3000 });
     await p.page.keyboard.press('KeyR');
     await expect(info).toContainText('option 2/', { timeout: 3000 });
+
+    // Capacity: triple on a full board, Z → 1 block, X → 2 blocks; the server gets exactly that many.
+    await p.page.getByTestId('lab-atk-triple').click();
+    await p.page.getByTestId('lab-target').click();
+    const cx = box.x + box.width * 0.45;
+    const cy = box.y + box.height * 0.55;
+    await p.page.mouse.move(cx, cy);
+    for (const [k, n] of [['KeyZ', 2], ['KeyZ', 1], ['KeyX', 2], ['KeyX', 3]] as const) {
+      await p.page.keyboard.press(k);
+      await p.page.mouse.click(cx, cy);
+      await expect(info).toHaveAttribute('data-sync', 'ok', { timeout: 3000 });
+      await expect(info).toHaveAttribute('data-cells', String(n));
+      await expect.poll(async () => (await info.getAttribute('data-server')) === (await info.getAttribute('data-draft')), { timeout: 3000 }).toBe(true);
+    }
 
     await p.page.getByTestId('lab-roles-3').click();
     await expect(p.page.getByTestId('lab-roles-result')).toContainText('max in a row 2');

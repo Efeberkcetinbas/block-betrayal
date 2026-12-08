@@ -1,6 +1,48 @@
 # Test report
 
 Run date: 2026-12-08 · Node 22 · Linux container (2 CPU cores, no GPU) · Chromium (Playwright, SwiftShader software WebGL).
+
+## Update 2 — Final Showdown trigger & Flexible Attack System
+
+| Step | Command | Result |
+| --- | --- | --- |
+| Typecheck | `npm run typecheck` | ✅ exit 0 |
+| Unit + multiplayer integration | `npm test` (Vitest) | ✅ **142 / 142** (17 files; 120 before + 22 new/changed) |
+| Production build + no Lab | `npm run build`, `scripts/check-no-lab.mjs` | ✅ |
+| E2E | `npm run test:e2e` (Playwright) | ✅ **21 / 21** on the final full run (3 opt-in profile tests skipped by design). The first full run had 1 failure in the existing `effects › Low and Ultra…` test (the two clients' "BLOCK DESTROYED" banners named different effects — most likely one client caught round 2's banner after missing round 1's under CPU load; not confirmed because the rerun overwrote the screenshots). That test then passed 3/3 alone and in the complete rerun. |
+| Bot simulation | 3000 matches, previous release vs this update | ✅ → [perf/sim-compare-flex.md](perf/sim-compare-flex.md) |
+
+Tests changed because they encoded the old rules this update replaces (each rewritten to the new rule, none deleted
+without replacement): `rules.test › flexible targets…` (cross overhanging a corner and a double next to a hole are now
+valid), `targeting.test` (isolated block = 1-block double; "exact size" → "≤ count, largest possible, client == server";
+"type fallback" → "no fallback needed"), `rounds.test › target rules` (anchor 16 is now INVALID_TARGET instead of
+BAD_PAYLOAD, 17 is BAD_PAYLOAD), `rules.test › sudden death…` (asserted "never single" although the 2-player sudden-death
+table allows single; it only passed by RNG path — now checks the applicable weight table), Lab e2e (1 or 2 blocks).
+
+| Requirement | Test |
+| --- | --- |
+| Last block, two players → showdown | `unit showdown › scenario 1`, original engine tests |
+| Isolated block while other blocks exist → showdown on that block | `unit › scenario 2`, `integration flexible › two players on an isolated block…` (3 clients, same cell, same phase end) |
+| Reachable neighbour (orthogonal or diagonal) → no showdown | `unit › scenario 3` (5 neighbour positions) |
+| Two players on different islands → normal | `unit › scenario 4` |
+| Three on one island → normal | `unit › scenario 5` |
+| Checked before the pending attack | `unit › checked when the secret movement ends…` (third player walks off: duel, no destruction) |
+| Edge Falling OFF → still pushed off | `unit › Edge Falling OFF…` |
+| Once per match | `unit › starts at most once per match` |
+| Multiplayer phase sync | `integration flexible` (3 clients) + existing `integration showdown` (4 clients) |
+| Double → 1 block, triple → 1 / 2, cross 5 → 2 remaining, square / cross every count, isolated block, partially destroyed area, voluntary fewer | `unit targeting › Flexible Attack System` (examples 1–5), `integration flexible › triple strike…`, `› double strike on an isolated block…` |
+| Capacity exceeded, duplicates, outside the shape, destroyed, off board, empty, > 5 cells, non-destroyer | `unit targeting › server rejects…`, `integration flexible › double strike…` |
+| Client / server agreement | `unit targeting › client pick == server set…` (random boards × all shapes × every count), Lab e2e `data-server == data-draft` |
+| Mouse + mobile targeting with capacity | `e2e lab › Lab tools…` (Z/X → 2, 1, 2, 3 blocks confirmed by the shared validation), `e2e mobile › two phones…` (− button), `e2e multiplayer › two browsers…` (Z / X) |
+| 11 effects on the real cell list | `e2e lab › all 11 effects run on single and multi-block targets…`, effects consume `destruction.targets` (= the accepted cells) |
+| Bots use flexible attacks | `unit flexbots` (double/triple/square/cross bots hit a player alone on an isolated block) |
+
+Not verified: real phones / touch hardware (emulation only), real GPU, real internet latency, real players.
+
+---
+
+# Earlier report (Gameplay Refinement update)
+
 Covers the **Gameplay Refinement & Final Showdown update** on top of the Polish, core-gameplay and movement updates.
 Details: [GAMEPLAY-REFINEMENT.md](GAMEPLAY-REFINEMENT.md).
 

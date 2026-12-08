@@ -104,6 +104,52 @@ export function isSupported(x: number, y: number, board: BoardInfo, r: number = 
   return false;
 }
 
+/**
+ * The standing block that supports a position (the one whose square is closest within the foot
+ * radius), or null when the position is over the void. Used by the Final Showdown check.
+ */
+export function supportingCell(x: number, y: number, board: BoardInfo, r: number = MOVE_CONFIG.footRadius): [number, number] | null {
+  let best: [number, number] | null = null;
+  let bestD = Infinity;
+  for (let cx = Math.round(x - r); cx <= Math.round(x + r); cx++)
+    for (let cy = Math.round(y - r); cy <= Math.round(y + r); cy++) {
+      if (!walkable(cx, cy, board)) continue;
+      const dx = Math.max(Math.abs(x - cx) - 0.5, 0);
+      const dy = Math.max(Math.abs(y - cy) - 0.5, 0);
+      const d = dx * dx + dy * dy + 1e-6 * ((x - cx) ** 2 + (y - cy) ** 2);
+      if (dx * dx + dy * dy <= r * r && d < bestD) {
+        bestD = d;
+        best = [cx, cy];
+      }
+    }
+  return best;
+}
+
+/**
+ * Every standing block reachable on foot from `cell`. Neighbours are the 8 surrounding blocks: with
+ * the foot radius a player can walk across a shared CORNER between two diagonal blocks without
+ * falling (verified with stepMovement), so diagonal blocks count as reachable.
+ */
+export function reachableArea(board: BoardInfo, cell: readonly [number, number]): [number, number][] {
+  if (!walkable(cell[0], cell[1], board)) return [];
+  const seen = new Set<string>([`${cell[0]},${cell[1]}`]);
+  const out: [number, number][] = [[cell[0], cell[1]]];
+  for (let i = 0; i < out.length; i++) {
+    const [x, y] = out[i];
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dy = -1; dy <= 1; dy++) {
+        const nx = x + dx;
+        const ny = y + dy;
+        const k = `${nx},${ny}`;
+        if ((dx || dy) && !seen.has(k) && walkable(nx, ny, board)) {
+          seen.add(k);
+          out.push([nx, ny]);
+        }
+      }
+  }
+  return out;
+}
+
 /** Clamp an input direction to the unit disc (diagonals are never faster). */
 export function normalizeInput(x: number, y: number): [number, number] {
   const fx = Number.isFinite(x) ? x : 0;

@@ -303,7 +303,8 @@ input, select { user-select: text; -webkit-user-select: text; }
 .sprint-btn.on { transform: translateY(4px) scale(1.04); box-shadow: 0 2px 0 rgba(0, 0, 0, 0.45), 0 0 26px rgba(255, 196, 70, 0.9); }
 .sprint-btn.empty { filter: grayscale(0.85) brightness(0.75); }
 .sprint-btn.empty span { color: #ffd0d6; }
-.touch-rotate { position: absolute; left: calc(134px + var(--safe-l)); bottom: calc(44px + var(--safe-b)); width: 66px; height: 66px; border-radius: 50%; border: 2px solid rgba(255, 59, 79, 0.8); background: rgba(40, 10, 24, 0.85); color: white; font-size: 30px; font-weight: 900; touch-action: none; pointer-events: auto; box-shadow: 0 0 18px rgba(255, 59, 79, 0.4); }
+.touch-aim { position: absolute; left: calc(132px + var(--safe-l)); bottom: calc(30px + var(--safe-b)); display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: auto; }
+.touch-rotate { position: relative; width: 66px; height: 66px; border-radius: 50%; border: 2px solid rgba(255, 59, 79, 0.8); background: rgba(40, 10, 24, 0.85); color: white; font-size: 30px; font-weight: 900; touch-action: none; pointer-events: auto; box-shadow: 0 0 18px rgba(255, 59, 79, 0.4); }
 .touch-rotate:active { transform: scale(0.94); }
 .big-count.small { font-size: clamp(60px, 12vw, 110px); }
 .memo-hint { margin-top: 12px; text-align: center; font-weight: 800; color: var(--blue); text-shadow: 0 2px 8px rgba(0, 0, 0, 0.7); }
@@ -542,3 +543,15 @@ input, select { user-select: text; -webkit-user-select: text; }
 
 /* Polish Lab: force the touch controls visible on desktop for the preview. */
 .lab-touch .touch-controls { display: block; }
+
+/* Flexible attack capacity (destroyer). */
+.role-panel .capacity { font-size: 11px; font-weight: 800; letter-spacing: 0.04em; color: #ffd0d6; display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.role-panel .capacity b { color: white; }
+.cap-btns { display: inline-flex; gap: 4px; }
+.cap-btns button { width: 24px; height: 22px; border-radius: 6px; border: 1px solid rgba(255, 59, 79, 0.7); background: rgba(40, 10, 24, 0.85); color: white; font: 900 14px var(--font); line-height: 1; cursor: pointer; pointer-events: auto; }
+.cap-btns button:disabled { opacity: 0.35; cursor: default; }
+.touch-cap { display: flex; align-items: center; gap: 4px; background: rgba(40, 10, 24, 0.85); border: 2px solid rgba(255, 59, 79, 0.7); border-radius: 22px; padding: 3px; }
+.touch-cap button { width: 38px; height: 38px; border-radius: 50%; border: 0; background: rgba(255, 59, 79, 0.35); color: white; font: 900 22px var(--font); touch-action: none; -webkit-tap-highlight-color: transparent; }
+.touch-cap button:disabled { opacity: 0.3; }
+.touch-cap span { min-width: 30px; text-align: center; font-weight: 900; font-size: 13px; color: white; }
+@media (pointer: coarse) { .role-panel .cap-btns { display: none; } }

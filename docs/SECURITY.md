@@ -80,7 +80,10 @@ in public state), `rooms.test.ts` (10 clients), `rounds.test.ts` (attack shapes,
   serialized; only the chosen player learns the role through their private state (test: no leaked keys in any payload).
 - **Edge Falling** is a server-stored room setting, locked after the match starts (`WRONG_PHASE`); client prediction
   uses the same barrier, the server stays authoritative.
-- **Targets** are validated exactly (all cells on the board and standing) by the same shared function the client
-  previews with; the client never shows a target as set before the server acknowledges it.
+- **Targets** (Flexible Attack System): `target:set {round, anchor, rotation, cells?}` — Zod caps `cells` at 5 and
+  coordinates at the board range (anchor −1 … 16); the shared `resolveAttack` then requires 1 … attackSize cells,
+  no duplicates, all on the board, all standing, all inside the shape footprint (far-apart blocks are refused). Only
+  the destroyer may set targets, only in MOVEMENT of the current round, and the target lock still applies. The client
+  never shows a target as set before the server acknowledges it; the server destroys exactly the accepted cells.
 - **Trails** are local presentation: no network traffic, only your own trail is drawn during the secret phase and every
   trail is cleared when it starts (others are not rendered then).

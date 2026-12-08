@@ -78,7 +78,16 @@ test.describe('Mobile Controls 2.0', () => {
     await expect(runner.page.getByTestId('touch-rotate')).toHaveCount(0);
     await expect(runner.page.getByTestId('target-status')).toHaveCount(0);
     const type = await destroyer.page.getByTestId('attack-type').getAttribute('data-type');
-    if (type !== 'single') await expect(destroyer.page.getByTestId('touch-rotate')).toBeVisible();
+    if (type !== 'single') {
+      await expect(destroyer.page.getByTestId('touch-rotate')).toBeVisible();
+      // Flexible attacks: − / + choose how many blocks of the capacity to use.
+      const count = destroyer.page.getByTestId('touch-cap-count');
+      const [n0, cap] = (await count.textContent())!.split('/').map(Number);
+      expect(n0).toBe(cap);
+      await destroyer.page.getByTestId('touch-cap-minus').dispatchEvent('pointerdown', { pointerType: 'touch' });
+      await expect(count).toHaveText(`${cap - 1}/${cap}`);
+      await expect(destroyer.page.getByTestId('attack-capacity')).toHaveAttribute('data-count', String(cap - 1));
+    }
 
     // Thumb on the joystick (pointer 21) while another finger taps the board.
     const joy = destroyer.page.getByTestId('joystick');
@@ -98,6 +107,9 @@ test.describe('Mobile Controls 2.0', () => {
     await joy.dispatchEvent('pointerup', { pointerId: 21, pointerType: 'touch' });
     expect(placed).toBe(true);
     await expect(destroyer.page.getByTestId('target-status')).toHaveAttribute('data-sync', 'ok');
+    // The selected count never exceeds the chosen count.
+    const capEl = destroyer.page.getByTestId('attack-capacity');
+    expect(Number(await capEl.getAttribute('data-selected'))).toBeLessThanOrEqual(Number(await capEl.getAttribute('data-count')));
     // A tap inside the joystick zone never targets.
     const before = await destroyer.page.locator('.attack-chip').textContent();
     const jb = (await joy.boundingBox())!;
