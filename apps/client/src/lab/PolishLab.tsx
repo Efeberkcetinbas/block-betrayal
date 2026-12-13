@@ -64,7 +64,7 @@ function targetsFor(layout: Layout): { targets: Cell[]; shrink: Cell[] } {
   }
 }
 
-const NAMES = ['You', 'Mira', 'Kaan', 'Zoe', 'Ata', 'Lena'];
+const NAMES = ['You', 'Mira', 'Kaan', 'Zoe', 'Ata', 'Lena', 'Deniz', 'Ivo', 'Sena', 'Rui'];
 const SPOTS: [number, number][] = [
   [1.5, 4.6],
   [3.05, 3.1],
@@ -127,7 +127,7 @@ function baseRoom(mapId: MapId, players: number): PublicRoomState {
     destruction: null,
     gameOver: null,
     matchId: 1,
-    showdown: null,
+    brawls: [],
   };
 }
 
@@ -416,7 +416,7 @@ export function PolishLab() {
   const playShowdown = (o: Partial<ShowdownLabOptions> = {}) => {
     clearTimers();
     effectRuntime.manager?.reset();
-    startShowdownLab(baseRoom(mapId, 2), {
+    startShowdownLab(baseRoom(mapId, Math.max(2, o.fighters ?? 2)), {
       mapId,
       gridSize: SIZE,
       opponentRate: oppRate,
@@ -547,6 +547,27 @@ export function PolishLab() {
           </button>
           <button onClick={() => playShowdown({ introMs: 0, duelMs: 3000, tie: true })} data-testid="lab-showdown-draw">
             Draw
+          </button>
+        </div>
+        <label>Block Brawl (2–10 · real shared model)</label>
+        <div className="lab-row">
+          {[3, 4, 5, 6, 10].map((k) => (
+            <button key={k} onClick={() => playShowdown({ fighters: k })} data-testid={`lab-brawl-${k}`}>
+              final ×{k}
+            </button>
+          ))}
+        </div>
+        <div className="lab-row">
+          {[2, 3, 4, 6].map((k) => (
+            <button key={k} onClick={() => playShowdown({ fighters: k, local: true })} data-testid={`lab-brawl-local-${k}`}>
+              local ×{k}
+            </button>
+          ))}
+          <button onClick={() => playShowdown({ fighters: 4, introMs: 0, local: true, tie: true })} data-testid="lab-brawl-tie">
+            tie → tie-break → draw
+          </button>
+          <button onClick={() => playShowdown({ fighters: 6, introMs: 0, spread: 6 })} data-testid="lab-brawl-spread">
+            mixed rates ×6
           </button>
         </div>
         <label>Trails · world {mapId}</label>

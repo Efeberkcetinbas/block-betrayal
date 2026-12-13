@@ -46,7 +46,8 @@ async function toShowdown(cs: TestClient[]) {
   return engine;
 }
 
-const push = (c: TestClient, seq: number, duel = c.state.matchId) => c.emit(C2S.push, { duel, seq });
+const bid = (c: TestClient) => c.state.brawls[0]?.id ?? 'none';
+const push = (c: TestClient, seq: number, brawl = bid(c)) => c.emit(C2S.push, { brawl, seq });
 
 describe('Final Showdown over the network', () => {
   it('everyone sees the same duel; only the two duellists can press; the cap, seq and stale checks hold; push-off wins', async () => {
@@ -54,17 +55,18 @@ describe('Final Showdown over the network', () => {
     const [A, B, C] = cs;
     await toShowdown(cs);
     // Same public duel for everybody, no secret role, nobody can move.
-    const sds = cs.map((c) => c.state.showdown);
+    const sds = cs.map((c) => c.state.brawls[0]);
     for (const s of sds) expect(s).toEqual(sds[0]);
-    expect(sds[0]).toMatchObject({ a: A.playerId, b: B.playerId, presses: [0, 0], result: null });
+    expect(sds[0]).toMatchObject({ final: true, fighters: [{ id: A.playerId, presses: 0 }, { id: B.playerId, presses: 0 }], result: null });
     for (const c of cs) expect((await c.waitPrivate((p) => p.round === c.state.round)).role).toBeNull();
     expect(await push(A, 1)).toEqual({ ok: false, error: 'WRONG_PHASE' }); // intro: stale
 
     await Promise.all(cs.map((c) => c.waitPhase('FINAL_DUEL', undefined, 3000)));
     const duelStart = A.state.phaseEndsAt! - A.state.phaseDuration;
-    expect(A.state.showdown!.duelEndsAt! - duelStart).toBe(DUEL);
+    expect(A.state.brawls[0].endsAt! - A.state.brawls[0].startedAt!).toBe(DUEL);
+    void duelStart;
     expect(await push(C, 1)).toEqual({ ok: false, error: 'NOT_IN_MATCH' }); // eliminated player
-    expect(await push(A, 5, A.state.matchId - 1)).toEqual({ ok: false, error: 'WRONG_ROUND' }); // stale match
+    expect(await push(A, 5, 'stale-1')).toEqual({ ok: false, error: 'WRONG_ROUND' }); // stale / unknown brawl id
 
     // A "macro": 60 presses as fast as the socket allows. Only maxPressRate per second can count.
     const t0 = Date.now();
@@ -78,7 +80,7 @@ describe('Final Showdown over the network', () => {
     // A late spectator joins mid-duel and sees the live duel but cannot press.
     const D = track([new TestClient(url, 'Late')])[0];
     expect((await D.join(A.code)).ok).toBe(true);
-    await D.waitFor((s) => s.phase === 'FINAL_DUEL' && !!s.showdown);
+    await D.waitFor((s) => s.phase === 'FINAL_DUEL' && s.brawls.length > 0);
     expect(await push(D, 1)).toEqual({ ok: false, error: 'NOT_IN_MATCH' });
 
     // A keeps pressing at an honest 14/s until B is pushed off.
@@ -88,8 +90,8 @@ describe('Final Showdown over the network', () => {
       await sleep(72);
     }
     const fin = await Promise.all([A, B, C, D].map((c) => c.waitPhase('FINAL_RESULT', undefined, DUEL)));
-    for (const s of fin) expect(s.showdown!.result).toEqual({ winnerId: A.playerId, reason: 'push' });
-    expect(fin[0].showdown!.offset).toBe(1);
+    for (const s of fin) expect(s.brawls[0].result).toEqual({ winnerId: A.playerId, reason: 'push' });
+    expect(fin[0].brawls[0].duel!.offset).toBe(1);
     expect(fin[0].players.find((p) => p.id === B.playerId)!.alive).toBe(false);
     const over = await Promise.all([A, B].map((c) => c.waitPhase('GAME_OVER', undefined, 3000)));
     for (const s of over) {
@@ -110,13 +112,13 @@ describe('Final Showdown over the network', () => {
     }
     await sleep(SHOWDOWN.windowMs + 50);
     const before: PublicRoomState = A.state;
-    expect(before.showdown!.presses).toEqual([0, 4]);
+    expect(before.brawls[0].duel!.presses).toEqual([0, 4]);
     const r = await A.reconnect();
     expect(r.ok).toBe(true);
-    const s = await A.waitFor((x) => x.phase === 'FINAL_DUEL' && !!x.showdown);
+    const s = await A.waitFor((x) => x.phase === 'FINAL_DUEL' && x.brawls.length > 0);
     expect(s.phaseEndsAt).toBe(endsAt);
-    expect(s.showdown!.presses).toEqual([0, 4]);
-    expect(s.showdown!.offset).toBeCloseTo(-4 / SHOWDOWN.leadToWin, 6);
+    expect(s.brawls[0].duel!.presses).toEqual([0, 4]);
+    expect(s.brawls[0].duel!.offset).toBeCloseTo(-4 / SHOWDOWN.leadToWin, 6);
     expect(s.players.find((p) => p.id === A.playerId)!.position).toEqual(before.players.find((p) => p.id === A.playerId)!.position);
     // The reconnected duellist can keep pressing (seq only has to rise per player).
     expect((await push(A, 1)).ok).toBe(true);
@@ -133,8 +135,8 @@ describe('Final Showdown over the network', () => {
     }
     const fin = await Promise.all(cs.map((c) => c.waitPhase('FINAL_RESULT', undefined, DUEL + 2000)));
     for (const s of fin) {
-      expect(s.showdown!.presses).toEqual([8, 8]);
-      expect(s.showdown!.result).toEqual({ winnerId: null, reason: 'draw' });
+      expect(s.brawls[0].duel!.presses).toEqual([8, 8]);
+      expect(s.brawls[0].result).toEqual({ winnerId: null, reason: 'draw' });
     }
     const over = await A.waitPhase('GAME_OVER', undefined, 3000);
     expect(over.gameOver!.draw).toBe(true);

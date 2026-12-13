@@ -114,7 +114,7 @@ describe('Final Showdown trigger over the network (reachability)', () => {
     }
     const s = await Promise.all(cs.map((c) => c.waitPhase('FINAL_COUNTDOWN', undefined, 5000)));
     for (const x of s) {
-      expect(x.showdown!.cell).toEqual([2, 2]);
+      expect(x.brawls[0].cell).toEqual([2, 2]);
       expect(x.holes.includes('0,5')).toBe(false); // other blocks still there
     }
     const duel = await Promise.all(cs.map((c) => c.waitPhase('FINAL_DUEL', undefined, 3000)));

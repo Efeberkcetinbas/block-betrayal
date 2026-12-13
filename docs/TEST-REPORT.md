@@ -1,6 +1,42 @@
 # Test report
 
-Run date: 2026-12-08 · Node 22 · Linux container (2 CPU cores, no GPU) · Chromium (Playwright, SwiftShader software WebGL).
+Run date: 2026-12-14 · Node 22 · Linux container (2 CPU cores, no GPU) · Chromium (Playwright, SwiftShader software WebGL).
+
+## Party Royale P1 — Block Brawl (2–10 players)
+
+| Step | Command | Result |
+| --- | --- | --- |
+| Typecheck | `npm run typecheck` | ✅ exit 0 |
+| Unit + multiplayer integration | `npm test` (Vitest) | ✅ **159 / 159** (19 files; 142 before + 17 new). 10-client + showdown integration files repeated 3× extra: 3/3 |
+| Production build + no Lab | `npm run build`, `scripts/check-no-lab.mjs` | ✅ |
+| E2E | `npm run test:e2e` (Playwright) | **22 / 23 on the full run** (3 opt-in profile tests skipped by design). The failure was the existing `lab › reveal sequence…` test missing the 450 ms freeze flash while the 2-core machine ran the whole suite; rerun alone 4/4 ✅, unchanged code path. The 2 new Block Brawl e2e tests passed 2/2 twice each. Reported as a load-related flake, not fixed. |
+| Bot simulation | 3000 matches before (`e01b483`) vs after | ✅ → [perf/sim-compare-brawl.md](perf/sim-compare-brawl.md) |
+| Brawl model simulation | `tools/brawl-sim.ts`, 28 000 brawls (2–10 fighters, final/local, mixed/equal pressers) | ✅ → [perf/brawl-sim.md](perf/brawl-sim.md) |
+
+The **10 real clients** are Socket.IO test clients in one process against the real server (`tests/integration/brawl.test.ts`), not
+people and not 10 browsers. They prove synchronisation, validation and flow.
+
+| Requirement | Test |
+| --- | --- |
+| Layouts 2 / 3 / 4 / 5+ evenly spaced, no overlap with the visual scale; equal starts (normalized progress) | `unit brawl › layouts` (2–10) |
+| Same press gate as the duel (cap, seq, phase, fighters only, no presses when out) | `unit brawl › same press gate…` |
+| Push by deficit, push-off before the first interval | `unit brawl › ring stage…` |
+| Weakest per interval; ties → totals → tie-break window → announced server draw | `unit brawl › every interval…`, e2e `lab › local ×4 tie preset` |
+| Switch to the existing duel at 2 | `unit brawl › two left…`, e2e `lab › Block Brawl 6 fighters` |
+| Time-out rules (final tie = draw, local tie → tie-break → draw, ring → best presser) | `unit brawl › time-out…` |
+| 2–10 fighters always terminate with one winner (or a final draw) | `unit brawl › 2–10 fighters…` |
+| Forfeit | `unit brawl › a fighter who leaves…`, `engine › Edge Falling OFF… disconnect forfeits` |
+| Final brawl with 10 players, unique places in the ranking | `engine › 10 players stranded…`, **integration › 10 real clients final brawl** |
+| Local brawl, survivor stays, normal rounds continue | `engine › local brawl…` |
+| Parallel local brawls, unique ids, no re-lock, presses into another brawl refused | `engine › two stranded groups…`, **integration › parallel local brawls (4+3+2, 1 elsewhere)** |
+| Local brawls only after ROUND_RESULT (attack not cancelled) | `engine › local brawls are evaluated after the round result…` |
+| Edge Falling OFF still allows push-offs | `engine › Edge Falling OFF…` |
+| Existing 2-player Final Showdown unchanged over the network | `integration showdown` (migrated to `{brawl, seq}`), e2e `lab › Final Showdown…` (desktop + phone) |
+
+Tests changed because the rule changed (rewritten, none deleted): `showdown.test › scenario 5` (three on one isolated
+island was "normal play", is now a 3-player FINAL brawl as specified), forfeit test (FINAL_RESULT before GAME_OVER),
+movement-end test (rebuilt so the third player walks off: final brawl, no destruction), integration showdown/flexible
+(`state.showdown` → `state.brawls`, `{duel}` → `{brawl}`).
 
 ## Update 2 — Final Showdown trigger & Flexible Attack System
 

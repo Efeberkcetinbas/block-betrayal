@@ -43,9 +43,9 @@ npm run measure:server       # server tick time + bytes per client
    Do not add fields to public state without checking `tests/integration/security.test.ts`.
 3. **No secret-dependent shared sounds/visuals.** Role reveal uses the same sound for everyone.
 4. **One phase timer per room** (`GameEngine.setPhase`). The 20 Hz simulation tick exists only during `MOVEMENT`
-   and never changes phases. Never add independent round timers. Single exception: the Final Showdown window timer
-   (`FINAL_DUEL` only) commits press windows and may END the duel early on a push-off — always through `setPhase`,
-   which clears it; the duel clock itself is the phase timer.
+   and never changes phases. Never add independent round timers. Single exception: the Block Brawl window timer
+   (`FINAL_DUEL` only) commits press windows of all running brawls and may END the phase early once every brawl is
+   decided — always through `setPhase`, which clears it; the phase timer is only the safety net.
 5. **Rules live in `packages/shared/src`** (`rules.ts`, `attacks.ts`, `tempo.ts`), not in React components.
 6. **Validate every client payload** with a Zod schema (`.strict()`), keep handlers idempotent (inputs with an
    already-applied seq are ignored; targets are full replacements).
@@ -57,13 +57,17 @@ npm run measure:server       # server tick time + bytes per client
     Client prediction and server must use the same physics; movement state is quantized (1e-5) inside `stepMovement`.
 12. Round flow: `ROLE_ASSIGNMENT` (observe, nobody moves) → `MOVEMENT` → `FREEZE` → `REVEAL` → `DANGER` →
     `COLLAPSE` → `ROUND_RESULT`. Sudden-death shrink is announced one round before it collapses; never eliminate
-    anyone at random. **Final Showdown** (exactly 2 alive, both on the SAME block, and no other standing block
-    reachable on foot from it — 8-neighbour reachability, because corners are walkable with the foot radius; other
-    unreachable blocks may exist) is checked at round transitions BEFORE the destroyer pick / attack draw and before
-    the hard-limit draw, and when the secret movement ends BEFORE the pending attack/shrink is applied; once per match:
-    `FINAL_COUNTDOWN → FINAL_DUEL → FINAL_RESULT → GAME_OVER` (no destroyer, no targeting, no movement). The client
-    only sends `final:push {duel, seq}`; the shared `Duel` model (`showdown.ts`) counts presses in fixed server-time
-    windows with the cap from `GameBalanceConfig.showdown` (same for keyboard and touch). Never claim macro detection.
+    anyone at random (the only random elimination is the ANNOUNCED server draw after an exact tie in a LOCAL Block
+    Brawl). **Block Brawl** (`docs/BLOCK-BRAWL.md`): a group = ≥ 2 alive players on the SAME block with no other
+    standing block reachable on foot (8-neighbour reachability; other unreachable blocks may exist). All alive players
+    in one group → FINAL brawl (checked at round transitions BEFORE the destroyer pick / attack draw / hard-limit draw,
+    and when the secret movement ends BEFORE the pending attack/shrink) → `GAME_OVER`. Groups while others live
+    elsewhere → parallel LOCAL brawls, evaluated ONLY after `ROUND_RESULT` and before the next destroyer pick (never
+    cancel an attack), then a normal round. `FINAL_COUNTDOWN → FINAL_DUEL → FINAL_RESULT` (no destroyer, no targeting,
+    no movement). The client only sends `final:push {brawl, seq}`; the shared `Brawl` model (`showdown.ts`, ring stage
+    → the existing `Duel` at 2) counts presses in fixed server-time windows with the cap from
+    `GameBalanceConfig.showdown` (same for keyboard and touch). Brawl visual scale is presentation only — never change
+    hitboxes. Never claim macro detection.
 13. After a balance change run `npm run simulate` and update `docs/BALANCE-REPORT.md`; bot results are not player tests.
 14. **Effects are presentation only** (`docs/POLISH.md`). The server picks `{ id, seed }` with its own fx RNG
     (never the game RNG) and publishes it from `REVEAL`; blocks vanish and players fall at the server break

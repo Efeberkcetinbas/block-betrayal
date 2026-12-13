@@ -44,9 +44,11 @@ export function musicFor(s: PublicRoomState | null, playerId: string | null): Mu
     case 'FINAL_DUEL':
       return 'showdown';
     case 'FINAL_RESULT': {
-      const r = s.showdown?.result;
+      const b = s.brawls.find((x) => x.fighters.some((f) => f.id === playerId)) ?? s.brawls[0];
+      const r = b?.result;
       if (!r || r.winnerId === null) return 'showdown';
-      return r.winnerId === playerId || !s.players.find((p) => p.id === playerId)?.inMatch ? 'victory' : 'defeat';
+      if (!b.fighters.some((f) => f.id === playerId)) return s.players.find((p) => p.id === playerId)?.inMatch && !b.final ? 'showdown' : 'victory';
+      return r.winnerId === playerId ? 'victory' : 'defeat';
     }
     case 'GAME_OVER': {
       const me = s.players.find((p) => p.id === playerId);
@@ -230,12 +232,13 @@ export const useGame = create<GameState>((set, get) => {
         break;
       case 'FINAL_RESULT': {
         audio.showdownIntensity = 0;
-        const r = s.showdown?.result;
         const id = get().playerId;
+        const b = s.brawls.find((x) => x.fighters.some((f) => f.id === id)) ?? s.brawls[0];
+        const r = b?.result;
         if (r?.winnerId) {
           setTimeout(() => audio.play('fall'), 150);
           if (r.winnerId === id) setTimeout(() => audio.play('winner'), 700);
-          else if (id && (s.showdown?.a === id || s.showdown?.b === id)) setTimeout(() => audio.play('eliminated'), 700);
+          else if (id && b.fighters.some((f) => f.id === id)) setTimeout(() => audio.play('eliminated'), 700);
         } else audio.play('draw');
         break;
       }

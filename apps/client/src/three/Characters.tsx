@@ -3,9 +3,9 @@ import { useFrame } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { PublicPlayer } from '@bb/shared';
+import { brawlVisualScale, type PublicPlayer } from '@bb/shared';
 import { movement } from '../game/movement';
-import { useGame } from '../store/game';
+import { serverNow, useGame } from '../store/game';
 import { useSettings } from '../store/settings';
 import { COLLAPSE_BREAK_AT } from './Board';
 import { cellToWorld } from './coords';
@@ -179,7 +179,7 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
   const body = useRef<THREE.Group>(null);
   const tag = useRef<HTMLDivElement>(null);
   const blob = useRef<THREE.Mesh>(null);
-  const anim = useRef({ facing: 0, turnVel: 0, stride: 0, amp: 0, speed: 0, lean: 0, bank: 0, lastSpeed: 0, fallStart: 0, lastPuff: 0, revealedRound: -1, frozenStride: 0, duelKey: '', dx: 0, dy: 0, presses: 0, jabAt: 0, panicAt: 0 });
+  const anim = useRef({ facing: 0, turnVel: 0, stride: 0, amp: 0, speed: 0, lean: 0, bank: 0, lastSpeed: 0, fallStart: 0, lastPuff: 0, revealedRound: -1, frozenStride: 0, duelKey: '', dx: 0, dy: 0, presses: 0, jabAt: 0, panicAt: 0, vs: 1 });
   const seed = useMemo(() => Math.random() * 10, []);
 
   useFrame((_, dtRaw) => {
@@ -248,67 +248,96 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
         if (!reduced) px += Math.sin(t * 40) * 0.02;
       }
     }
-    // ───── Final Showdown: face each other, push, get dragged, panic at the edge, fall / celebrate.
-    const sd = room.showdown;
+    // ───── Block Brawl / Final Showdown: face the rival(s), push, get dragged, panic at the edge, fall / celebrate.
+    // Everything follows the public server state (positions, presses, out, result); nothing is decided here.
     const finalPhase = room.phase === 'FINAL_COUNTDOWN' || room.phase === 'FINAL_DUEL' || room.phase === 'FINAL_RESULT';
-    const duellist = !!sd && finalPhase && (player.id === sd.a || player.id === sd.b);
+    const br = finalPhase ? room.brawls.find((b) => b.fighters.some((f) => f.id === player.id)) : undefined;
+    const bf = br?.fighters.find((f) => f.id === player.id);
+    const dd = br?.stage === 'duel' && br.duel && (br.duel.a === player.id || br.duel.b === player.id) ? br.duel : null;
+    const duellist = !!br;
     let duelJab = 0;
     let duelFace: number | null = null;
     let duelDrag = 0;
-    let duelDir = 1;
-    if (duellist && sd) {
-      const side = player.id === sd.a ? 1 : -1; // +1 faces +x
-      const key = `${room.matchId}:${room.round}`;
-      if (a.duelKey !== key) {
-        a.duelKey = key;
+    let dragX = 1;
+    let dragZ = 0;
+    if (br && bf) {
+      if (a.duelKey !== br.id) {
+        a.duelKey = br.id;
         a.dx = px;
         a.dy = py;
-        a.presses = 0;
+        a.presses = bf.presses;
       }
-      // Server positions arrive per press window; ease between them (never through each other:
-      // both ease toward positions that are always DUEL_GAP apart, with the same rate).
+      // Server positions arrive per press window; ease between them (duel: both ease toward positions that are
+      // always DUEL_GAP apart with the same rate, so they never pass through each other).
       const ox = a.dx;
+      const oy = a.dy;
       a.dx += (px - a.dx) * Math.min(1, dt * 9);
       a.dy += (py - a.dy) * Math.min(1, dt * 9);
       px = a.dx;
       py = a.dy;
-      duelDrag = Math.abs(a.dx - ox) / Math.max(dt, 1e-3);
-      duelDir = Math.sign(a.dx - ox) || 1;
-      duelFace = side > 0 ? Math.PI / 2 : -Math.PI / 2;
-      const mine = side > 0 ? sd.presses[0] : sd.presses[1];
-      if (mine > a.presses) {
-        a.presses = mine;
+      const mx = a.dx - ox;
+      const my = a.dy - oy;
+      duelDrag = Math.hypot(mx, my) / Math.max(dt, 1e-3);
+      if (duelDrag > 1e-4) {
+        dragX = mx / Math.hypot(mx, my);
+        dragZ = my / Math.hypot(mx, my);
+      }
+      if (bf.presses > a.presses) {
+        a.presses = bf.presses;
         a.jabAt = now;
       }
       // Own presses jab instantly (local feedback); everyone's jab when their committed count rises.
       const sinceJab = Math.min(now - a.jabAt, isMe ? performance.now() - pressFeedback.at : Infinity);
       duelJab = sinceJab < 140 ? 1 - sinceJab / 140 : 0;
-      const against = -side * sd.offset; // > 0: I am being pushed toward my edge
-      if (room.phase !== 'FINAL_RESULT') {
+      // Outward direction (toward this fighter's own edge) and how hard they are being pushed there.
+      let outX: number;
+      let outY: number;
+      let against: number;
+      if (dd) {
+        const side = player.id === dd.a ? 1 : -1; // +1 faces +x
+        duelFace = side > 0 ? Math.PI / 2 : -Math.PI / 2;
+        outX = -side;
+        outY = 0;
+        against = -side * dd.offset; // > 0: I am being pushed toward my edge
+      } else {
+        outX = Math.cos(bf.angle);
+        outY = Math.sin(bf.angle);
+        duelFace = Math.atan2(-outX, -outY); // ring: face the middle of the block
+        against = bf.progress;
+      }
+      const lost = bf.out ? (serverNow() - bf.out.at) / 1000 : room.phase === 'FINAL_RESULT' && br.result?.winnerId && br.result.winnerId !== player.id ? elapsed / 1000 : -1;
+      if (lost >= 0) {
+        // Out: shoved past the edge (comic stumble), then falls into the void.
+        px += outX * Math.min(0.45, lost * 1.6);
+        py += outY * Math.min(0.45, lost * 1.6);
+        fallT = Math.max(0, lost - 0.12);
+      } else if (room.phase !== 'FINAL_RESULT') {
         pose = room.phase === 'FINAL_DUEL' || elapsed > 1500 ? 'push' : 'move';
         if (room.phase === 'FINAL_DUEL' && against > 0.62) {
           // Panic near the edge: wobble + the occasional flail.
-          if (!reduced) px += Math.sin(t * 38) * 0.01 * against;
+          if (!reduced) {
+            px += Math.sin(t * 38) * 0.01 * against * Math.abs(outY || 1);
+            py += Math.sin(t * 38) * 0.01 * against * Math.abs(outX);
+          }
           if (Math.sin(t * 6) > 0.4) {
             pose = 'panic';
             panicK = 0.5;
           }
         }
-      } else if (sd.result?.winnerId && sd.result.winnerId !== player.id) {
-        // Loser: shoved past the edge, then falls into the void.
-        const k = elapsed / 1000;
-        px += -side * Math.min(0.45, k * 1.6);
-        fallT = Math.max(0, k - 0.12);
       }
-      if (room.phase === 'FINAL_DUEL' && duelDrag > 0.05 && against > 0 && now - a.lastPuff > 110 && !reduced) {
+      const outward = dragX * outX + dragZ * outY > 0;
+      if (room.phase === 'FINAL_DUEL' && lost < 0 && duelDrag > 0.05 && outward && now - a.lastPuff > 110 && !reduced) {
         a.lastPuff = now;
-        const [fx, , fz] = cellToWorld([px - side * 0.12, py], size);
+        const [fx, , fz] = cellToWorld([px + outX * 0.12, py + outY * 0.12], size);
         effectRuntime.manager?.puff(fx, fz, '#cbbfae', 2);
       }
     }
     if (fallT >= 0) pose = 'fall';
     const victory =
-      (room.phase === 'GAME_OVER' && room.gameOver?.winnerId === player.id) || (room.phase === 'FINAL_RESULT' && !!sd?.result?.winnerId && sd.result.winnerId === player.id && elapsed > 600);
+      (room.phase === 'GAME_OVER' && room.gameOver?.winnerId === player.id) || (room.phase === 'FINAL_RESULT' && !!br?.result?.winnerId && br.result.winnerId === player.id && elapsed > 600);
+    // Brawl-only presentation scale so 3–10 characters fit on one block (hitboxes are untouched), eased back after.
+    const vsTarget = br ? brawlVisualScale(br.fighters.length) : 1;
+    a.vs += (vsTarget - a.vs) * Math.min(1, dt * 4);
     if (victory) pose = 'victory';
 
     // Gait: separate acceleration / deceleration smoothing so starts are snappy and stops are soft.
@@ -373,7 +402,7 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
       blob.current.scale.setScalar(Math.max(0.4, 1 - Math.max(0, y) * 0.8) * scale);
     }
     g.rotation.set(rx, a.facing, rz);
-    g.scale.setScalar(scale);
+    g.scale.setScalar(scale * a.vs);
     if (body.current) body.current.rotation.set(fallT >= 0 ? 0 : a.lean, 0, fallT >= 0 ? 0 : a.bank);
     // Sprint dust from the feet (local player only — others are invisible while moving).
     if (live && sprinting && a.speed > 2.5 && now - a.lastPuff > 90 && !reduced) {
@@ -387,15 +416,17 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
     if ((live || (isMe && animPreview.active) || duellist) && fallT < 0 && trailSpeed > 0.3 && useSettings.getState().trails) {
       const tm = effectRuntime.manager?.trails;
       if (tm) {
-        const dirX = duellist ? duelDir : vx / (Math.hypot(vx, vy) || 1);
-        const dirZ = duellist ? 0 : vy / (Math.hypot(vx, vy) || 1);
+        const dirX = duellist ? dragX : vx / (Math.hypot(vx, vy) || 1);
+        const dirZ = duellist ? dragZ : vy / (Math.hypot(vx, vy) || 1);
         tm.emit(player.id, room.mapId, { x: wx, z: wz, dirX, dirZ, speed: trailSpeed, standing: standingFn(room.holes, size) }, dt);
       }
     }
     // Someone who already fell during the reveal stays gone for the rest of the round.
     const goneEarly = room.phase !== 'REVEAL' && room.phase !== 'MOVEMENT' && room.phase !== 'FREEZE' && !!room.reveal?.fellDuringMove.includes(player.id);
     g.visible = y > -14 && !goneEarly;
-    if (tag.current) tag.current.style.opacity = fallT > 0.25 || !g.visible ? '0' : String(showK);
+    // Crowded brawls (5+): only my own name tag above the block — the HUD lists every fighter.
+    const crowded = !!br && br.fighters.length > 4 && !isMe;
+    if (tag.current) tag.current.style.opacity = fallT > 0.25 || !g.visible || crowded ? '0' : String(showK);
     animateLimbs(refs.current, a.stride, a.amp, t, pose, pose === 'fall' ? 1 : pose === 'push' ? duelJab : panicK);
   });
 

@@ -37,10 +37,10 @@ All durations come from `GameBalanceConfig` (`packages/shared/src/balance.ts`).
 | REVEAL | 0.85 s | `reveal.finals` + `fellDuringMove` published |
 | DANGER | 0.9 s | `destruction.targets` + `shrink` + victims published; targets blink red, heartbeat |
 | COLLAPSE | 1.4 s | blocks break (at 32 %), victims fall; holes become permanent |
-| ROUND_RESULT | 1.3 s | `alive=false`, stats, round history, result message → next round, **Final Showdown**, or GAME_OVER (≤1 alive or hard limit 40 rounds / 10 min) |
-| FINAL_COUNTDOWN | 4.5 s | exactly 2 alive, on the same block, no other standing block reachable on foot (8-neighbour; other unreachable blocks may exist). Checked at round transitions before destroyer pick / attack draw / limit draw, and at the end of MOVEMENT before the pending attack/shrink; once per match. Both visible, facing each other; no destroyer, no movement |
-| FINAL_DUEL | 30 s (+120 ms grace) | `final:push {duel, seq}`; presses counted in fixed 200 ms server windows (≤ 15/s); push-off (lead 24) ends it at once via the duel window timer; public `showdown` state |
-| FINAL_RESULT | 3.5 s | loser falls / winner celebrates (or draw), then GAME_OVER with `gameOver.final` |
+| ROUND_RESULT | 1.3 s | `alive=false`, stats, round history, result message → next round, **local Block Brawl(s)** (stranded groups while others live elsewhere), **final Block Brawl**, or GAME_OVER (≤1 alive or hard limit 40 rounds / 10 min) |
+| FINAL_COUNTDOWN | 4.5 s final / 3 s local | Block Brawl intro ([BLOCK-BRAWL.md](BLOCK-BRAWL.md)): ≥ 2 alive on one block with no other standing block reachable on foot (8-neighbour). Final = all alive players in one group (checked before destroyer pick / attack draw / limit draw and at the end of MOVEMENT before the pending attack); local = groups while others live elsewhere (only after ROUND_RESULT). Fighters visible in a ring / face-off; no destroyer, no movement |
+| FINAL_DUEL | final 30 s / local 10–15 s (+ tie-break + grace) | `final:push {brawl, seq}`; presses counted in fixed 200 ms server windows (≤ 15/s); ring stage (push by press deficit, weakest out per interval, tie-break, announced draw for local ties) → duel at 2 (lead 24); ends as soon as every brawl is decided; public `brawls` state |
+| FINAL_RESULT | 3.5 s final / 2.5 s local | losers fall / winner celebrates (or draw); final → GAME_OVER with `gameOver.final` + `gameOver.brawls`; local → next normal round |
 | GAME_OVER | 90 s | rankings + per-player stats, destroyer history, duration; Play Again / Return to Lobby (host) |
 
 Clients animate from `phaseEndsAt`/`phaseDuration` + server clock offset, so every client shows the same moment.
@@ -114,8 +114,9 @@ See [POLISH.md](POLISH.md). Server: `presentation.ts` (`pickEffect`, `computeMom
 
 ## Gameplay Refinement (this update)
 
-- `packages/shared/src/showdown.ts` — `Duel` model (windows, cap, seq, push-off, time-out, draw, forfeit), used by
-  `GameEngine` and by the Polish Lab. Public `ShowdownState` in `PublicRoomState.showdown` (FINAL_* phases only).
+- `packages/shared/src/showdown.ts` — `Duel` model (windows, cap, seq, push-off, time-out, draw, forfeit) and, since
+  Party Royale P1, the `Brawl` model (2–10 fighters, ring stage → `Duel`), used by `GameEngine` and by the Polish Lab.
+  Public `BrawlState[]` in `PublicRoomState.brawls` (FINAL_* phases only). See [BLOCK-BRAWL.md](BLOCK-BRAWL.md).
 - `RoleManager` — weighted destroyer selection; counters never leave the server.
 - Client: `ui/TouchControls.tsx` (Mobile Controls 2.0), `ui/ShowdownHUD.tsx`, `game/showdownInput.ts` (one message per
   physical press, client-side mirror of the cap), `three/effects/trails.ts` (world trails in the effect manager).

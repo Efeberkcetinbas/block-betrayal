@@ -32,6 +32,8 @@ export interface PhaseTimings {
   finalCountdown: number;
   finalDuel: number;
   finalResult: number;
+  /** Local Block Brawl clock override (tests); default = by group size from GameBalanceConfig.showdown. */
+  localBrawl?: number;
 }
 
 const P = GameBalanceConfig.phases;

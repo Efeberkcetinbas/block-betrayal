@@ -67,6 +67,11 @@ interface MatchResult {
   limitEnd: boolean;
   finalTwoSec: number | null;
   showdown: string | null;
+  /** Block Brawl (Party Royale P1): local brawls, final brawl size, players knocked out in brawls. */
+  localBrawls: number;
+  finalSize: number | null;
+  brawlElims: number;
+  brawlDecidedBy: string[];
   byType: Partial<Record<AttackType, { rounds: number; hits: number }>>;
 }
 
@@ -116,6 +121,10 @@ function playMatch(players: number, mode: AttackMode, difficulty: BotDifficulty)
     limitEnd: go.rounds >= GameBalanceConfig.match.maxRounds || go.durationMs >= GameBalanceConfig.match.maxMatchSeconds * 1000,
     finalTwoSec: finalTwoAt !== null ? (endAt - finalTwoAt) / 1000 : null,
     showdown: go.final?.reason ?? null,
+    localBrawls: (go.brawls ?? []).filter((b) => !b.final).length,
+    finalSize: go.brawls?.find((b) => b.final)?.fighters.length ?? null,
+    brawlElims: (go.brawls ?? []).reduce((a, b) => a + b.eliminated.length, 0),
+    brawlDecidedBy: (go.brawls ?? []).flatMap((b) => b.eliminated.map((e) => e.reason)),
     byType,
   };
 }
@@ -135,6 +144,7 @@ const pct = (a: number, b: number) => (b ? `${((a / b) * 100).toFixed(1)}%` : '�
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 
 const rows: string[] = [];
+const brawlRows: string[] = [];
 const all: MatchResult[] = [];
 const t0 = Date.now();
 for (const mode of modes) {
@@ -147,6 +157,12 @@ for (const mode of modes) {
     const finals = res.map((r) => r.finalTwoSec).filter((x): x is number => x !== null);
     rows.push(
       `| ${mode} | ${p} | ${res.length} | ${fmt(avg(res.map((r) => r.durationSec)))} | ${avg(res.map((r) => r.rounds)).toFixed(1)} | ${(elims / rounds).toFixed(2)} | ${pct(res.reduce((a, r) => a + r.noElimRounds, 0), rounds)} | ${pct(res.reduce((a, r) => a + r.selfHits, 0), rounds)} | ${pct(res.reduce((a, r) => a + r.fellOff, 0), elims)} | ${finals.length ? fmt(avg(finals)) : '—'} | ${pct(res.filter((r) => r.suddenDeath).length, res.length)} | ${pct(res.filter((r) => r.draw).length, res.length)} | ${pct(res.filter((r) => r.limitEnd).length, res.length)} | ${pct(res.filter((r) => r.showdown).length, res.length)} | ${pct(res.filter((r) => r.showdown === 'draw').length, res.length)} |`,
+    );
+    const fs = res.map((r) => r.finalSize).filter((x): x is number => x !== null);
+    const outs = res.flatMap((r) => r.brawlDecidedBy);
+    const by = (k: string) => pct(outs.filter((x) => x === k).length, outs.length);
+    brawlRows.push(
+      `| ${mode} | ${p} | ${pct(res.filter((r) => r.localBrawls > 0).length, res.length)} | ${avg(res.map((r) => r.localBrawls)).toFixed(2)} | ${pct(fs.length, res.length)} | ${fs.length ? avg(fs).toFixed(2) : '—'} | ${fs.length ? Math.max(...fs) : '—'} | ${pct(res.reduce((a, r) => a + r.brawlElims, 0), res.reduce((a, r) => a + r.eliminations + r.brawlElims, 0))} | ${by('push')} | ${by('weakest')} | ${by('tiebreak')} | ${by('random')} | ${by('time')} |`,
     );
     process.stdout.write(`${mode} ${p}p done\n`);
   }
@@ -171,6 +187,15 @@ bot difficulty **${difficulty}**, dynamic round time, sudden death on. Wall time
 | Attack mode | Players | Matches | Avg match | Avg rounds | Elims / round | Rounds without elim | Destroyer self-hit / round | Falls off edge (of elims) | Final-two duration | Sudden death reached | Draws | Hit hard limit | Final Showdown | Showdown draws |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 ${rows.join('\n')}
+
+## Block Brawl (Party Royale P1)
+
+Local = players stranded together while others live elsewhere; final = everyone alive on one isolated block
+(2 = the classic Final Showdown). Brawl knock-outs are counted on top of the round eliminations above.
+
+| Attack mode | Players | Matches with a local brawl | Local brawls / match | Matches ending in a final brawl | Avg final size | Max final size | Eliminations decided in brawls | KO: pushed off | KO: weakest | KO: tie-break | KO: server draw | KO: time-out |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+${brawlRows.join('\n')}
 
 ## Attack type success (rounds where the attack eliminated ≥ 1 player)
 

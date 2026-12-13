@@ -114,6 +114,22 @@ export const GameBalanceConfig = {
     leadToWin: 24,
     /** Bot press rates (presses / s) by difficulty — bots use the same validated press path. */
     botRate: { easy: 6, normal: 9, hard: 12 },
+    // ── Block Brawl (2–10 players on one unreachable block). The FINAL brawl uses duelMs / introMs /
+    // resultMs above; LOCAL brawls (other players alive elsewhere) are shorter and do not end the match.
+    localIntroMs: 3000,
+    localResultMs: 2500,
+    /** Local brawl clock: base + per extra player, capped (2 players 10 s … 10 players 15 s). */
+    localBaseMs: 10_000,
+    localPerPlayerMs: 625,
+    localMaxMs: 15_000,
+    /** Weakest-player eliminations happen in the first `elimShare` of the clock (3+ players). */
+    elimShare: 0.6,
+    minIntervalMs: 1500,
+    maxIntervalMs: 5000,
+    /** Exact-tie resolution window (only the tied players' presses count). */
+    tiebreakMs: 1500,
+    /** Presses below the group mean (cumulative) that push a player off the block in the ring stage. */
+    pushDeficit: 14,
   },
   match: {
     /** Hard end: after this many rounds or this much time, survivors share a draw. */

@@ -8,8 +8,7 @@
  *  - toPrivate() contains secrets for exactly one player (their own role/targets).
  *  - Live movement snapshots (GameEngine.moveSnapshot) go to their owner only.
  */
-import type { Phase, PrivateState, PublicPlayer, PublicRoomState, ShowdownState } from '../types';
-import { SHOWDOWN } from '../showdown';
+import type { Phase, PrivateState, PublicPlayer, PublicRoomState } from '../types';
 import type { GameEngine } from './GameEngine';
 
 /** FREEZE is deliberately excluded: positions are locked but not yet public. */
@@ -20,22 +19,6 @@ const DESTRUCTION_VISIBLE: Phase[] = ['DANGER', 'COLLAPSE', 'ROUND_RESULT'];
 const ROLE_VISIBLE: Phase[] = ['ROLE_ASSIGNMENT', 'MOVEMENT', 'FREEZE', 'REVEAL', 'DANGER', 'COLLAPSE', 'ROUND_RESULT'];
 
 const FINAL_PHASES: Phase[] = ['FINAL_COUNTDOWN', 'FINAL_DUEL', 'FINAL_RESULT'];
-
-/** The duel is fully public (both players are visible to everyone); pending window presses are not sent. */
-function showdownOf(engine: GameEngine): ShowdownState {
-  const d = engine.duel!;
-  return {
-    cell: [d.cell[0], d.cell[1]],
-    a: d.a.id,
-    b: d.b.id,
-    presses: [d.a.presses, d.b.presses],
-    offset: d.offset,
-    leadToWin: d.leadToWin,
-    maxPressRate: SHOWDOWN.maxPressRate,
-    duelEndsAt: d.startedAt === null ? null : d.startedAt + engine.duelMs(),
-    result: d.result ? { winnerId: d.result.winnerId, reason: d.result.reason } : null,
-  };
-}
 
 export const StateSerializer = {
   toPublic(engine: GameEngine, now: number): PublicRoomState {
@@ -88,7 +71,7 @@ export const StateSerializer = {
       destruction: outcome && DESTRUCTION_VISIBLE.includes(engine.phase) ? structuredClone(outcome.destruction) : null,
       gameOver: engine.phase === 'GAME_OVER' && engine.gameOver ? structuredClone(engine.gameOver) : null,
       matchId: engine.matchId,
-      showdown: engine.duel && FINAL_PHASES.includes(engine.phase) ? showdownOf(engine) : null,
+      brawls: FINAL_PHASES.includes(engine.phase) ? engine.brawls.map((b) => b.state()) : [],
     };
   },
 

@@ -67,15 +67,19 @@ in public state), `rooms.test.ts` (10 clients), `rounds.test.ts` (attack shapes,
 
 ## Gameplay Refinement update
 
-- **Final Showdown input.** Clients send only `final:push {duel: matchId, seq}` (Zod `.strict()`, seq ≤ 1 000 000).
-  The server (`Duel` in `packages/shared/src/showdown.ts`) rejects: non-duellists / spectators (`NOT_IN_MATCH`), stale
-  match ids (`WRONG_ROUND`), any phase other than `FINAL_DUEL` (`WRONG_PHASE`), repeated or lower seq (`BAD_PAYLOAD`),
+- **Final Showdown / Block Brawl input.** Clients send only `final:push {brawl: id, seq}` (Zod `.strict()`, id ≤ 40
+  chars, seq ≤ 1 000 000). The server (`Brawl` / `Duel` in `packages/shared/src/showdown.ts`) rejects: spectators,
+  players waiting elsewhere and fighters of another brawl (`NOT_IN_MATCH`), fighters already out (`NOT_ALIVE`), unknown
+  or stale brawl ids (`WRONG_ROUND`), any phase other than `FINAL_DUEL` (`WRONG_PHASE`), repeated or lower seq (`BAD_PAYLOAD`),
   presses above `maxPressRate` (default 15/s, `GameBalanceConfig.showdown`) per fixed 200 ms server-time window
   (`RATE_LIMITED`); the per-socket rate limiter applies on top. The result is computed only on the server.
   **Limits:** this caps what a macro / auto-clicker can gain but cannot detect one; it is not claimed to.
   Window evaluation + a 120 ms late grace remove most latency effects on the final count, not all of them.
-- **Showdown state is public on purpose** (both players are visible to everyone); the pending, uncommitted presses of the
-  current window are never sent.
+- **Brawl state is public on purpose** (all fighters are visible to everyone, only during `FINAL_*`; `brawls` is empty
+  in every other phase, so no position leaks during the secret movement); the pending, uncommitted presses of the
+  current window are never sent. Local brawls start only after `ROUND_RESULT`, so they cannot cancel a pending attack.
+- **Random tie draw** (local brawls only) uses the engine's server RNG and is announced (`reason: random`); it is never
+  client-influenced.
 - **Destroyer selection.** Weights, per-player counters and RNG state stay inside `RoleManager` and are never
   serialized; only the chosen player learns the role through their private state (test: no leaked keys in any payload).
 - **Edge Falling** is a server-stored room setting, locked after the match starts (`WRONG_PHASE`); client prediction

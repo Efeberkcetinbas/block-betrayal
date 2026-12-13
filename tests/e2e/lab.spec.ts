@@ -92,6 +92,68 @@ test.describe('Polish Lab — destruction effects', () => {
     await p.close();
   });
 
+  test('Block Brawl (real shared model): 6 fighters in a ring, list + next-elimination timer, interval falls, switch to the duel, result', async ({ browser }) => {
+    test.setTimeout(90_000);
+    const p = await newPlayer(browser, 'LabB', { viewport: { width: 1100, height: 700 } });
+    const errors: string[] = [];
+    p.page.on('pageerror', (e) => errors.push(String(e)));
+    await p.page.goto('./?lab');
+    await p.page.getByTestId('lab-opp-rate').selectOption('0'); // rivals 0…3 presses/s (spread), I press faster
+    await p.page.getByTestId('lab-brawl-6').click();
+    const hud = p.page.getByTestId('showdown');
+    await expect(hud).toHaveAttribute('data-phase', 'FINAL_COUNTDOWN');
+    await expect(hud).toHaveAttribute('data-fighters', '6');
+    await expect(hud).toHaveAttribute('data-final', '1');
+    await expect(p.page.getByTestId('brawl-title')).toBeVisible();
+    await expect(hud).toHaveAttribute('data-phase', 'FINAL_DUEL', { timeout: 8000 });
+    await expect(p.page.getByTestId('brawl-fighter')).toHaveCount(6);
+    await expect(p.page.getByTestId('brawl-next')).toBeVisible();
+    // Press hard (one press per key press) so I am never the weakest; rivals fall one by one.
+    const mine = p.page.locator('[data-testid="brawl-fighter"][data-id="me"]');
+    for (let i = 0; i < 12; i++) {
+      await p.page.keyboard.press('Space');
+      await p.page.waitForTimeout(75);
+    }
+    await expect.poll(async () => Number(await mine.getAttribute('data-presses')), { timeout: 3000 }).toBeGreaterThan(0);
+    // Keep pushing until the ring is down to the last two (duel meter) or the brawl is over.
+    for (let i = 0; i < 400 && (await hud.getAttribute('data-stage')) === 'ring' && !(await p.page.getByTestId('showdown-result').count()); i++) {
+      await p.page.keyboard.press('Space');
+      await p.page.waitForTimeout(70);
+    }
+    if (!(await p.page.getByTestId('showdown-result').count())) {
+      // Ring → duel: four rivals are out (pushed off or interval-weakest), the classic duel meter takes over.
+      await expect(hud).toHaveAttribute('data-stage', 'duel');
+      await expect(p.page.getByTestId('advantage')).toBeVisible();
+    }
+    for (let i = 0; i < 400 && !(await p.page.getByTestId('showdown-result').count()); i++) {
+      await p.page.keyboard.press('Space');
+      await p.page.waitForTimeout(70);
+    }
+    const res = p.page.getByTestId('showdown-result');
+    await expect(res).toBeVisible({ timeout: 10_000 });
+    await expect(res).toHaveAttribute('data-winner', 'me');
+    expect(errors).toEqual([]);
+    await p.close();
+  });
+
+  test('Block Brawl local ×4 tie preset: tie-break window shows, then an announced server draw leaves exactly one survivor', async ({ browser }) => {
+    test.setTimeout(90_000);
+    const p = await newPlayer(browser, 'LabT', { viewport: { width: 1100, height: 700 } });
+    const errors: string[] = [];
+    p.page.on('pageerror', (e) => errors.push(String(e)));
+    await p.page.goto('./?lab');
+    await p.page.getByTestId('lab-brawl-tie').click();
+    const hud = p.page.getByTestId('showdown');
+    await expect(hud).toHaveAttribute('data-final', '0');
+    await expect(p.page.getByTestId('brawl-tiebreak')).toBeVisible({ timeout: 15_000 });
+    await expect(p.page.locator('[data-testid="brawl-fighter"][data-out="random"]').first()).toBeVisible({ timeout: 15_000 });
+    const res = p.page.getByTestId('showdown-result');
+    await expect(res).toBeVisible({ timeout: 40_000 });
+    expect(await res.getAttribute('data-winner')).not.toBe('');
+    expect(errors).toEqual([]);
+    await p.close();
+  });
+
   test('Final Showdown on a phone: big PUSH button, one tap = one press, joystick/sprint hidden', async ({ browser }) => {
     const p = await newPlayer(browser, 'LabM', { viewport: { width: 915, height: 412 }, hasTouch: true, isMobile: true });
     await p.page.goto('./?lab');

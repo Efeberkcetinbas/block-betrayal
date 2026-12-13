@@ -4,6 +4,9 @@ import { GameEngine } from './engine/GameEngine';
 import type { Scheduler, TimerHandle } from './engine/infra';
 import type { PublicRoomState, PrivateState } from './types';
 
+const sd = (s: PublicRoomState) => s.brawls[0];
+const bid = (e: GameEngine) => e.brawls[0]?.id ?? 'none';
+
 /** Gameplay Refinement — Final Showdown (server-authoritative push duel). */
 
 describe('duel model', () => {
@@ -205,7 +208,7 @@ describe('Final Showdown in the engine', () => {
     expect(e.round).toBe(round + 1);
     expect(e.current).toBeNull();
     const s = pub[pub.length - 1];
-    expect(s.showdown).toMatchObject({ a: 'h0', b: 'h1', presses: [0, 0], offset: 0, duelEndsAt: null, result: null });
+    expect(sd(s)).toMatchObject({ final: true, fighters: [{ id: 'h0' }, { id: 'h1' }], endsAt: null, result: null });
     expect(s.destruction).toBeNull();
     for (const id of ['h0', 'h1', 'h2']) expect(e.privateState(id).role).toBeNull();
     expect(priv.slice(-3).every((p) => p.role === null && p.target === null)).toBe(true);
@@ -213,7 +216,7 @@ describe('Final Showdown in the engine', () => {
     expect(pb[0] - pa[0]).toBeCloseTo(DUEL_GAP, 6);
     expect(pa[0] - 2.5).toBeCloseTo(3.5 - pb[0], 6); // equal edge distance
     // Presses during the intro are stale.
-    expect(e.push('h0', e.matchId, 1)).toBe('WRONG_PHASE');
+    expect(e.push('h0', bid(e), 1)).toBe('WRONG_PHASE');
     expect(e.applyMoveInputs('h0', e.round, [{ s: 1, x: 1, y: 0, r: true }])).toBe('WRONG_PHASE');
   });
 
@@ -221,18 +224,18 @@ describe('Final Showdown in the engine', () => {
     const { e, sched, pub } = setup({ humans: 3 });
     forceLastBlock(e, sched, ['h0', 'h1']);
     sched.until(() => e.phase === 'FINAL_DUEL');
-    expect(e.push('h2', e.matchId, 1)).toBe('NOT_IN_MATCH'); // eliminated / spectator
-    expect(e.push('h0', e.matchId - 1, 1)).toBe('WRONG_ROUND'); // stale match id
+    expect(e.push('h2', bid(e), 1)).toBe('NOT_IN_MATCH'); // eliminated / spectator
+    expect(e.push('h0', 'stale-1', 1)).toBe('WRONG_ROUND'); // stale / unknown brawl id
     let seq = 0;
     const start = sched.t;
     while (e.phase === 'FINAL_DUEL' && sched.t - start < 20_000) {
-      for (let i = 0; i < 3; i++) e.push('h0', e.matchId, ++seq);
+      for (let i = 0; i < 3; i++) e.push('h0', bid(e), ++seq);
       sched.run(SHOWDOWN.windowMs);
     }
     expect(e.phase).toBe('FINAL_RESULT');
     const s = pub[pub.length - 1];
-    expect(s.showdown!.result).toEqual({ winnerId: 'h0', reason: 'push' });
-    expect(s.showdown!.offset).toBe(1);
+    expect(sd(s).result).toEqual({ winnerId: 'h0', reason: 'push' });
+    expect(sd(s).duel!.offset).toBe(1);
     expect(e.members.get('h1')!.alive).toBe(false);
     // A lead of 24 at 15 presses/s against an idle opponent takes about 1.6 s, never instantly.
     expect(sched.t - start).toBeGreaterThan(1400);
@@ -250,19 +253,19 @@ describe('Final Showdown in the engine', () => {
       const { e, sched, pub } = setup();
       forceLastBlock(e, sched, ['h0', 'h1']);
       sched.until(() => e.phase === 'FINAL_DUEL');
-      expect(e.phaseEndsAt! - sched.t).toBe(SHOWDOWN.duelMs + SHOWDOWN.lateGraceMs);
-      const duelEndsAt = pub[pub.length - 1].showdown!.duelEndsAt!;
+      expect(e.phaseEndsAt! - sched.t).toBeGreaterThanOrEqual(SHOWDOWN.duelMs + SHOWDOWN.lateGraceMs); // safety net only
+      const duelEndsAt = sd(pub[pub.length - 1]).endsAt!;
       expect(duelEndsAt - sched.t).toBe(SHOWDOWN.duelMs);
       let s0 = 0;
       let s1 = 0;
       // Both well below the cap (≈ 7/s), so every press is valid.
       for (let i = 0; i < 10 + lead; i++) {
         sched.run(140);
-        e.push('h0', e.matchId, ++s0);
-        if (i < 10) e.push('h1', e.matchId, ++s1);
+        e.push('h0', bid(e), ++s0);
+        if (i < 10) e.push('h1', bid(e), ++s1);
       }
       sched.until(() => e.phase !== 'FINAL_DUEL', 40_000);
-      const res = pub[pub.length - 1].showdown!.result!;
+      const res = sd(pub[pub.length - 1]).result!;
       if (lead) expect(res).toEqual({ winnerId: 'h0', reason: 'time' });
       else expect(res).toEqual({ winnerId: null, reason: 'draw' });
       sched.until(() => e.phase === 'GAME_OVER');
@@ -282,7 +285,9 @@ describe('Final Showdown in the engine', () => {
     expect(e.phase).toBe('FINAL_DUEL');
     expect(e.phaseEndsAt).toBe(ends);
     e.removeMember('h1'); // reconnect grace expired
-    expect(e.phase).toBe('GAME_OVER');
+    expect(e.phase).toBe('FINAL_RESULT');
+    expect(sd(pub[pub.length - 1]).result).toEqual({ winnerId: 'h0', reason: 'forfeit' });
+    sched.until(() => e.phase === 'GAME_OVER');
     expect(pub[pub.length - 1].gameOver!.final).toMatchObject({ winnerId: 'h0', reason: 'forfeit' });
 
     const t = setup();
@@ -292,18 +297,18 @@ describe('Final Showdown in the engine', () => {
     expect(t.e.phase).toBe('FINAL_COUNTDOWN');
   });
 
-  it('bots duel through the same press path (practice mode); no showdown with 3 alive or 2 blocks', () => {
+  it('bots duel through the same press path (practice mode); 3 stranded = 3-player final; a reachable 2nd block = none', () => {
     const { e, sched, pub } = setup({ humans: 1, bots: 1, difficulty: 'hard' });
     const bot = [...e.members.values()].find((m) => m.isBot)!.id;
     forceLastBlock(e, sched, ['h0', bot]);
     sched.until(() => e.phase === 'FINAL_RESULT', 60_000);
-    expect(pub[pub.length - 1].showdown!.result!.winnerId).toBe(bot); // idle human loses to a pressing bot
+    expect(sd(pub[pub.length - 1]).result!.winnerId).toBe(bot); // idle human loses to a pressing bot
 
     const n = setup({ humans: 3 });
     forceLastBlock(n.e, n.sched, ['h0', 'h1']);
     n.e.members.get('h2')!.alive = true;
     n.e.members.get('h2')!.position = [3, 3];
-    expect(n.e.showdownReady()).toBe(false);
+    expect(n.e.showdownReady()).toBe(true); // Block Brawl: everyone alive stranded together → 3-player final
     n.e.members.get('h2')!.alive = false;
     n.e.board.holes.delete('3,4');
     expect(n.e.showdownReady()).toBe(false);
@@ -343,7 +348,7 @@ describe('Final Showdown trigger: reachability, not the number of blocks (Final 
     const { e, sched, pub } = setup();
     arrange(e, sched, ['1,1', '5,5', '5,6', '6,5', '3,3'], { h0: [2.8, 3], h1: [3.2, 3] });
     expect(nextPhase(e, sched)).toBe('FINAL_COUNTDOWN');
-    expect(pub[pub.length - 1].showdown!.cell).toEqual([3, 3]);
+    expect(sd(pub[pub.length - 1]).cell).toEqual([3, 3]);
     expect(e.board.holes.has('1,1')).toBe(false); // the other blocks are untouched
   });
 
@@ -361,18 +366,23 @@ describe('Final Showdown trigger: reachability, not the number of blocks (Final 
     expect(nextPhase(e, sched)).toBe('ROLE_ASSIGNMENT');
   });
 
-  it('scenario 5: three players on the same isolated block → normal round (no 2-player showdown)', () => {
-    const { e, sched } = setup({ humans: 3 });
+  it('scenario 5 (Block Brawl update): three players stranded on one block, nobody else alive → 3-player FINAL brawl', () => {
+    const { e, sched, pub } = setup({ humans: 3 });
     arrange(e, sched, ['3,3'], { h0: [2.8, 3], h1: [3.2, 3], h2: [3, 3.2] });
-    expect(nextPhase(e, sched)).toBe('ROLE_ASSIGNMENT');
+    expect(nextPhase(e, sched)).toBe('FINAL_COUNTDOWN');
+    expect(sd(pub[pub.length - 1])).toMatchObject({ final: true, stage: 'ring' });
+    expect(sd(pub[pub.length - 1]).fighters).toHaveLength(3);
   });
 
-  it('checked when the secret movement ends, BEFORE the pending attack: 3 on an isolated block, one walks off → duel, no destruction', () => {
+  it('checked when the secret movement ends, BEFORE the pending attack: the last other player walks off → final, no destruction', () => {
     const { e, sched, pub } = setup({ humans: 3 });
-    arrange(e, sched, ['3,3', '0,0'], { h0: [2.8, 3], h1: [3.2, 3], h2: [3, 3.2] });
+    // h0 + h1 share a 2-block island (not stranded), h2 is alone elsewhere.
+    arrange(e, sched, ['3,3', '3,4', '0,0'], { h0: [2.8, 3], h1: [3.2, 3], h2: [0, 0] });
+    expect(nextPhase(e, sched)).toBe('ROLE_ASSIGNMENT');
+    // (Test hook) the island loses its second block before anyone moves; h2 then walks off during the secret move.
+    e.board.holes.add('3,4');
     sched.until(() => e.phase === 'MOVEMENT');
     const round = e.round;
-    // h2 walks off the block (down) during the secret movement; the attack is pending.
     let seq = 0;
     for (let i = 0; i < 30 && e.phase === 'MOVEMENT'; i++) {
       sched.run(50);
@@ -385,7 +395,7 @@ describe('Final Showdown trigger: reachability, not the number of blocks (Final 
     expect(e.board.holes.has('0,0')).toBe(false);
     const s = pub[pub.length - 1];
     expect(s.destruction).toBeNull();
-    expect(new Set([s.showdown!.a, s.showdown!.b])).toEqual(new Set(['h0', 'h1']));
+    expect(new Set(sd(s).fighters.map((f) => f.id))).toEqual(new Set(['h0', 'h1']));
     expect(e.history[e.history.length - 1]).toMatchObject({ round, blocksDestroyed: 0, fellDuringMove: ['h2'] });
   });
 
@@ -397,10 +407,10 @@ describe('Final Showdown trigger: reachability, not the number of blocks (Final 
     sched.until(() => e.phase === 'FINAL_DUEL');
     let seq = 0;
     while (e.phase === 'FINAL_DUEL') {
-      for (let i = 0; i < 3; i++) e.push('h1', e.matchId, ++seq);
+      for (let i = 0; i < 3; i++) e.push('h1', bid(e), ++seq);
       sched.run(SHOWDOWN.windowMs);
     }
-    expect(pub[pub.length - 1].showdown!.result).toEqual({ winnerId: 'h1', reason: 'push' });
+    expect(sd(pub[pub.length - 1]).result).toEqual({ winnerId: 'h1', reason: 'push' });
     expect(e.members.get('h0')!.alive).toBe(false);
     expect(e.settings.edgeFalling).toBe(false);
   });

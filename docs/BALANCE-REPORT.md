@@ -8,29 +8,49 @@ bot difficulty **normal**, dynamic round time, sudden death on. Wall time 81 s.
 
 | Attack mode | Players | Matches | Avg match | Avg rounds | Elims / round | Rounds without elim | Destroyer self-hit / round | Falls off edge (of elims) | Final-two duration | Sudden death reached | Draws | Hit hard limit | Final Showdown | Showdown draws |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| classic | 2 | 250 | 1:09 | 5.6 | 0.18 | 82.1% | 0.4% | 0.0% | 1:10 | 46.4% | 0.8% | 0.0% | 1.2% | 0.0% |
-| classic | 3 | 250 | 1:43 | 8.3 | 0.24 | 77.5% | 0.2% | 0.2% | 1:05 | 61.6% | 0.8% | 0.0% | 2.0% | 0.4% |
-| classic | 4 | 250 | 2:16 | 10.2 | 0.29 | 74.6% | 0.9% | 0.0% | 1:00 | 67.6% | 4.0% | 0.0% | 5.6% | 0.4% |
-| classic | 6 | 250 | 3:07 | 13.6 | 0.36 | 71.2% | 0.9% | 0.0% | 1:01 | 78.4% | 2.8% | 0.0% | 6.8% | 0.4% |
-| classic | 8 | 250 | 3:54 | 16.1 | 0.43 | 68.0% | 0.9% | 0.1% | 0:56 | 86.4% | 5.2% | 0.0% | 9.2% | 0.8% |
-| classic | 10 | 250 | 4:37 | 18.5 | 0.49 | 66.3% | 1.1% | 0.0% | 0:47 | 89.6% | 7.6% | 0.0% | 4.4% | 0.0% |
-| mixed | 2 | 250 | 0:51 | 4.1 | 0.25 | 75.6% | 0.5% | 0.0% | 0:53 | 28.8% | 1.2% | 0.0% | 0.4% | 0.0% |
-| mixed | 3 | 250 | 1:02 | 4.9 | 0.41 | 64.8% | 1.0% | 0.0% | 0:49 | 24.8% | 3.2% | 0.0% | 2.8% | 0.0% |
-| mixed | 4 | 250 | 1:30 | 6.7 | 0.44 | 64.2% | 0.3% | 0.1% | 0:53 | 30.8% | 1.6% | 0.0% | 2.0% | 0.4% |
-| mixed | 6 | 250 | 2:18 | 10.0 | 0.50 | 63.3% | 1.0% | 0.0% | 0:54 | 43.6% | 3.2% | 0.0% | 4.0% | 0.8% |
-| mixed | 8 | 250 | 2:51 | 11.6 | 0.60 | 61.2% | 1.0% | 0.0% | 0:53 | 43.6% | 4.4% | 0.0% | 5.2% | 0.4% |
-| mixed | 10 | 250 | 3:27 | 13.8 | 0.65 | 60.6% | 0.8% | 0.0% | 0:54 | 52.0% | 4.8% | 0.0% | 3.6% | 0.4% |
+| classic | 2 | 250 | 1:10 | 5.7 | 0.17 | 82.3% | 0.3% | 0.0% | 1:11 | 48.0% | 0.8% | 0.0% | 2.0% | 0.0% |
+| classic | 3 | 250 | 1:44 | 8.3 | 0.24 | 78.0% | 0.6% | 0.0% | 1:06 | 66.8% | 2.4% | 0.0% | 5.2% | 0.0% |
+| classic | 4 | 250 | 2:13 | 10.0 | 0.30 | 74.0% | 1.3% | 0.0% | 0:59 | 74.0% | 6.0% | 0.0% | 2.8% | 0.8% |
+| classic | 6 | 250 | 3:08 | 13.7 | 0.36 | 71.4% | 1.0% | 0.0% | 0:56 | 81.2% | 3.2% | 0.0% | 5.6% | 0.4% |
+| classic | 8 | 250 | 3:40 | 15.2 | 0.46 | 67.2% | 0.9% | 0.1% | 0:57 | 82.0% | 3.2% | 0.0% | 4.0% | 0.4% |
+| classic | 10 | 250 | 4:33 | 18.2 | 0.49 | 65.9% | 1.1% | 0.0% | 0:49 | 89.6% | 4.4% | 0.0% | 6.0% | 0.0% |
+| mixed | 2 | 250 | 0:48 | 3.9 | 0.26 | 74.3% | 0.7% | 0.0% | 0:52 | 27.2% | 1.6% | 0.0% | 1.6% | 0.0% |
+| mixed | 3 | 250 | 1:06 | 5.2 | 0.38 | 66.7% | 0.6% | 0.0% | 0:51 | 26.0% | 1.6% | 0.0% | 4.0% | 0.0% |
+| mixed | 4 | 250 | 1:30 | 6.7 | 0.44 | 64.0% | 0.5% | 0.0% | 0:50 | 34.4% | 1.6% | 0.0% | 2.4% | 0.0% |
+| mixed | 6 | 250 | 2:15 | 9.7 | 0.51 | 63.2% | 0.7% | 0.1% | 0:53 | 43.6% | 2.0% | 0.0% | 4.0% | 0.4% |
+| mixed | 8 | 250 | 2:54 | 11.9 | 0.59 | 60.8% | 0.7% | 0.0% | 0:51 | 45.6% | 4.0% | 0.0% | 5.2% | 0.8% |
+| mixed | 10 | 250 | 3:29 | 14.0 | 0.64 | 60.7% | 0.8% | 0.0% | 0:51 | 54.8% | 4.0% | 0.0% | 4.4% | 0.0% |
+
+## Block Brawl (Party Royale P1)
+
+Local = players stranded together while others live elsewhere; final = everyone alive on one isolated block
+(2 = the classic Final Showdown). Brawl knock-outs are counted on top of the round eliminations above.
+
+| Attack mode | Players | Matches with a local brawl | Local brawls / match | Matches ending in a final brawl | Avg final size | Max final size | Eliminations decided in brawls | KO: pushed off | KO: weakest | KO: tie-break | KO: server draw | KO: time-out |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| classic | 2 | 0.0% | 0.00 | 2.0% | 2.00 | 2 | 2.0% | 0.0% | 0.0% | 0.0% | 0.0% | 100.0% |
+| classic | 3 | 0.8% | 0.01 | 5.2% | 2.00 | 2 | 3.0% | 0.0% | 0.0% | 0.0% | 0.0% | 100.0% |
+| classic | 4 | 0.4% | 0.00 | 2.8% | 2.00 | 2 | 0.8% | 0.0% | 0.0% | 0.0% | 0.0% | 100.0% |
+| classic | 6 | 1.2% | 0.01 | 5.6% | 2.00 | 2 | 1.3% | 0.0% | 0.0% | 0.0% | 0.0% | 100.0% |
+| classic | 8 | 2.0% | 0.02 | 4.0% | 2.10 | 3 | 0.9% | 0.0% | 6.7% | 0.0% | 0.0% | 93.3% |
+| classic | 10 | 2.4% | 0.02 | 6.0% | 2.00 | 2 | 0.9% | 0.0% | 0.0% | 0.0% | 0.0% | 100.0% |
+| mixed | 2 | 0.0% | 0.00 | 1.6% | 2.00 | 2 | 1.6% | 0.0% | 0.0% | 0.0% | 0.0% | 100.0% |
+| mixed | 3 | 0.4% | 0.00 | 4.0% | 2.00 | 2 | 2.2% | 0.0% | 0.0% | 0.0% | 0.0% | 100.0% |
+| mixed | 4 | 0.8% | 0.01 | 2.4% | 2.00 | 2 | 1.2% | 0.0% | 11.1% | 0.0% | 0.0% | 88.9% |
+| mixed | 6 | 0.4% | 0.00 | 4.0% | 2.00 | 2 | 0.8% | 10.0% | 0.0% | 0.0% | 0.0% | 90.0% |
+| mixed | 8 | 0.4% | 0.00 | 5.2% | 2.00 | 2 | 0.7% | 0.0% | 0.0% | 0.0% | 0.0% | 100.0% |
+| mixed | 10 | 1.2% | 0.01 | 4.4% | 2.00 | 2 | 0.6% | 0.0% | 0.0% | 0.0% | 0.0% | 100.0% |
 
 ## Attack type success (rounds where the attack eliminated ≥ 1 player)
 
 | Attack | Rounds | Success rate |
 | --- | --- | --- |
-| single | 16558 | 23.4% |
-| double | 6237 | 35.9% |
-| triple | 3366 | 41.6% |
-| diagonal | 1878 | 32.1% |
-| square | 1474 | 62.3% |
-| cross | 1213 | 59.2% |
+| single | 16186 | 23.2% |
+| double | 6330 | 36.0% |
+| triple | 3385 | 42.2% |
+| diagonal | 1874 | 32.4% |
+| square | 1497 | 61.7% |
+| cross | 1201 | 59.7% |
 
 ## Configuration used
 
@@ -109,18 +129,3 @@ bot difficulty **normal**, dynamic round time, sudden death on. Wall time 81 s.
   }
 }
 ```
-
-## ⚠ Simulator RNG fix (Gameplay Refinement update)
-
-Until this update `tools/simulate.ts` drew random numbers as `lcg % max`. The low bits of that LCG are periodic
-(`rng(2)` strictly alternated 0, 1, 0, 1 …), so simulated matches were strongly correlated and earlier versions of this
-report over- or under-stated some rates (draws swung between 0.4 % and 20 % from one configuration to the next). The
-simulator now uses mulberry32. The table above uses the current rules: weighted destroyer selection, the Flexible Attack System (attack size =
-maximum; bots and auto-targets use the standing blocks of a shape) and the reachability-based Final Showdown
-(bots press at 9/s on normal). Before/after of that last update: [perf/sim-compare-flex.md](perf/sim-compare-flex.md).
-
-Comparison of the previous rules (commit 74b393d) with the weighted destroyer selection on the same fixed simulator:
-[perf/sim-compare-refinement.md](perf/sim-compare-refinement.md). With 250 matches per row the standard error of a ~10 %
-draw rate is about ±1.9 points, so differences of 1–3 points are within noise. The Final Showdown happens in 0–2.4 % of
-bot matches (two bots ending together on the last block is rare); real players may behave differently.
-No attack strength or round time was changed automatically. Bot simulations do **not** replace play-testing.

@@ -77,8 +77,8 @@ export const targetSchema = z
   })
   .strict();
 
-/** One Final Showdown press. `duel` = match id (stale messages from an earlier match are rejected). */
-export const pushSchema = z.object({ duel: z.number().int().nonnegative(), seq: z.number().int().positive().max(1_000_000) }).strict();
+/** One Block Brawl / Final Showdown press. `brawl` = the brawl's unique id (stale ids are rejected). */
+export const pushSchema = z.object({ brawl: z.string().min(1).max(40), seq: z.number().int().positive().max(1_000_000) }).strict();
 
 export const emptySchema = z.object({}).strict().optional();
 

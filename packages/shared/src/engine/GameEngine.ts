@@ -3,8 +3,9 @@
  *
  * LOBBY → COUNTDOWN → ROLE_ASSIGNMENT (observe) → MOVEMENT (secret) → FREEZE → REVEAL
  *       → DANGER → COLLAPSE → ROUND_RESULT → (ROLE_ASSIGNMENT | FINAL_COUNTDOWN | GAME_OVER)
- * Final Showdown (last two players on the last standing block):
- *       FINAL_COUNTDOWN → FINAL_DUEL → FINAL_RESULT → GAME_OVER
+ * Block Brawl (2–10 players stranded on one block they cannot walk off) runs in the FINAL_* phases:
+ *       FINAL_COUNTDOWN → FINAL_DUEL → FINAL_RESULT → GAME_OVER (final: everyone alive is in it)
+ *                                                  → ROLE_ASSIGNMENT (local brawls: the match goes on)
  *
  * The engine is transport-agnostic: it receives already-validated payload shapes and
  * emits PUBLIC state to everyone, PRIVATE state and live movement snapshots to one player
@@ -39,7 +40,7 @@ import { MapManager, type Board } from './MapManager';
 import { RoleManager } from './RoleManager';
 import { RoundManager } from './RoundManager';
 import { placeableType } from '../attacks';
-import { Duel, SHOWDOWN, type DuelResult } from '../showdown';
+import { Brawl, SHOWDOWN } from '../showdown';
 import { reachableArea, supportingCell } from '../movement';
 import { exteriorCells } from '../movement';
 import { computeMoments, pickEffect, type DestructionEffectId } from '../presentation';
@@ -56,6 +57,8 @@ export interface Member {
   position: Vec2 | null;
   lobbyReady: boolean;
   eliminatedRound: number | null;
+  /** Order of eliminations inside a brawl (0 = eliminated together with others in a normal round). */
+  elimOrder?: number;
   joinOrder: number;
 }
 
@@ -136,12 +139,16 @@ export class GameEngine {
   private joinCounter = 0;
   private botCounter = 0;
   private disposed = false;
-  /** Final Showdown duel (FINAL_* phases only). Its state is fully public. */
-  duel: Duel | null = null;
-  /** Evaluates closed press windows during FINAL_DUEL (not a phase timer; may only END the duel early via setPhase). */
+  /** Active Block Brawls (FINAL_* phases only; several local ones can run in parallel). Fully public. */
+  brawls: Brawl[] = [];
+  /** Summary of every brawl of the match (GAME_OVER). */
+  private brawlLog: NonNullable<GameOverData['brawls']> = [];
+  private brawlSeq = 0;
+  private elimCounter = 0;
+  /** Evaluates closed press windows during FINAL_DUEL (not a phase timer; may only END the brawls early via setPhase). */
   private duelTimer: TimerHandle | null = null;
   private botSeq = new Map<string, number>();
-  /** The Final Showdown can start at most once per match. */
+  /** The FINAL brawl (everyone alive stranded together) can start at most once per match. */
   private showdownDone = false;
 
   /** Effects used this match (rotation). Presentation only. */
@@ -212,11 +219,15 @@ export class GameEngine {
     if (this.hostId === id) this.hostId = this.pickNewHost();
     if (this.phase === 'LOBBY') this.board = this.previewBoard();
 
-    // A duellist who leaves for good (after the reconnect grace) forfeits the Final Showdown.
-    if ((this.phase === 'FINAL_COUNTDOWN' || this.phase === 'FINAL_DUEL') && this.duel?.side(id)) {
-      this.duel.forfeit(id);
-      this.endMatch();
-      return;
+    // A brawler who leaves for good (after the reconnect grace) forfeits their brawl.
+    if (this.phase === 'FINAL_COUNTDOWN' || this.phase === 'FINAL_DUEL') {
+      const b = this.brawls.find((x) => x.fighter(id) && !x.result);
+      if (b) {
+        b.forfeit(id, this.scheduler.now());
+        if (this.phase === 'FINAL_DUEL' && this.brawls.every((x) => x.result)) return this.finishBrawls();
+        this.broadcast();
+        return;
+      }
     }
     // If too few living players remain before the round is resolved, end immediately.
     if (['COUNTDOWN', 'ROLE_ASSIGNMENT', 'MOVEMENT'].includes(this.phase) && this.aliveIds().length <= 1) {
@@ -298,7 +309,10 @@ export class GameEngine {
     this.history = [];
     this.effectHistory = [];
     this.roles.reset(); // destroyer counters never carry over between matches
-    this.duel = null;
+    this.brawls = [];
+    this.brawlLog = [];
+    this.brawlSeq = 0;
+    this.elimCounter = 0;
     this.showdownDone = false;
     this.stallRounds = 0;
     this.suddenDeathActive = false;
@@ -321,6 +335,7 @@ export class GameEngine {
       m.inMatch = true;
       m.alive = true;
       m.eliminatedRound = null;
+      m.elimOrder = 0;
       m.lobbyReady = m.isBot;
       m.position = [spawns[i][0], spawns[i][1]];
     });
@@ -372,22 +387,17 @@ export class GameEngine {
   }
 
   /**
-   * One Final Showdown press. Only the two duellists, only during FINAL_DUEL of this match; seq must
-   * increase; the duel window cap rejects presses above the configured rate (keyboard = touch).
+   * One Block Brawl / Final Showdown press. Only active fighters of that brawl (by its unique id), only
+   * during FINAL_DUEL; seq must increase; the shared window cap rejects presses above the configured
+   * rate (keyboard = touch). Spectators, eliminated players and players of another brawl are refused.
    */
-  push(id: string, duelId: number, seq: number): ErrorCode | null {
+  push(id: string, brawlId: string, seq: number): ErrorCode | null {
     const m = this.members.get(id);
     if (!m) return 'NOT_IN_ROOM';
-    if (duelId !== this.matchId) return 'WRONG_ROUND';
-    if (this.phase !== 'FINAL_DUEL' || !this.duel) return 'WRONG_PHASE';
-    if (!this.duel.side(id)) return 'NOT_IN_MATCH';
-    // Late grace: presses in transit when the clock ended still count, nothing after the phase timer.
-    return this.duel.press(id, seq, this.scheduler.now());
-  }
-
-  /** Duel clock length (without the late grace). */
-  duelMs(): number {
-    return this.timings.finalDuel;
+    const b = this.brawls.find((x) => x.id === brawlId);
+    if (!b) return 'WRONG_ROUND';
+    if (this.phase !== 'FINAL_DUEL') return 'WRONG_PHASE';
+    return b.press(id, seq, this.scheduler.now());
   }
 
   matchSeconds(): number {
@@ -475,11 +485,11 @@ export class GameEngine {
       case 'ROUND_RESULT':
         return this.nextRoundOrEnd();
       case 'FINAL_COUNTDOWN':
-        return this.beginDuel();
+        return this.startBrawls();
       case 'FINAL_DUEL':
-        return this.finishDuel(this.duel!.finish(this.scheduler.now()));
+        return this.finishBrawls(true);
       case 'FINAL_RESULT':
-        return this.endMatch();
+        return this.afterBrawls();
       case 'GAME_OVER':
         return this.resetToLobby();
     }
@@ -500,7 +510,7 @@ export class GameEngine {
     const alive = this.aliveIds();
     if (alive.length <= 1) return this.endMatch();
     // Checked before any destroyer pick, attack draw/fallback or sudden-death step.
-    if (this.showdownReady()) return this.beginShowdown();
+    if (this.showdownReady()) return this.beginBrawls([this.finalGroup()!], true);
     this.round++;
     const ctx = this.tempo();
     if (this.settings.suddenDeath && !this.suddenDeathActive && shouldStartSuddenDeath(ctx)) {
@@ -619,7 +629,7 @@ export class GameEngine {
       });
       this.brains.clear();
       this.targetLockAt = null;
-      return this.beginShowdown();
+      return this.beginBrawls([this.finalGroup()!], true);
     }
     const destroyer = this.members.get(cur.destroyerId);
     this.destroyerHistory.push({
@@ -723,130 +733,186 @@ export class GameEngine {
 
   private nextRoundOrEnd() {
     if (this.aliveIds().length <= 1) return this.endMatch();
-    // The showdown replaces the hard-limit draw too: two players, one block, one winner.
-    if (this.showdownReady()) return this.beginShowdown();
+    // Everyone alive stranded on one block → the FINAL brawl (it replaces the hard-limit draw too).
+    const fin = this.finalGroup();
+    if (fin) return this.beginBrawls([fin], true);
     if (isMatchOverByLimit(this.round, this.matchSeconds())) return this.endMatch();
+    // Local brawls: evaluated only here — after the round's result is final and before a new destroyer
+    // is drawn — so gathering on one block can never cancel an attack or buy immunity.
+    const locals = this.strandedGroups();
+    if (locals.length) return this.beginBrawls(locals, false);
     this.beginRound();
   }
 
-  // ───────────────────────────── Final Showdown ─────────────────────────────
+  // ───────────────────────────── Block Brawl / Final Showdown ─────────────────────────────
 
   /**
-   * Final Showdown condition (server): exactly two players alive, both standing on the SAME block, and no
-   * other standing block reachable on foot from it (other, unreachable blocks elsewhere don't matter).
-   * `ids` / `positions` let the movement-end check use the post-movement state before the attack.
+   * Groups of 2+ alive players who stand on the SAME block (`supportingCell`) from which no other standing
+   * block is reachable on foot (8-neighbour `reachableArea`; corners are walkable). Unreachable blocks
+   * elsewhere on the map don't matter. Sorted for determinism.
    */
-  showdownReady(ids: readonly string[] = this.aliveIds(), positions?: Readonly<Record<string, Vec2>>): boolean {
-    return this.showdownCell(ids, positions) !== null;
-  }
-
-  private showdownCell(ids: readonly string[], positions?: Readonly<Record<string, Vec2>>): Cell | null {
-    if (this.showdownDone || ids.length !== 2) return null;
-    const cells = ids.map((id) => {
+  strandedGroups(ids: readonly string[] = this.aliveIds(), positions?: Readonly<Record<string, Vec2>>): { cell: Cell; ids: string[] }[] {
+    const by = new Map<string, { cell: Cell; ids: string[] }>();
+    for (const id of ids) {
       const p = positions?.[id] ?? this.members.get(id)?.position;
-      return p ? supportingCell(p[0], p[1], this.board) : null;
-    });
-    const [a, b] = cells;
-    if (!a || !b || a[0] !== b[0] || a[1] !== b[1]) return null;
-    return reachableArea(this.board, a).length === 1 ? a : null;
+      const c = p ? supportingCell(p[0], p[1], this.board) : null;
+      if (!c) continue;
+      const k = `${c[0]},${c[1]}`;
+      if (!by.has(k)) by.set(k, { cell: c, ids: [] });
+      by.get(k)!.ids.push(id);
+    }
+    return [...by.values()]
+      .filter((g) => g.ids.length >= 2 && reachableArea(this.board, g.cell).length === 1)
+      .sort((a, b) => a.cell[1] - b.cell[1] || a.cell[0] - b.cell[0]);
   }
 
-  private beginShowdown() {
-    const cell = this.showdownCell(this.aliveIds())!;
-    this.showdownDone = true;
-    // Keep each player on the side they are already standing on (−x side = a).
-    const [p, q] = this.aliveIds()
-      .map((id) => ({ id, x: this.members.get(id)!.position![0] }))
-      .sort((u, v) => u.x - v.x || (u.id < v.id ? -1 : 1));
-    this.round++; // the final counts as its own round (ranking: loser places above earlier eliminations)
-    this.current = null; // no destroyer, no targeting, no attack this round
+  /** The FINAL brawl group: every alive player (2–10) stranded on one block; at most once per match. */
+  finalGroup(ids: readonly string[] = this.aliveIds(), positions?: Readonly<Record<string, Vec2>>): { cell: Cell; ids: string[] } | null {
+    if (this.showdownDone || ids.length < 2) return null;
+    const groups = this.strandedGroups(ids, positions);
+    return groups.length === 1 && groups[0].ids.length === ids.length ? groups[0] : null;
+  }
+
+  /** Final brawl / Final Showdown condition (kept for callers and tests). */
+  showdownReady(ids: readonly string[] = this.aliveIds(), positions?: Readonly<Record<string, Vec2>>): boolean {
+    return this.finalGroup(ids, positions) !== null;
+  }
+
+  private beginBrawls(groups: { cell: Cell; ids: string[] }[], final: boolean) {
+    if (final) this.showdownDone = true;
+    this.round++; // a brawl counts as its own round (ranking: its losers place above earlier eliminations)
+    this.current = null; // no destroyer, no targeting, no attack, no round timer
     this.targetLockAt = null;
-    const t = this.timings;
-    this.duel = new Duel(cell, p.id, q.id, SHOWDOWN.windowMs, SHOWDOWN.maxPressRate, SHOWDOWN.leadToWin);
     this.botSeq.clear();
-    this.placeDuellists();
-    this.setPhase('FINAL_COUNTDOWN', t.finalCountdown);
+    this.brawls = groups.map((g) => {
+      // Keep players roughly where they stand: order by direction around the block centre.
+      const ids = [...g.ids].sort((u, v) => {
+        const pu = this.members.get(u)!.position!;
+        const pv = this.members.get(v)!.position!;
+        if (g.ids.length === 2) return pu[0] - pv[0] || (u < v ? -1 : 1);
+        const au = Math.atan2(pu[1] - g.cell[1], pu[0] - g.cell[0]);
+        const av = Math.atan2(pv[1] - g.cell[1], pv[0] - g.cell[0]);
+        return au - av || (u < v ? -1 : 1);
+      });
+      const durationMs = final ? this.timings.finalDuel : this.timings.localBrawl;
+      return new Brawl(`${this.matchId}-${++this.brawlSeq}`, g.cell, ids, { final, rng: this.rng, durationMs });
+    });
+    this.placeBrawlers();
+    this.setPhase('FINAL_COUNTDOWN', final ? this.timings.finalCountdown : SHOWDOWN.localIntroMs);
   }
 
-  private placeDuellists() {
-    const d = this.duel!;
-    const [pa, pb] = d.positions();
-    const a = this.members.get(d.a.id);
-    const b = this.members.get(d.b.id);
-    if (a) a.position = pa;
-    if (b) b.position = pb;
+  private placeBrawlers() {
+    for (const b of this.brawls)
+      for (const [id, pos] of b.positions()) {
+        const m = this.members.get(id);
+        if (m) m.position = pos;
+      }
   }
 
-  private beginDuel() {
-    const d = this.duel!;
-    d.start(this.scheduler.now());
-    // The phase timer covers the duel clock plus a short grace for presses already in transit.
-    this.setPhase('FINAL_DUEL', this.timings.finalDuel + SHOWDOWN.lateGraceMs);
+  private startBrawls() {
+    const now = this.scheduler.now();
+    for (const b of this.brawls) {
+      b.start(now);
+      b.tick(now); // a brawl whose fighters left during the intro resolves at once
+    }
+    if (this.brawls.every((b) => b.result)) return this.finishBrawls();
+    // The phase timer is only a safety net; every brawl ends on its own clock (+ tie-break + grace).
+    const longest = Math.max(...this.brawls.map((b) => b.durationMs));
+    this.setPhase('FINAL_DUEL', longest + 2 * SHOWDOWN.tiebreakMs + SHOWDOWN.lateGraceMs + 500);
     this.scheduleDuelWindow();
   }
 
   private scheduleDuelWindow() {
-    const d = this.duel!;
     const now = this.scheduler.now();
-    const next = d.startedAt! + (d.windowAt(now) + 1) * d.windowMs;
+    const start = this.brawls[0].startedAt!;
+    const next = start + (Math.floor((now - start) / SHOWDOWN.windowMs) + 1) * SHOWDOWN.windowMs;
     this.duelTimer = this.scheduler.setTimeout(() => this.duelWindow(), Math.max(1, next - now));
   }
 
-  /** Window boundary: bots press, closed windows are committed, push-off ends the duel at once. */
+  /** Window boundary: bots press, closed windows are committed, eliminations applied, finished brawls end. */
   private duelWindow() {
     this.duelTimer = null;
-    const d = this.duel;
-    if (this.disposed || this.phase !== 'FINAL_DUEL' || !d) return;
+    if (this.disposed || this.phase !== 'FINAL_DUEL') return;
     const now = this.scheduler.now();
-    this.botPresses(now);
-    const changed = d.evaluate(now);
-    if (d.result) return this.finishDuel(d.result);
+    let changed = false;
+    for (const b of this.brawls) {
+      if (b.result) continue;
+      this.botPresses(b, now);
+      const before = b.rev;
+      for (const e of b.tick(now)) this.brawlOut(e.id);
+      if (b.rev !== before) changed = true;
+    }
+    if (this.brawls.every((b) => b.result)) return this.finishBrawls();
     if (changed) {
-      this.placeDuellists();
+      this.placeBrawlers();
       this.broadcast();
     }
     this.scheduleDuelWindow();
   }
 
-  private botPresses(now: number) {
-    const d = this.duel!;
-    for (const side of [d.a, d.b]) {
-      const m = this.members.get(side.id);
+  private brawlOut(id: string) {
+    const m = this.members.get(id);
+    if (!m || !m.alive) return;
+    m.alive = false;
+    m.eliminatedRound = this.round;
+    m.elimOrder = ++this.elimCounter;
+    const st = this.stats.get(id);
+    if (st) st.fellOffEdge++;
+  }
+
+  private botPresses(b: Brawl, now: number) {
+    for (const f of b.active()) {
+      const m = this.members.get(f.id);
       if (!m?.isBot) continue;
       const rate = SHOWDOWN.botRate[this.settings.botDifficulty] ?? SHOWDOWN.botRate.normal;
-      const expected = (rate * d.windowMs) / 1000;
+      const expected = (rate * SHOWDOWN.windowMs) / 1000;
       const n = Math.floor(expected) + (this.rng(1000) < (expected % 1) * 1000 ? 1 : 0);
       for (let i = 0; i < n; i++) {
-        const seq = (this.botSeq.get(side.id) ?? 0) + 1;
-        this.botSeq.set(side.id, seq);
-        d.press(side.id, seq, now);
+        const seq = (this.botSeq.get(f.id) ?? 0) + 1;
+        this.botSeq.set(f.id, seq);
+        b.press(f.id, seq, now);
       }
     }
   }
 
-  private finishDuel(res: DuelResult) {
+  /** All brawls decided (or, as a safety net, the phase timer ran out). */
+  private finishBrawls(safety = false) {
     if (this.duelTimer) this.scheduler.clearTimeout(this.duelTimer);
     this.duelTimer = null;
-    this.placeDuellists();
-    if (res.loserId) {
-      const m = this.members.get(res.loserId);
-      if (m) {
-        m.alive = false;
-        m.eliminatedRound = this.round;
-        const st = this.stats.get(m.id);
-        if (st) st.fellOffEdge++;
-      }
+    const now = this.scheduler.now();
+    for (const b of this.brawls) {
+      if (safety && !b.result) b.forceEnd(now);
+      for (const e of b.eliminations) this.brawlOut(e.id);
+      const w = b.result?.winnerId ? this.stats.get(b.result.winnerId) : null;
+      if (w) w.roundsSurvived++;
+      this.brawlLog.push({
+        id: b.id,
+        final: b.final,
+        cell: [b.cell[0], b.cell[1]],
+        fighters: b.fighters.map((f) => f.id),
+        winnerId: b.result?.winnerId ?? null,
+        reason: b.result?.reason ?? 'draw',
+        eliminated: b.eliminations.map((e) => ({ id: e.id, reason: e.reason })),
+      });
     }
-    const winner = res.winnerId ? this.stats.get(res.winnerId) : null;
-    if (winner) winner.roundsSurvived++;
-    this.setPhase('FINAL_RESULT', this.timings.finalResult);
+    this.placeBrawlers();
+    this.setPhase('FINAL_RESULT', this.brawls.some((b) => b.final) ? this.timings.finalResult : SHOWDOWN.localResultMs);
+  }
+
+  private afterBrawls() {
+    const final = this.brawls.some((b) => b.final);
+    if (final || this.aliveIds().length <= 1) return this.endMatch();
+    this.brawls = [];
+    this.beginRound(); // the match goes on with the remaining players (beginRound re-checks the final)
   }
 
   private endMatch() {
     const participants = [...this.members.values()].filter((m) => m.inMatch);
     const alive = participants.filter((m) => m.alive);
     const winner = alive.length === 1 ? alive[0] : null;
-    const keyOf = (m: Member) => (m.alive ? 1_000_000 : m.eliminatedRound ?? 0);
+    // Later elimination = better place; inside a brawl the elimination order decides, players knocked
+    // out together in a normal round share a place.
+    const keyOf = (m: Member) => (m.alive ? 1e12 : (m.eliminatedRound ?? 0) * 1e6 + (m.elimOrder ?? 0));
     const sorted = [...participants].sort((a, b) => keyOf(b) - keyOf(a) || a.joinOrder - b.joinOrder);
     const rankings: RankingEntry[] = [];
     let place = 0;
@@ -874,24 +940,23 @@ export class GameEngine {
       durationMs: Math.round(this.matchSeconds() * 1000),
       rankings,
       destroyerHistory: this.destroyerHistory.map((h) => ({ ...h, name: this.members.get(h.playerId)?.name ?? h.name })),
-      ...(this.duel?.result
-        ? {
-            final: {
-              winnerId: this.duel.result.winnerId,
-              reason: this.duel.result.reason,
-              presses: { [this.duel.a.id]: this.duel.a.presses, [this.duel.b.id]: this.duel.b.presses },
-            },
-          }
-        : {}),
+      ...this.finalSummary(),
+      ...(this.brawlLog.length ? { brawls: this.brawlLog.map((b) => ({ ...b })) } : {}),
     };
     this.current = null;
     this.targetLockAt = null;
     this.setPhase('GAME_OVER', this.timings.gameOverAutoLobby);
   }
 
+  private finalSummary(): Pick<GameOverData, 'final'> {
+    const b = this.brawls.find((x) => x.final && x.result);
+    if (!b) return {};
+    return { final: { winnerId: b.result!.winnerId, reason: b.result!.reason, presses: Object.fromEntries(b.fighters.map((f) => [f.id, b.total(f.id)])) } };
+  }
+
   private resetToLobby() {
     this.current = null;
-    this.duel = null;
+    this.brawls = [];
     this.gameOver = null;
     this.round = 0;
     this.history = [];

@@ -124,8 +124,11 @@ function CameraRig({ framing, autoRotate, game = false }: { framing: Framing; au
 
     {
       const r = useGame.getState().room;
-      if (game && r?.showdown && (r.phase === 'FINAL_COUNTDOWN' || r.phase === 'FINAL_DUEL')) {
-        const key = `${r.matchId}:${r.round}`;
+      const me = useGame.getState().playerId;
+      const fb = r ? (r.brawls.find((b) => b.fighters.some((f) => f.id === me)) ?? r.brawls[0]) : undefined;
+      // Turn the camera side-on only for a two-fighter duel (from the start, or once a ring brawl is down to two).
+      if (game && fb && fb.stage === 'duel' && (r!.phase === 'FINAL_COUNTDOWN' || r!.phase === 'FINAL_DUEL')) {
+        const key = `${fb.id}:duel`;
         if (duelTurn.current !== key) {
           duelTurn.current = key;
           const cur = c.getAzimuthalAngle();
@@ -187,11 +190,21 @@ function CameraRig({ framing, autoRotate, game = false }: { framing: Framing; au
         }
       }
       // Final Showdown: focus the last block (the framing already fits it), slow push-in during the intro.
-      if (room.showdown && (room.phase === 'FINAL_COUNTDOWN' || room.phase === 'FINAL_DUEL' || room.phase === 'FINAL_RESULT')) {
-        const [sx, , sz] = cellToWorld(room.showdown.cell, size);
+      // Block Brawl: my brawl's block (or, for spectators / players waiting elsewhere with parallel brawls, the
+      // middle of all brawl blocks without zooming in), slow push-in during the intro.
+      if (room.brawls.length && (room.phase === 'FINAL_COUNTDOWN' || room.phase === 'FINAL_DUEL' || room.phase === 'FINAL_RESULT')) {
+        const mine = room.brawls.find((b) => b.fighters.some((f) => f.id === st.playerId));
+        const cells = mine ? [mine.cell] : room.brawls.map((b) => b.cell);
+        let sx = 0;
+        let sz = 0;
+        for (const c of cells) {
+          const [wx, , wz] = cellToWorld(c, size);
+          sx += wx / cells.length;
+          sz += wz / cells.length;
+        }
         fx = sx;
         fz = sz;
-        if (cinematicOk) zoomMul *= room.phase === 'FINAL_COUNTDOWN' ? 0.9 + 0.15 * Math.min(1, elapsed / 3) : 1.05;
+        if (cinematicOk && cells.length === 1) zoomMul *= room.phase === 'FINAL_COUNTDOWN' ? 0.9 + 0.15 * Math.min(1, elapsed / 3) : 1.05;
       }
       // Winner focus at the end (static framing when Reduced Motion is on).
       if (room.phase === 'GAME_OVER' && room.gameOver?.winnerId) {
@@ -364,11 +377,23 @@ function GameContent({ shadows, particleScale, quality }: { shadows: boolean; pa
   const showCrumble = (phase === 'DANGER' || phase === 'COLLAPSE') && !!d;
   // Mouse/tap on blocks is ONLY for the destroyer's attack, and only while moving.
   const targeting = phase === 'MOVEMENT' && priv?.role === 'destroyer' && priv.round === room.round;
-  // Final Showdown: frame only the duel block (other, unreachable blocks may still exist).
-  const duelCell = room.showdown && room.phase.startsWith('FINAL_') ? room.showdown.cell : null;
-  const duelKey = duelCell ? `${duelCell[0]},${duelCell[1]}` : '';
+  // Block Brawl: frame only the brawl block(s) — my own, or all of them for spectators / players waiting elsewhere
+  // (other, unreachable blocks may still exist).
+  const myBr = room.phase.startsWith('FINAL_') ? room.brawls.find((b) => b.fighters.some((f) => f.id === playerId)) : undefined;
+  const duelCells = room.phase.startsWith('FINAL_') ? (myBr ? [myBr.cell] : room.brawls.map((b) => b.cell)) : [];
+  const duelKey = duelCells.map((c) => `${c[0]},${c[1]}`).join('|');
   const framing = useMemo(
-    () => ({ bounds: duelCell ? { minX: duelCell[0], maxX: duelCell[0], minY: duelCell[1], maxY: duelCell[1] } : boundsOf(size, room.holes), size }),
+    () => ({
+      bounds: duelCells.length
+        ? {
+            minX: Math.min(...duelCells.map((c) => c[0])),
+            maxX: Math.max(...duelCells.map((c) => c[0])),
+            minY: Math.min(...duelCells.map((c) => c[1])),
+            maxY: Math.max(...duelCells.map((c) => c[1])),
+          }
+        : boundsOf(size, room.holes),
+      size,
+    }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [size, room.holes, duelKey],
   );
@@ -378,8 +403,8 @@ function GameContent({ shadows, particleScale, quality }: { shadows: boolean; pa
     // Secret movement + freeze: other players are not rendered at all (no model, shadow, name or sound).
     if (phase === 'MOVEMENT' || phase === 'FREEZE') return p.id === playerId && p.alive;
     if (p.alive) return true;
-    // Final Showdown: the loser stays drawn while being pushed off and falling.
-    if (phase === 'FINAL_RESULT' && room.showdown && (p.id === room.showdown.a || p.id === room.showdown.b)) return true;
+    // Block Brawl: fighters who are out stay drawn while being pushed off and falling (the fall hides them).
+    if (phase.startsWith('FINAL_') && room.brawls.some((b) => b.fighters.some((f) => f.id === p.id))) return true;
     // Eliminated players are only drawn while they fall.
     return phase === 'COLLAPSE' && d?.eliminated.includes(p.id);
   });

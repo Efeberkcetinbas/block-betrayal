@@ -91,7 +91,8 @@ export function createGameServer(overrides: Partial<ServerConfig> = {}): GameSer
   const players = new PlayerManager(config.reconnectGraceMs);
 
   app.get('/health', (_req, res) => {
-    res.json({ ok: true, name: 'block-betrayal-server', version: VERSION, uptime: Math.round(process.uptime()), rooms: rooms.size, players: players.count });
+    // `commit`: the deployed git commit (Render sets RENDER_GIT_COMMIT) — public anyway (public repo), lets us verify deploys.
+    res.json({ ok: true, name: 'block-betrayal-server', version: VERSION, commit: process.env.RENDER_GIT_COMMIT?.slice(0, 7) ?? null, uptime: Math.round(process.uptime()), rooms: rooms.size, players: players.count });
   });
   app.get('/', (_req, res) => {
     res.type('text/plain').send('Block Betrayal game server is running. See /health.');
@@ -226,7 +227,7 @@ export function createGameServer(overrides: Partial<ServerConfig> = {}): GameSer
     on(C2S.moveInput, moveBatchSchema, (p) => withRoom(({ s, engine }) => engine.applyMoveInputs(s.playerId, p.round, p.inputs)));
     on(C2S.setTargets, targetSchema, (p) => withRoom(({ s, engine }) => engine.setTarget(s.playerId, p.round, p.anchor, p.rotation, p.cells)));
     // Final Showdown: a press is just {duel, seq}; the engine counts it in its server-time window.
-    on(C2S.push, pushSchema, (p) => withRoom(({ s, engine }) => engine.push(s.playerId, p.duel, p.seq)));
+    on(C2S.push, pushSchema, (p) => withRoom(({ s, engine }) => engine.push(s.playerId, p.brawl, p.seq)));
     on(C2S.playAgain, emptySchema, () => withRoom(({ s, engine }) => engine.playAgain(s.playerId)));
     on(C2S.toLobby, emptySchema, () => withRoom(({ s, engine }) => engine.toLobby(s.playerId)));
 

@@ -226,9 +226,11 @@ Express, Socket.IO). Each round a hidden **destroyer** secretly places a publicl
 block by default; Double/Triple/Square/Cross/Diagonal as an experimental option, rotate with R) while everyone moves
 freely and invisibly with WASD (Shift to sprint) for a dynamic 6–12 s. Then FREEZE → REVEAL → DANGER → COLLAPSE:
 everyone appears at their true position and whoever stands on a destroyed block falls — including the destroyer.
-Stalled matches enter Sudden Death (shorter rounds, bigger attacks, an announced shrinking platform). If the last two
-players end up together on the last standing block, a server-authoritative **Final Showdown** push duel decides the
-match (SPACE / big PUSH button, presses counted in fixed server windows, max 15/s). Rooms can turn **Edge Falling** off
+Stalled matches enter Sudden Death (shorter rounds, bigger attacks, an announced shrinking platform). If 2–10
+players end up stranded together on one block (no other block reachable), a server-authoritative **Block Brawl**
+decides it: everyone alive there → the **Final Showdown** for the title; others still alive elsewhere → a short local
+brawl whose survivor stays in the match (SPACE / big PUSH button, presses counted in fixed server windows, max 15/s;
+ring → weakest falls each interval → the classic duel at two). Details: [docs/BLOCK-BRAWL.md](docs/BLOCK-BRAWL.md). Rooms can turn **Edge Falling** off
 (invisible barrier on the outer edge); the destroyer is drawn by **weighted random** (max 2 rounds in a row); attacks are
 always exact-size; worlds have speed-based movement **trails**; mobile has a right-thumb joystick and left sprint. Movement is
 server-authoritative (inputs only, prediction + reconciliation) and no live position or target is ever sent early.

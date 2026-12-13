@@ -141,28 +141,38 @@ export interface DestroyerHistoryEntry {
   autoTarget: boolean;
 }
 
-/** Public Final Showdown state (everything here is visible to everyone, spectators included). */
-export interface ShowdownState {
+export type BrawlOutReason = 'push' | 'weakest' | 'tiebreak' | 'random' | 'time' | 'forfeit';
+export type BrawlEndReason = 'push' | 'time' | 'draw' | 'forfeit' | 'random' | 'last';
+
+/**
+ * Public Block Brawl / Final Showdown state (visible to everyone, spectators included). `final` = everyone
+ * alive is in it and it decides the match; local brawls run in parallel and the match continues after.
+ */
+export interface BrawlState {
+  id: string;
+  final: boolean;
   cell: Cell;
-  /** Player on the −x side / +x side. */
-  a: string;
-  b: string;
-  /** Valid (accepted + committed) presses of a and b. */
-  presses: [number, number];
-  /** −1 … 1; positive = a is pushing b toward the +x edge. ±1 = pushed off. */
-  offset: number;
+  fighters: { id: string; presses: number; progress: number; angle: number; out: { reason: BrawlOutReason; at: number } | null }[];
+  /** ring = 3+ fighters left, duel = the last two (the Final Showdown model). */
+  stage: 'ring' | 'duel';
+  duel: { a: string; b: string; presses: [number, number]; offset: number } | null;
   leadToWin: number;
   maxPressRate: number;
-  /** Server time when the duel clock ends (null before the duel starts). */
-  duelEndsAt: number | null;
-  result: { winnerId: string | null; reason: 'push' | 'time' | 'draw' | 'forfeit' } | null;
+  startedAt: number | null;
+  endsAt: number | null;
+  /** Next weakest-player elimination (or the end of a running tie-break window). */
+  nextElimAt: number | null;
+  tiebreak: { ids: string[]; until: number } | null;
+  result: { winnerId: string | null; reason: BrawlEndReason } | null;
 }
 
 export interface GameOverData {
   winnerId: string | null;
   draw: boolean;
   /** Present when the match was decided (or drawn) by the Final Showdown. */
-  final?: { winnerId: string | null; reason: 'push' | 'time' | 'draw' | 'forfeit'; presses: Record<string, number> };
+  final?: { winnerId: string | null; reason: BrawlEndReason; presses: Record<string, number> };
+  /** Every Block Brawl of the match (local and final). */
+  brawls?: { id: string; final: boolean; cell: Cell; fighters: string[]; winnerId: string | null; reason: BrawlEndReason; eliminated: { id: string; reason: BrawlOutReason }[] }[];
   rounds: number;
   durationMs: number;
   rankings: RankingEntry[];
@@ -204,8 +214,8 @@ export interface PublicRoomState {
   destruction: DestructionData | null;
   gameOver: GameOverData | null;
   matchId: number;
-  /** Final Showdown (only during FINAL_* phases). */
-  showdown: ShowdownState | null;
+  /** Block Brawls / Final Showdown (only during FINAL_* phases; empty otherwise). */
+  brawls: BrawlState[];
 }
 
 /** State only ever sent to one specific player. */
