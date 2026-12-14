@@ -4,6 +4,7 @@ import { useT } from '../i18n';
 import { useGame } from '../store/game';
 import { useSettings } from '../store/settings';
 import { Btn } from './common';
+import { useUi } from '../store/ui';
 import { HowToModal, JoinModal, PracticeModal, SettingsModal, Tutorial } from './Modals';
 
 type ModalKind = null | 'join' | 'practice' | 'settings' | 'howto';
@@ -78,6 +79,9 @@ export function MainMenu({ inviteCode }: { inviteCode: string | null }) {
         </div>
         <Btn variant="green" onClick={requireName(() => setModal('practice'))} data-testid="btn-practice">
           🤖 {t.practice}
+        </Btn>
+        <Btn variant="blue" onClick={() => useUi.getState().go('studio')} data-testid="btn-studio">
+          🧍 AVATAR STUDIO
         </Btn>
         <div className="row">
           <Btn variant="ghost" size="small" onClick={() => setModal('howto')}>

@@ -3,7 +3,7 @@
  * Client -> server events always carry an ack callback returning AckResult.
  */
 import type { AckResult, JoinResult, MoveSnapshot, PrivateState, PublicRoomState, RoomSummary } from './types';
-import type { MoveBatchPayload, PushPayload, SettingsPatch, TargetPayload } from './schemas';
+import type { CosmeticPayload, MoveBatchPayload, PushPayload, SettingsPatch, TargetPayload } from './schemas';
 
 export const C2S = {
   createRoom: 'room:create',
@@ -20,6 +20,7 @@ export const C2S = {
   moveInput: 'move:input',
   setTargets: 'target:set',
   push: 'final:push',
+  setCosmetics: 'cosmetic:set',
   playAgain: 'match:playAgain',
   toLobby: 'match:toLobby',
   ping: 'time:ping',
@@ -51,6 +52,8 @@ export interface ClientToServerEvents {
   [C2S.setTargets]: (p: TargetPayload, ack: Ack) => void;
   /** Fire-and-forget: one Final Showdown press (no holding / auto-repeat on the client). */
   [C2S.push]: (p: PushPayload, ack?: Ack) => void;
+  /** Equipped cosmetics (lobby / game over only). */
+  [C2S.setCosmetics]: (p: CosmeticPayload, ack: Ack) => void;
   [C2S.playAgain]: (p: Record<string, never> | undefined, ack: Ack) => void;
   [C2S.toLobby]: (p: Record<string, never> | undefined, ack: Ack) => void;
   [C2S.ping]: (p: Record<string, never> | undefined, ack: Ack<{ serverNow: number }>) => void;

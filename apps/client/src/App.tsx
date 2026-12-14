@@ -7,6 +7,8 @@ import { sessionStore } from './net/socketTransport';
 import { audio } from './audio/AudioManager';
 import { GameScene } from './three/GameScene';
 import { MainMenu } from './ui/MainMenu';
+import { AvatarStudio } from './ui/royale/AvatarStudio';
+import { useUi } from './store/ui';
 import { Lobby } from './ui/Lobby';
 import { GameHUD } from './ui/GameHUD';
 import { Btn, useTick } from './ui/common';
@@ -125,14 +127,16 @@ function Game() {
     if (!inRoom) audio.setMusicState('menu');
   }, [inRoom]);
 
-  const sceneMode = !room ? 'menu' : room.phase === 'LOBBY' ? 'lobby' : 'game';
+  const screen = useUi((s) => s.screen);
+  const sceneMode = !room ? (screen === 'home' ? 'menu' : 'studio') : room.phase === 'LOBBY' ? 'lobby' : 'game';
 
   return (
     <>
       <GameScene mode={sceneMode} />
       <div className="vignette" />
       <div className="ui">
-        {!room && <MainMenu inviteCode={sessionStore.get() ? null : inviteCode} />}
+        {!room && screen === 'home' && <MainMenu inviteCode={sessionStore.get() ? null : inviteCode} />}
+        {!room && screen === 'studio' && <AvatarStudio />}
         {room && room.phase === 'LOBBY' && <Lobby />}
       </div>
       {room && room.phase !== 'LOBBY' && <GameHUD />}

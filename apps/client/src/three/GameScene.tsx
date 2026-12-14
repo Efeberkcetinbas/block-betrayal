@@ -16,8 +16,9 @@ import { cellToWorld, viewState } from './coords';
 import { Environment } from './Environment';
 import { TargetOverlay } from './TargetOverlay';
 import { perf, sampleFrame } from './perf';
+import { StudioContent } from './Studio';
 
-export type SceneMode = 'menu' | 'lobby' | 'game';
+export type SceneMode = 'menu' | 'studio' | 'lobby' | 'game';
 
 const NONE: Cell[] = [];
 
@@ -452,6 +453,7 @@ export function GameScene({ mode }: { mode: SceneMode }) {
       <FpsProbe />
       <Suspense fallback={null}>
         {mode === 'menu' && <MenuContent shadows={g.shadows} />}
+        {mode === 'studio' && <StudioContent shadows={g.shadows} />}
         {mode === 'lobby' && <LobbyContent shadows={g.shadows} />}
         {mode === 'game' && <GameContent shadows={g.shadows} particleScale={g.particleScale} quality={s.quality} />}
       </Suspense>

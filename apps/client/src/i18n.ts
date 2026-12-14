@@ -304,6 +304,7 @@ const en = {
     BAD_NAME: 'Nickname must be 2–16 characters.',
     BAD_TOKEN: 'Session expired.',
     BOT_LIMIT: 'Bot limit reached.',
+    INVALID_COSMETIC: 'That cosmetic combination is not allowed.',
     INTERNAL: 'Server error.',
   } as Record<ErrorCode, string>,
 };
@@ -611,6 +612,7 @@ const tr: Dict = {
     BAD_NAME: 'Takma ad 2–16 karakter olmalı.',
     BAD_TOKEN: 'Oturum süresi doldu.',
     BOT_LIMIT: 'Bot sınırına ulaşıldı.',
+    INVALID_COSMETIC: 'Bu kozmetik kombinasyonu geçersiz.',
     INTERNAL: 'Sunucu hatası.',
   },
 };

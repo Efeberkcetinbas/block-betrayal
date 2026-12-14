@@ -1,0 +1,155 @@
+import { useEffect, useMemo, useRef } from 'react';
+import { useFrame, useThree } from '@react-three/fiber';
+import * as THREE from 'three';
+import { MAP_IDS, type Loadout } from '@bb/shared';
+import { useUi } from '../store/ui';
+import { useProfile } from '../store/profile';
+import { animateLimbs, CharacterModel, type CharacterRefs, type Pose } from './Characters';
+import { Environment } from './Environment';
+import { motionFor } from '../cosmetics/motion';
+import { personalFx } from './effects/personal/runtime';
+
+/**
+ * Avatar Studio / Shop / Locker preview: one character on a pedestal, rotatable 360°, playing the
+ * chosen animation (idle, walk, run, sprint, push, elimination, victory, emote). Local preview only —
+ * nothing here is sent anywhere.
+ */
+const pedestalTop = new THREE.MeshStandardMaterial({ color: '#4fbf6a', roughness: 0.8 });
+const pedestalSide = new THREE.MeshStandardMaterial({ color: '#7a5634', roughness: 0.9 });
+const rimMat = new THREE.MeshBasicMaterial({ color: '#ffd23f', transparent: true, opacity: 0.55 });
+
+function StudioCamera() {
+  const { camera, size } = useThree();
+  useEffect(() => {
+    const cam = camera as THREE.OrthographicCamera;
+    const prev = { pos: cam.position.clone(), zoom: cam.zoom };
+    return () => {
+      cam.position.copy(prev.pos);
+      cam.zoom = prev.zoom;
+      cam.lookAt(0, 0, 0);
+      cam.updateProjectionMatrix();
+    };
+  }, [camera]);
+  useFrame(() => {
+    const cam = camera as THREE.OrthographicCamera;
+    cam.position.set(3.4, 2.6, 11);
+    cam.lookAt(0, 0.42, 0);
+    const z = Math.min(size.height / 3.6, size.width / 2.6);
+    if (Math.abs(cam.zoom - z) > 0.5) {
+      cam.zoom = z;
+      cam.updateProjectionMatrix();
+    }
+  });
+  return null;
+}
+
+function StudioAvatar({ look }: { look: Loadout }) {
+  const refs = useRef<CharacterRefs>({ torso: null, legL: null, legR: null, armL: null, armR: null });
+  const outer = useRef<THREE.Group>(null);
+  const body = useRef<THREE.Group>(null);
+  const st = useRef({ stride: 0, started: performance.now(), nonce: -1, rot: useUi.getState().rot, fxFired: false });
+  useFrame((_, dtRaw) => {
+    const dt = Math.min(dtRaw, 0.05);
+    const ui = useUi.getState();
+    const s = st.current;
+    if (ui.animNonce !== s.nonce) {
+      s.nonce = ui.animNonce;
+      s.started = performance.now();
+      s.fxFired = false;
+    }
+    const t = performance.now() / 1000;
+    const el = (performance.now() - s.started) / 1000;
+    s.rot += (ui.rot - s.rot) * Math.min(1, dt * 10);
+    if (!outer.current || !body.current) return;
+    outer.current.rotation.y = s.rot;
+    const m = motionFor(look);
+    let pose: Pose = 'move';
+    let amp = 0;
+    let k = 0;
+    let y = 0;
+    let lean = 0;
+    let visible = true;
+    body.current.rotation.set(0, 0, 0);
+    switch (ui.anim) {
+      case 'walk':
+      case 'run':
+      case 'sprint': {
+        const sp = ui.anim === 'walk' ? 9 : ui.anim === 'run' ? 13 : 16;
+        amp = ui.anim === 'walk' ? 0.55 : ui.anim === 'run' ? 0.8 : 1.05;
+        s.stride += dt * sp;
+        y = Math.abs(Math.sin(s.stride)) * 0.04 * amp;
+        lean = ui.anim === 'sprint' ? 0.18 : ui.anim === 'run' ? 0.08 : 0;
+        break;
+      }
+      case 'push':
+        pose = 'push';
+        k = Math.pow(Math.max(0, Math.sin(t * 11)), 6);
+        s.stride += dt * 3;
+        amp = 0.15;
+        lean = 0.12;
+        break;
+      case 'elim': {
+        // Personal elimination effect preview (or the classic fall), then the avatar comes back.
+        if (!s.fxFired && personalFx.preview(look.elimFx, outer.current, look)) s.fxFired = true;
+        const dur = personalFx.previewDuration(look.elimFx);
+        if (s.fxFired) visible = el > dur + 0.25;
+        else {
+          pose = 'fall';
+          k = 1;
+          y = el < 1.4 ? -el * el * 2.5 : 0;
+          visible = el < 1.4 || el > 1.9;
+        }
+        if (el > dur + 0.6) ui.play('idle');
+        break;
+      }
+      case 'victory':
+        pose = 'victory';
+        y = Math.max(0, Math.sin(t * 6)) * 0.12;
+        if (el > 3.2) ui.play('idle');
+        break;
+      case 'emote':
+        pose = 'dance';
+        amp = 0.6;
+        s.stride += dt * 9;
+        y = Math.max(0, Math.sin(t * 6)) * 0.08;
+        if (el > 3) ui.play('idle');
+        break;
+      default:
+        break;
+    }
+    const styled = m.apply({ anim: ui.anim, t, stride: s.stride, amp, el });
+    body.current.position.set(styled.x ?? 0, y + (styled.y ?? 0), styled.z ?? 0);
+    body.current.rotation.set(lean + (styled.pitch ?? 0), styled.yaw ?? 0, styled.roll ?? 0);
+    body.current.visible = visible;
+    animateLimbs(refs.current, s.stride, amp, t, pose, k);
+    styled.limbs?.(refs.current);
+  });
+  return (
+    <group ref={outer}>
+      <group ref={body}>
+        <CharacterModel color={'#ff7a1a'} look={look} refs={refs} shadows />
+      </group>
+    </group>
+  );
+}
+
+export function StudioContent({ shadows }: { shadows: boolean }) {
+  const preview = useUi((s) => s.preview);
+  const saved = useProfile((s) => s.loadout);
+  const look = preview ?? saved;
+  const world = MAP_IDS[0];
+  const pedGeo = useMemo(() => new THREE.CylinderGeometry(0.95, 1.05, 0.5, 28), []);
+  const topGeo = useMemo(() => new THREE.CylinderGeometry(0.96, 0.96, 0.08, 28), []);
+  const rimGeo = useMemo(() => new THREE.TorusGeometry(1.0, 0.025, 6, 48).rotateX(Math.PI / 2), []);
+  useEffect(() => () => [pedGeo, topGeo, rimGeo].forEach((g) => g.dispose()), [pedGeo, topGeo, rimGeo]);
+  return (
+    <>
+      <Environment mapId={world} shadows={shadows} extent={3} />
+      <StudioCamera />
+      <mesh geometry={pedGeo} material={pedestalSide} position={[0, -0.29, 0]} receiveShadow />
+      <mesh geometry={topGeo} material={pedestalTop} position={[0, -0.04, 0]} receiveShadow />
+      <mesh geometry={rimGeo} material={rimMat} position={[0, 0.01, 0]} />
+      <StudioAvatar look={look} />
+    </>
+  );
+}

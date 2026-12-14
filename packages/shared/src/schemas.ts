@@ -1,3 +1,4 @@
+import { SLOTS } from './cosmetics/types';
 /** Runtime validation for every client -> server payload. */
 import { z } from 'zod';
 import { MAX_PLAYERS, MIN_PLAYERS, NAME_MAX, ROOM_CODE_LENGTH } from './constants';
@@ -80,6 +81,11 @@ export const targetSchema = z
 /** One Block Brawl / Final Showdown press. `brawl` = the brawl's unique id (stale ids are rejected). */
 export const pushSchema = z.object({ brawl: z.string().min(1).max(40), seq: z.number().int().positive().max(1_000_000) }).strict();
 
+/** Equipped cosmetics as a list of catalog ids (one per slot; validated against the catalog by the server). */
+export const cosmeticSchema = z
+  .object({ look: z.array(z.string().min(3).max(40).regex(/^[a-zA-Z]+\.[a-z0-9_]+$/)).max(SLOTS.length) })
+  .strict();
+
 export const emptySchema = z.object({}).strict().optional();
 
 export type CreateRoomPayload = z.infer<typeof createRoomSchema>;
@@ -87,4 +93,5 @@ export type JoinRoomPayload = z.infer<typeof joinRoomSchema>;
 export type MoveBatchPayload = z.infer<typeof moveBatchSchema>;
 export type TargetPayload = z.infer<typeof targetSchema>;
 export type PushPayload = z.infer<typeof pushSchema>;
+export type CosmeticPayload = z.infer<typeof cosmeticSchema>;
 export type SettingsPatch = z.infer<typeof settingsPatchSchema>;

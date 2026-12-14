@@ -12,6 +12,7 @@
  * via EngineOutput. It owns the single round (phase) timer of a room; during MOVEMENT a
  * fixed-rate simulation tick drives bots and sends each player only their own position.
  */
+import { loadoutFromIds, loadoutIds, randomLoadout, validateLoadout } from '../cosmetics/loadout';
 import { BOT_NAMES, DEFAULT_TIMINGS, MAX_PLAYERS, MIN_PLAYERS, PLAYER_COLORS, type PhaseTimings } from '../constants';
 import { type Rng } from '../rules';
 import { GameBalanceConfig } from '../balance';
@@ -60,6 +61,8 @@ export interface Member {
   /** Order of eliminations inside a brawl (0 = eliminated together with others in a normal round). */
   elimOrder?: number;
   joinOrder: number;
+  /** Validated cosmetic ids (presentation only). */
+  look: string[] | null;
 }
 
 export interface EngineOutput {
@@ -202,6 +205,7 @@ export class GameEngine {
       lobbyReady: isBot,
       eliminatedRound: null,
       joinOrder: this.joinCounter++,
+      look: isBot ? loadoutIds(randomLoadout(this.fxRng)) : null,
     };
     this.members.set(id, member);
     if (!this.hostId && !isBot) this.hostId = id;
@@ -271,6 +275,25 @@ export class GameEngine {
     if (next.maxPlayers < this.members.size) next.maxPlayers = Math.max(this.members.size, MIN_PLAYERS);
     this.settings = next;
     this.board = this.previewBoard();
+    this.broadcast();
+    return null;
+  }
+
+  /**
+   * Equip cosmetics (presentation only — never changes rules, speed, hitbox or results). Allowed only in
+   * the lobby and after a match, so a look never changes (or signals anything) during the secret phases.
+   * Every id must exist in the catalog, be built, one per slot, and the combination must be allowed.
+   * Demo limitation: ownership cannot be verified without accounts (docs/COSMETICS.md).
+   */
+  setCosmetics(id: string, ids: readonly string[]): ErrorCode | null {
+    const m = this.members.get(id);
+    if (!m) return 'NOT_IN_ROOM';
+    if (this.phase !== 'LOBBY' && this.phase !== 'GAME_OVER' && m.inMatch) return 'WRONG_PHASE';
+    const l = loadoutFromIds(ids);
+    if (!l || !validateLoadout(l).ok) return 'INVALID_COSMETIC';
+    const next = loadoutIds(l);
+    if (m.look && m.look.join() === next.join()) return null;
+    m.look = next;
     this.broadcast();
     return null;
   }

@@ -28,7 +28,17 @@ export const DEFAULT_LOADOUT: Loadout = {
 };
 
 /** Slots that must never be empty (the character needs a body / a default animation). */
-export const REQUIRED_SLOTS: Slot[] = ['skin', 'face', 'walk', 'run', 'push', 'trail', 'elimFx', 'victory', 'emote', 'title', 'banner'];
+export const REQUIRED_SLOTS: Slot[] = ['skin', 'hair', 'hairColor', 'face', 'top', 'bottom', 'shoes', 'walk', 'run', 'push', 'trail', 'elimFx', 'victory', 'emote', 'title', 'banner'];
+
+/** Slots emptied by an equipped item's rules (e.g. a costume replaces hair / top / bottom / shoes). */
+export function blockedSlots(l: Loadout): Set<Slot> {
+  const out = new Set<Slot>();
+  for (const s of SLOTS) {
+    const id = l[s];
+    if (id) for (const b of itemById(id)?.blocks ?? []) out.add(b);
+  }
+  return out;
+}
 
 export type LoadoutError = 'UNKNOWN_ITEM' | 'WRONG_SLOT' | 'NOT_AVAILABLE' | 'MISSING_REQUIRED' | 'INCOMPATIBLE';
 
@@ -38,10 +48,11 @@ export type LoadoutError = 'UNKNOWN_ITEM' | 'WRONG_SLOT' | 'NOT_AVAILABLE' | 'MI
  * NOTE (demo): ownership cannot be verified securely without a database — see docs/COSMETICS.md.
  */
 export function validateLoadout(l: Loadout): { ok: true } | { ok: false; error: LoadoutError; slot: Slot } {
+  const blocked = blockedSlots(l);
   for (const slot of SLOTS) {
     const id = l[slot];
     if (id === null) {
-      if (REQUIRED_SLOTS.includes(slot)) return { ok: false, error: 'MISSING_REQUIRED', slot };
+      if (REQUIRED_SLOTS.includes(slot) && !blocked.has(slot)) return { ok: false, error: 'MISSING_REQUIRED', slot };
       continue;
     }
     const item = itemById(id);
@@ -66,7 +77,8 @@ export function normalizeLoadout(input: Partial<Record<string, unknown>> | null 
   const out = { ...DEFAULT_LOADOUT };
   for (const slot of SLOTS) {
     const v = input?.[slot];
-    if (v === null && !REQUIRED_SLOTS.includes(slot)) {
+    if (v === null) {
+      // Empty: fine for optional slots; a required slot stays empty only if an equipped item blocks it (below).
       out[slot] = null;
       continue;
     }
@@ -83,6 +95,9 @@ export function normalizeLoadout(input: Partial<Record<string, unknown>> | null 
     if (!id) continue;
     for (const b of itemById(id)!.blocks ?? []) if (b !== slot) out[b] = null;
   }
+  // Required slots left empty without a blocking item get their default again.
+  const blocked = blockedSlots(out);
+  for (const slot of REQUIRED_SLOTS) if (out[slot] === null && !blocked.has(slot)) out[slot] = fallback(slot);
   return out;
 }
 
@@ -103,6 +118,43 @@ export function equip(l: Loadout, slot: Slot, id: string | null): Loadout {
       if (other && s !== slot && itemById(other)?.blocks?.includes(slot)) next[s] = null;
     }
   }
-  for (const s of REQUIRED_SLOTS) if (!next[s]) next[s] = fallback(s);
+  const blocked = blockedSlots(next);
+  for (const s of REQUIRED_SLOTS) if (!next[s] && !blocked.has(s)) next[s] = fallback(s);
   return next;
+}
+
+/** Loadout from a list of ids (network form). Null if two ids target the same slot or an id is unknown. */
+export function loadoutFromIds(ids: readonly string[]): Loadout | null {
+  const out = Object.fromEntries(SLOTS.map((s) => [s, null])) as Loadout;
+  for (const id of ids) {
+    const item = itemById(id);
+    if (!item || out[item.slot] !== null) return null;
+    out[item.slot] = id;
+  }
+  return out;
+}
+
+/** Network form of a loadout: the non-empty ids. */
+export const loadoutIds = (l: Loadout): string[] => SLOTS.map((s) => l[s]).filter((x): x is string => !!x);
+
+/**
+ * Random look for bots (presentation RNG, never the game RNG). Built, sellable or free items only;
+ * accessories with some probability; conflicts resolved by the rules.
+ */
+export function randomLoadout(rng: (max: number) => number): Loadout {
+  const pick = (slot: Slot, chance = 1): string | null => {
+    if (chance < 1 && rng(1000) >= chance * 1000) return null;
+    const pool = CATALOG.filter((x) => x.slot === slot && x.ready && !x.unlock);
+    return pool.length ? pool[rng(pool.length)].id : null;
+  };
+  let l: Loadout = { ...DEFAULT_LOADOUT };
+  for (const s of ['skin', 'hair', 'hairColor', 'face', 'top', 'bottom', 'shoes', 'walk', 'run', 'push', 'elimFx', 'victory', 'emote'] as Slot[]) l[s] = pick(s) ?? l[s];
+  l.hat = pick('hat', 0.35);
+  l.glasses = pick('glasses', 0.25);
+  l.mask = pick('mask', 0.08);
+  l.back = pick('back', 0.2);
+  l.wings = pick('wings', 0.1);
+  l.costume = pick('costume', 0.2);
+  l = normalizeLoadout(l);
+  return l;
 }

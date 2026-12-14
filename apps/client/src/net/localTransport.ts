@@ -14,6 +14,7 @@ import {
   settingsSchema,
   targetSchema,
   pushSchema,
+  cosmeticSchema,
   type AckResult,
   type ErrorCode,
   type RoomSettings,
@@ -80,6 +81,10 @@ export class LocalTransport implements Transport {
       case C2S.push: {
         const p = parse<{ brawl: string; seq: number }>(pushSchema);
         return p ? res(e.push(LOCAL_ID, p.brawl, p.seq)) : res('BAD_PAYLOAD');
+      }
+      case C2S.setCosmetics: {
+        const p = parse<{ look: string[] }>(cosmeticSchema);
+        return p ? res(e.setCosmetics(LOCAL_ID, p.look)) : res('BAD_PAYLOAD');
       }
       case C2S.playAgain:
         return res(e.playAgain(LOCAL_ID));

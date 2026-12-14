@@ -38,10 +38,26 @@ test.describe('Polish Lab — destruction effects', () => {
     const errors: string[] = [];
     p.page.on('pageerror', (e) => errors.push(String(e)));
     await p.page.goto('./?lab');
+    // FREEZE lasts ~0.45 s: polling with back-off can step over it on a loaded machine (the old flake).
+    // Record every flash that appears, in the page, and assert on the record instead.
+    await p.page.evaluate(() => {
+      const w = window as unknown as { __seen: string[] };
+      w.__seen = [];
+      const note = (n: Node) => {
+        if (!(n instanceof HTMLElement)) return;
+        for (const el of [n, ...n.querySelectorAll('[data-testid]')]) {
+          const id = (el as HTMLElement).dataset?.testid;
+          if (id && !w.__seen.includes(id)) w.__seen.push(id);
+        }
+      };
+      new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach(note))).observe(document.body, { childList: true, subtree: true });
+    });
     await p.page.getByTestId('lab-reveal').click();
-    await expect(p.page.getByTestId('freeze-flash')).toBeVisible({ timeout: 6000 });
-    await expect(p.page.getByTestId('reveal-flash')).toBeVisible({ timeout: 6000 });
-    await expect(p.page.getByTestId('round-result')).toBeVisible({ timeout: 10_000 });
+    await expect(p.page.getByTestId('round-result')).toBeVisible({ timeout: 12_000 });
+    const seen = await p.page.evaluate(() => (window as unknown as { __seen: string[] }).__seen);
+    expect(seen).toContain('freeze-flash');
+    expect(seen).toContain('reveal-flash');
+    expect(seen.indexOf('freeze-flash')).toBeLessThan(seen.indexOf('reveal-flash'));
     await p.page.getByTestId('lab-victory').click();
     await expect.poll(async () => Number(await p.page.getByTestId('lab-stats').getAttribute('data-particles')), { timeout: 8000 }).toBeGreaterThan(0); // confetti
     expect(errors).toEqual([]);

@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import {
+  loadoutIds,
   C2S,
   MOVE_CONFIG,
   pickPlacement,
@@ -22,6 +23,7 @@ import { resolveServerUrl, type ConnStatus, type Transport, type TransportHandle
 import { audio, type MusicState } from '../audio/AudioManager';
 import { movement } from '../game/movement';
 import { useSettings } from './settings';
+import { useProfile } from './profile';
 import { cameraFx } from '../three/effects/CameraEffectController';
 
 /** Must match COLLAPSE_BREAK_AT in three/Board (seconds into COLLAPSE when blocks break). */
@@ -127,6 +129,26 @@ const cellsKey = (cs: readonly Cell[]) => cs.map((c) => `${c[0]},${c[1]}`).sort(
 let syncTimer: ReturnType<typeof setTimeout> | null = null;
 let connectWaiters: ((ok: boolean) => void)[] = [];
 
+/**
+ * Cosmetics: sends my equipped loadout (catalog ids) whenever it differs from what the server shows for
+ * me — only in the lobby / after a match (the server refuses changes mid-match). Presentation only.
+ */
+let cosmeticPending = '';
+function syncCosmetics() {
+  const g = useGame.getState();
+  const room = g.room;
+  if (!room || !g.transport || !g.playerId) return;
+  const me = room.players.find((p) => p.id === g.playerId);
+  if (!me || (me.inMatch && room.phase !== 'LOBBY' && room.phase !== 'GAME_OVER')) return;
+  const want = loadoutIds(useProfile.getState().loadout);
+  const key = want.join('|');
+  if ((me.look ?? []).join('|') === key || cosmeticPending === key) return;
+  cosmeticPending = key;
+  void g.transport.request(C2S.setCosmetics, { look: want }).then(() => {
+    cosmeticPending = '';
+  });
+}
+
 export const useGame = create<GameState>((set, get) => {
   const handlers: TransportHandlers = {
     onState(s) {
@@ -141,6 +163,7 @@ export const useGame = create<GameState>((set, get) => {
       });
       if (phaseChanged) onPhase(prev, s);
       syncMovement();
+      syncCosmetics();
     },
     onPrivate(p) {
       const prev = get().priv;
@@ -392,6 +415,7 @@ export const useGame = create<GameState>((set, get) => {
       set({ mode: 'practice', room: null, priv: null, transport: null, connectError: null });
       const t = new LocalTransport(handlers, useSettings.getState().name, bots, settings);
       set({ transport: t, playerId: t.playerId });
+      void t.request(C2S.setCosmetics, { look: loadoutIds(useProfile.getState().loadout) });
       t.request(C2S.startMatch, {});
     },
 
@@ -513,3 +537,8 @@ export const useGame = create<GameState>((set, get) => {
 
 /** Current server-synchronized time in ms. */
 export const serverNow = (): number => Date.now() + useGame.getState().clockOffset;
+
+// Equipping something in the Avatar Studio / Locker while in a room's lobby updates the server right away.
+useProfile.subscribe((p, prev) => {
+  if (p.loadout !== prev.loadout) syncCosmetics();
+});

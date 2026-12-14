@@ -38,6 +38,7 @@ export const StateSerializer = {
         position: m.position ? [m.position[0], m.position[1]] : null,
         lobbyReady: m.lobbyReady,
         eliminatedRound: m.eliminatedRound,
+        ...(m.look ? { look: m.look } : {}),
       }));
 
     const outcome = cur?.outcome ?? null;

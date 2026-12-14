@@ -2,8 +2,8 @@ import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { brawlVisualScale, type PublicPlayer } from '@bb/shared';
+import { brawlVisualScale, type Loadout, type PublicPlayer } from '@bb/shared';
+import { avatarGeometry, lookFromIds } from '../cosmetics/avatar';
 import { movement } from '../game/movement';
 import { serverNow, useGame } from '../store/game';
 import { useSettings } from '../store/settings';
@@ -13,59 +13,15 @@ import { effectRuntime } from './effects/DestructionEffects';
 import { pressFeedback } from '../game/showdownInput';
 
 /*
- * Characters: 5 draw calls each (merged torso with vertex colours + 4 animated limbs), shared
- * geometry and cached materials per colour. All animation is procedural and purely visual — it never
+ * Characters: 5 draw calls each (+2 with wings): merged torso with vertex colours + 4 animated limbs,
+ * one shared material, geometry shared per look (Party Royale cosmetics). All animation is procedural and purely visual — it never
  * changes speed, position or the hitbox (those come from the shared physics / server).
  */
 
-const leg = new THREE.BoxGeometry(0.17, 0.36, 0.19).translate(0, -0.18, 0);
-const arm = new THREE.BoxGeometry(0.13, 0.4, 0.14).translate(0, -0.18, 0);
-
-const torsoCache = new Map<string, THREE.BufferGeometry>();
-function paint(g: THREE.BufferGeometry, c: THREE.Color) {
-  const n = g.attributes.position.count;
-  const col = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) c.toArray(col, i * 3);
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  return g;
-}
-/** Body + belt + head + eyes merged into ONE geometry with baked colours (one draw call). */
-function torsoGeometry(color: string) {
-  let g = torsoCache.get(color);
-  if (g) return g;
-  const base = new THREE.Color(color);
-  const dark = base.clone().multiplyScalar(0.55);
-  const light = base.clone().lerp(new THREE.Color('#ffffff'), 0.35);
-  const eye = new THREE.Color('#141026');
-  const parts = [
-    paint(new THREE.BoxGeometry(0.46, 0.46, 0.28).translate(0, 0.59, 0), base),
-    paint(new THREE.BoxGeometry(0.47, 0.07, 0.29).translate(0, 0.4, 0), dark),
-    paint(new THREE.BoxGeometry(0.44, 0.4, 0.42).translate(0, 1.02, 0), light),
-    paint(new THREE.BoxGeometry(0.075, 0.1, 0.02).translate(-0.1, 1.05, 0.215), eye),
-    paint(new THREE.BoxGeometry(0.075, 0.1, 0.02).translate(0.1, 1.05, 0.215), eye),
-  ];
-  g = mergeGeometries(parts)!;
-  parts.forEach((p) => p.dispose());
-  torsoCache.set(color, g);
-  return g;
-}
 const torsoMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 });
 /** Blob contact shadow when real shadows are off (Low/Medium): keeps characters grounded. */
 const blobGeo = new THREE.CircleGeometry(0.32, 20).rotateX(-Math.PI / 2);
 const blobMat = new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.28, depthWrite: false });
-const limbCache = new Map<string, { dark: THREE.MeshStandardMaterial; light: THREE.MeshStandardMaterial }>();
-function limbMaterials(color: string) {
-  let m = limbCache.get(color);
-  if (!m) {
-    const base = new THREE.Color(color);
-    m = {
-      dark: new THREE.MeshStandardMaterial({ color: base.clone().multiplyScalar(0.55), roughness: 0.7 }),
-      light: new THREE.MeshStandardMaterial({ color: base.clone().lerp(new THREE.Color('#ffffff'), 0.35), roughness: 0.7 }),
-    };
-    limbCache.set(color, m);
-  }
-  return m;
-}
 
 export interface CharacterRefs {
   torso: THREE.Mesh | null;
@@ -73,29 +29,46 @@ export interface CharacterRefs {
   legR: THREE.Group | null;
   armL: THREE.Group | null;
   armR: THREE.Group | null;
+  wingL?: THREE.Group | null;
+  wingR?: THREE.Group | null;
 }
-const emptyRefs = (): CharacterRefs => ({ torso: null, legL: null, legR: null, armL: null, armR: null });
+const emptyRefs = (): CharacterRefs => ({ torso: null, legL: null, legR: null, armL: null, armR: null, wingL: null, wingR: null });
 
-export function CharacterModel({ color, refs, shadows }: { color: string; refs?: React.MutableRefObject<CharacterRefs>; shadows?: boolean }) {
-  const m = limbMaterials(color);
+/**
+ * A character: torso (body + head + face + hair + accessories merged, 1 draw call), 4 limbs and optional
+ * wings — all with ONE shared vertex-colour material. `look` = equipped cosmetics (null = classic look in
+ * the player colour). Geometry is shared per look (cosmetics/avatar.ts). Visual only.
+ */
+export function CharacterModel({ color, look, refs, shadows }: { color: string; look?: Loadout | null; refs?: React.MutableRefObject<CharacterRefs>; shadows?: boolean }) {
+  const geo = avatarGeometry(look ?? null, color);
   const set = (k: keyof CharacterRefs) => (el: THREE.Object3D | null) => {
     if (refs) (refs.current as unknown as Record<string, THREE.Object3D | null>)[k] = el;
   };
   return (
     <group>
       <group ref={set('legL')} position={[-0.11, 0.36, 0]}>
-        <mesh geometry={leg} material={m.dark} castShadow={shadows} />
+        <mesh geometry={geo.legL} material={torsoMat} castShadow={shadows} />
       </group>
       <group ref={set('legR')} position={[0.11, 0.36, 0]}>
-        <mesh geometry={leg} material={m.dark} castShadow={shadows} />
+        <mesh geometry={geo.legR} material={torsoMat} castShadow={shadows} />
       </group>
-      <mesh ref={set('torso')} geometry={torsoGeometry(color)} material={torsoMat} castShadow={shadows} />
+      <mesh ref={set('torso')} geometry={geo.torso} material={torsoMat} castShadow={shadows} />
       <group ref={set('armL')} position={[-0.3, 0.8, 0]}>
-        <mesh geometry={arm} material={m.light} castShadow={shadows} />
+        <mesh geometry={geo.armL} material={torsoMat} castShadow={shadows} />
       </group>
       <group ref={set('armR')} position={[0.3, 0.8, 0]}>
-        <mesh geometry={arm} material={m.light} castShadow={shadows} />
+        <mesh geometry={geo.armR} material={torsoMat} castShadow={shadows} />
       </group>
+      {geo.wingL && (
+        <group ref={set('wingL')} position={[-0.06, 0.72, -0.17]}>
+          <mesh geometry={geo.wingL} material={torsoMat} castShadow={shadows} />
+        </group>
+      )}
+      {geo.wingR && (
+        <group ref={set('wingR')} position={[0.06, 0.72, -0.17]}>
+          <mesh geometry={geo.wingR} material={torsoMat} castShadow={shadows} />
+        </group>
+      )}
     </group>
   );
 }
@@ -104,6 +77,13 @@ export type Pose = 'move' | 'freeze' | 'panic' | 'fall' | 'victory' | 'dance' | 
 
 /** Limbs from a stride phase. amp: 0 idle … 0.55 walk … 0.8 run … 1.05 sprint. */
 export function animateLimbs(r: CharacterRefs, stride: number, amp: number, t: number, pose: Pose, k = 0) {
+  // Wings: gentle idle flap, faster when moving / falling (visual only).
+  if (r.wingL || r.wingR) {
+    const f = pose === 'fall' || pose === 'panic' ? 16 : 3 + amp * 7;
+    const w = 0.35 + Math.sin(t * f) * (pose === 'fall' ? 0.5 : 0.12 + amp * 0.2);
+    if (r.wingL) r.wingL.rotation.y = w;
+    if (r.wingR) r.wingR.rotation.y = -w;
+  }
   const swing = Math.sin(stride) * amp;
   const idle = 1 - Math.min(1, amp * 3);
   const breath = Math.sin(t * 2.2) * 0.05 * idle;
@@ -181,6 +161,9 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
   const blob = useRef<THREE.Mesh>(null);
   const anim = useRef({ facing: 0, turnVel: 0, stride: 0, amp: 0, speed: 0, lean: 0, bank: 0, lastSpeed: 0, fallStart: 0, lastPuff: 0, revealedRound: -1, frozenStride: 0, duelKey: '', dx: 0, dy: 0, presses: 0, jabAt: 0, panicAt: 0, vs: 1 });
   const seed = useMemo(() => Math.random() * 10, []);
+  const lookKey = player.look?.join('|') ?? '';
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const look = useMemo(() => lookFromIds(player.look), [lookKey]);
 
   useFrame((_, dtRaw) => {
     const g = group.current;
@@ -435,7 +418,7 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
     <mesh ref={blob} geometry={blobGeo} material={blobMat} renderOrder={1} />
     <group ref={group}>
       <group ref={body}>
-        <CharacterModel color={player.color} refs={refs} shadows={shadows} />
+        <CharacterModel color={player.color} look={look} refs={refs} shadows={shadows} />
       </group>
       <Html position={[0, 1.62, 0]} center zIndexRange={[30, 0]} style={{ pointerEvents: 'none' }}>
         <div ref={tag} className={`nametag${isMe ? ' me' : ''}${player.connected ? '' : ' dc'}`} style={{ borderColor: player.color }}>
@@ -449,7 +432,7 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
 }
 
 /** Simple idle/dancing characters for menus and the lobby (no game state). */
-export function IdleCharacter({ color, position, dance = false, shadows }: { color: string; position: [number, number, number]; dance?: boolean; shadows: boolean }) {
+export function IdleCharacter({ color, look, position, dance = false, shadows }: { color: string; look?: Loadout | null; position: [number, number, number]; dance?: boolean; shadows: boolean }) {
   const refs = useRef<CharacterRefs>(emptyRefs());
   const g = useRef<THREE.Group>(null);
   const seed = useMemo(() => Math.random() * 100, []);
@@ -463,7 +446,7 @@ export function IdleCharacter({ color, position, dance = false, shadows }: { col
   });
   return (
     <group ref={g}>
-      <CharacterModel color={color} refs={refs} shadows={shadows} />
+      <CharacterModel color={color} look={look} refs={refs} shadows={shadows} />
     </group>
   );
 }

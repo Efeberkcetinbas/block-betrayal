@@ -72,6 +72,11 @@ export interface PublicPlayer {
   position: Vec2 | null;
   lobbyReady: boolean;
   eliminatedRound: number | null;
+  /**
+   * Equipped cosmetics (catalog item ids, validated by the server). Static for the whole match (only
+   * changeable in the lobby / after the match), carries no position or secret information.
+   */
+  look?: string[];
 }
 
 /** Public reveal data. Only present from the REVEAL phase on. */
@@ -277,6 +282,7 @@ export type ErrorCode =
   | 'BAD_NAME'
   | 'BAD_TOKEN'
   | 'BOT_LIMIT'
+  | 'INVALID_COSMETIC'
   | 'INTERNAL';
 
 export interface JoinResult {

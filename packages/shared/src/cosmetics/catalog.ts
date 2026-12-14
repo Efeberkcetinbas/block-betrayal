@@ -480,7 +480,32 @@ for (const [k, n, a, b, unlock] of [
  * Built items per slot. `true` = every item of the slot is built; a list = only those keys.
  * Updated phase by phase; unbuilt items stay unsellable and invalid for loadouts.
  */
-export const BUILT: Partial<Record<Slot, true | string[]>> = {};
+export const BUILT: Partial<Record<Slot, true | string[]>> = {
+  // P3 — modular avatar + costumes + profile items
+  skin: true,
+  hair: true,
+  hairColor: true,
+  face: true,
+  top: true,
+  bottom: true,
+  shoes: true,
+  hat: true,
+  glasses: true,
+  mask: true,
+  back: true,
+  wings: true,
+  costume: true,
+  title: true,
+  banner: true,
+  // defaults (their collections are built in later phases)
+  walk: ['default'],
+  run: ['default'],
+  push: ['default'],
+  trail: ['world'],
+  elimFx: ['classic_fall'],
+  victory: ['cheer'],
+  emote: ['wave'],
+};
 
 function isBuilt(item: Omit<CosmeticItem, 'ready'>) {
   const b = BUILT[item.slot];
