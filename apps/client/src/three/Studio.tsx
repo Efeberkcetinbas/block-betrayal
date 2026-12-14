@@ -21,6 +21,18 @@ const pedestalTop = new THREE.MeshStandardMaterial({ color: '#4fbf6a', roughness
 const pedestalSide = new THREE.MeshStandardMaterial({ color: '#7a5634', roughness: 0.9 });
 const rimMat = new THREE.MeshBasicMaterial({ color: '#ffd23f', transparent: true, opacity: 0.55 });
 
+/** Where the avatar sits on screen for each out-of-room screen (fractions of the viewport) and how big. */
+export function framingFor(screen: string, w: number, h: number): { fx: number; fy: number; zoom: number } {
+  const narrow = w < 860;
+  if (screen === 'home' || screen === 'profile') {
+    if (narrow && w > h) return { fx: 0.8, fy: 0.55, zoom: Math.min(h / 4.6, w / 6) }; // phone landscape: beside the menu
+    if (narrow) return { fx: 0.5, fy: 0.24, zoom: Math.min(h / 8.5, w / 3.4) };
+    if (screen === 'home') return { fx: 0.54, fy: 0.55, zoom: Math.min(h / 4.4, w / 5.2) };
+    return { fx: 0.74, fy: 0.55, zoom: Math.min(h / 4.2, w / 5) };
+  }
+  return { fx: 0.5, fy: 0.5, zoom: Math.min(h / 3.6, w / 2.6) };
+}
+
 function StudioCamera() {
   const { camera, size } = useThree();
   useEffect(() => {
@@ -29,17 +41,24 @@ function StudioCamera() {
     return () => {
       cam.position.copy(prev.pos);
       cam.zoom = prev.zoom;
+      cam.clearViewOffset();
       cam.lookAt(0, 0, 0);
       cam.updateProjectionMatrix();
     };
   }, [camera]);
+  const last = useRef('');
   useFrame(() => {
     const cam = camera as THREE.OrthographicCamera;
     cam.position.set(3.4, 2.6, 11);
     cam.lookAt(0, 0.42, 0);
-    const z = Math.min(size.height / 3.6, size.width / 2.6);
-    if (Math.abs(cam.zoom - z) > 0.5) {
-      cam.zoom = z;
+    const f = framingFor(useUi.getState().screen, size.width, size.height);
+    const key = `${f.zoom.toFixed(1)}|${f.fx}|${f.fy}|${size.width}|${size.height}`;
+    if (key !== last.current) {
+      last.current = key;
+      cam.zoom = f.zoom;
+      // Places the avatar at (fx, fy) of the screen (home / profile put it beside the menu panels).
+      if (f.fx === 0.5 && f.fy === 0.5) cam.clearViewOffset();
+      else cam.setViewOffset(size.width, size.height, -(f.fx - 0.5) * size.width, (0.5 - f.fy) * size.height, size.width, size.height);
       cam.updateProjectionMatrix();
     }
   });

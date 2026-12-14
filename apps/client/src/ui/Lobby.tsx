@@ -1,4 +1,6 @@
 import { EmoteButton } from './royale/EmoteButton';
+import { bannerStyle } from './royale/PlayerCard';
+import { usePT } from './royale/progressText';
 import { useState } from 'react';
 import {
   C2S,
@@ -9,6 +11,7 @@ import {
   MOVE_SECONDS_OPTIONS,
   SPEED_PRESETS,
   WORLDS,
+  itemById,
   type PublicPlayer,
   type RoomSettings,
 } from '@bb/shared';
@@ -19,14 +22,20 @@ import { useSettings } from '../store/settings';
 import { Btn, Seg } from './common';
 import { SettingsModal } from './Modals';
 
-export function PlayerRow({ p, me, children }: { p: PublicPlayer; me: boolean; children?: React.ReactNode }) {
+export function PlayerRow({ p, me, children, profile = false }: { p: PublicPlayer; me: boolean; children?: React.ReactNode; profile?: boolean }) {
   const t = useT();
+  // Lobby: the player's (validated, public) title and banner from their look — cosmetic only.
+  const titleId = profile ? p.look?.find((x) => x.startsWith('title.')) : undefined;
+  const bannerId = profile ? p.look?.find((x) => x.startsWith('banner.')) : undefined;
+  const title = titleId ? itemById(titleId)?.name : undefined;
   return (
     <div className={`prow${me ? ' me' : ''}${p.inMatch && !p.alive && p.eliminatedRound ? ' out' : ''}`} data-testid="player-row">
+      {bannerId && <span className="prow-banner" style={bannerStyle(bannerId)} />}
       <span className="chip" style={{ background: p.color }} />
       <span className="nm">
         {p.name.replace(/^BOT /, '')}
         {me && <span style={{ color: 'var(--muted)', fontWeight: 600 }}> ({t.you})</span>}
+        {title && <small className="prow-title">{title}</small>}
       </span>
       {p.isBot && <span className="badge bot">{t.bot}</span>}
       {p.isHost && <span className="badge host">👑</span>}
@@ -68,6 +77,17 @@ export function Lobby() {
     setTimeout(() => setCopied(null), 1500);
   };
 
+  const pt = usePT();
+  const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+  const share = async () => {
+    try {
+      await navigator.share({ title: 'Block Betrayal', text: `${t.roomCode}: ${room.code}`, url: inviteUrl });
+      useGame.getState().toast(pt.lobby.shared, 'success');
+    } catch {
+      /* cancelled by the user */
+    }
+  };
+
   const canStart = room.players.length >= MIN_PLAYERS;
   const disabled = !isHost;
 
@@ -88,6 +108,11 @@ export function Lobby() {
             <Btn variant="blue" size="small" className={copied === 'link' ? 'copied-flash' : ''} onClick={() => copy(inviteUrl, 'link')} data-testid="copy-link">
               {copied === 'link' ? `✓ ${t.copied}` : `🔗 ${t.copyInvite}`}
             </Btn>
+            {canShare && (
+              <Btn variant="green" size="small" onClick={() => void share()} data-testid="share-invite">
+                📤 {pt.lobby.share}
+              </Btn>
+            )}
             <Btn variant="ghost" size="small" className={copied === 'code' ? 'copied-flash' : ''} onClick={() => copy(room.code, 'code')} data-testid="copy-code">
               {copied === 'code' ? `✓ ${t.copied}` : t.copyCode}
             </Btn>
@@ -116,7 +141,7 @@ export function Lobby() {
         </h3>
         <div className="plist">
           {room.players.map((p) => (
-            <PlayerRow key={p.id} p={p} me={p.id === playerId}>
+            <PlayerRow key={p.id} p={p} me={p.id === playerId} profile>
               {p.isBot ? (
                 isHost && (
                   <button className="badge wait" style={{ border: 0, cursor: 'pointer' }} onClick={() => request(C2S.removeBot, { playerId: p.id })}>

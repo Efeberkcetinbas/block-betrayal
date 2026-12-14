@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { C2S } from '@bb/shared';
 import { useT } from '../i18n';
 import { useGame } from '../store/game';
@@ -5,6 +6,7 @@ import { EmoteButton } from './royale/EmoteButton';
 import { Btn } from './common';
 import { MatchRewards } from './royale/MatchRewards';
 import { Highlights } from './royale/Highlights';
+import { usePT } from './royale/progressText';
 
 const fmt = (ms: number) => {
   const sec = Math.max(0, Math.round(ms / 1000));
@@ -13,10 +15,21 @@ const fmt = (ms: number) => {
 
 export function GameOver() {
   const t = useT();
+  const pt = usePT();
   const room = useGame((s) => s.room)!;
   const playerId = useGame((s) => s.playerId);
   const request = useGame((s) => s.request);
   const go = room.gameOver;
+  const host = room.hostId === playerId;
+  // Quick rematch: the host can press Enter (R) on the results screen.
+  useEffect(() => {
+    if (!host) return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.key === 'Enter' || e.key === 'r' || e.key === 'R') && !(e.target instanceof HTMLInputElement)) void request(C2S.playAgain, {});
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [host, request]);
   if (!go) return null;
   const winner = room.players.find((p) => p.id === go.winnerId) ?? go.rankings.find((r) => r.playerId === go.winnerId);
   const isHost = room.hostId === playerId;
@@ -120,7 +133,7 @@ export function GameOver() {
             <>
               <EmoteButton />
               <Btn variant="orange" size="big" onClick={() => request(C2S.playAgain, {})} data-testid="play-again">
-                ↻ {t.playAgain}
+                ↻ {pt.rematch}
               </Btn>
               <Btn variant="blue" onClick={() => request(C2S.toLobby, {})} data-testid="to-lobby">
                 {t.returnLobby}

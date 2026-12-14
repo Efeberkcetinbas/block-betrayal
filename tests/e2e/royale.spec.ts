@@ -88,7 +88,17 @@ test.describe('Party Royale', () => {
     await p.page.getByTestId('shop-buy').click();
     await expect(p.page.getByTestId('confirm-buy')).toBeVisible();
     await p.page.getByTestId('confirm-buy-ok').click();
-    await expect(p.page.getByTestId('coins').first()).toHaveAttribute('data-coins', String(10_000 - price));
+    // The first costume also unlocks achievement tiers (Fashion Icon, Collector) → their coins are added once.
+    await expect(p.page.getByTestId('celebration').first()).toBeVisible();
+    const bonus = async () => {
+      const sv = await p.page.evaluate(() => JSON.parse(localStorage.getItem('bb-demo-save')!));
+      const buy = sv.wallet.ledger.filter((e: { tx: string; delta: number }) => e.tx.startsWith('buy:'));
+      expect(buy).toEqual([expect.objectContaining({ tx: 'buy:costume.zombie', delta: -price })]);
+      return sv.wallet.ledger.filter((e: { delta: number; reason: string }) => e.delta > 0 && ['achievement', 'level', 'collection'].includes(e.reason)).reduce((a: number, e: { delta: number }) => a + e.delta, 0) as number;
+    };
+    const extra = await bonus();
+    expect(extra).toBeGreaterThan(0);
+    await expect(p.page.getByTestId('coins').first()).toHaveAttribute('data-coins', String(10_000 - price + extra));
     await expect(p.page.getByTestId('shop-buy')).toHaveCount(0); // owned → no buy button any more
     await p.page.getByTestId('shop-equip').click();
     await expect(tile).toHaveAttribute('data-state', 'equipped');
@@ -102,11 +112,11 @@ test.describe('Party Royale', () => {
     // Reload: still owned + equipped, balance kept.
     await p.page.reload();
     await p.page.getByTestId('btn-locker').click();
-    await expect(p.page.getByTestId('coins').first()).toHaveAttribute('data-coins', String(10_000 - price));
+    await expect(p.page.getByTestId('coins').first()).toHaveAttribute('data-coins', String(10_000 - price + extra)); // no second payout
     await p.page.getByTestId('locker-slot-costume').click();
     await expect(p.page.locator('[data-testid="locker-grid"] [data-id="costume.zombie"]')).toHaveAttribute('data-state', 'equipped');
     const save = await p.page.evaluate(() => JSON.parse(localStorage.getItem('bb-demo-save')!));
-    expect(save.wallet.coins).toBe(10_000 - price);
+    expect(save.wallet.coins).toBe(10_000 - price + extra);
     expect(save.cosmetics.loadout.costume).toBe('costume.zombie');
     expect(errors).toEqual([]);
     await p.close();
@@ -143,6 +153,13 @@ test.describe('Party Royale', () => {
     await p.page.getByTestId('royale-back').click();
     await p.page.getByTestId('btn-achievements').click();
     await expect(p.page.locator('[data-testid="achievement"][data-id="the_original"]')).toHaveAttribute('data-tier', '1');
+    // Profile shows the local stats; the home player card shows the level.
+    await p.page.getByTestId('royale-back').click();
+    const lvl = Number(await p.page.getByTestId('player-card').getAttribute('data-level'));
+    expect(lvl).toBeGreaterThanOrEqual(1);
+    expect(save1.progression.claimedLevels.length).toBe(lvl - 1); // every reached level paid exactly once
+    await p.page.getByTestId('btn-profile').click();
+    await expect(p.page.getByTestId('profile-stats')).toHaveAttribute('data-matches', '1');
     expect(errors).toEqual([]);
     await p.close();
   });

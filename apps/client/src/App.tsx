@@ -12,6 +12,7 @@ import { ItemShop } from './ui/royale/ItemShop';
 import { Locker } from './ui/royale/Locker';
 import { Achievements, Missions } from './ui/royale/Missions';
 import { Celebrations } from './ui/royale/Celebrations';
+import { Profile } from './ui/royale/Profile';
 import { useUi } from './store/ui';
 import { Lobby } from './ui/Lobby';
 import { GameHUD } from './ui/GameHUD';
@@ -132,7 +133,8 @@ function Game() {
   }, [inRoom]);
 
   const screen = useUi((s) => s.screen);
-  const sceneMode = !room ? (screen === 'studio' || screen === 'shop' || screen === 'locker' || screen === 'profile' ? 'studio' : 'menu') : room.phase === 'LOBBY' ? 'lobby' : 'game';
+  // Home and the item / profile screens show my avatar on the pedestal; missions / achievements the menu world.
+  const sceneMode = !room ? (screen === 'missions' || screen === 'achievements' ? 'menu' : 'studio') : room.phase === 'LOBBY' ? 'lobby' : 'game';
 
   return (
     <>
@@ -145,6 +147,7 @@ function Game() {
         {!room && screen === 'locker' && <Locker />}
         {!room && screen === 'missions' && <Missions />}
         {!room && screen === 'achievements' && <Achievements />}
+        {!room && screen === 'profile' && <Profile />}
         {room && room.phase === 'LOBBY' && <Lobby />}
       </div>
       {room && room.phase !== 'LOBBY' && <GameHUD />}
