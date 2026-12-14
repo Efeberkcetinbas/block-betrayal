@@ -185,7 +185,7 @@ export function Lobby() {
         <div className="setting-row">
           <span>{t.roundTime}</span>
           <div className="ctl">
-            <select className="select" disabled={disabled} value={s.moveSeconds} onChange={(e) => update({ moveSeconds: Number(e.target.value) })}>
+            <select className="select" disabled={disabled} data-testid="set-move-seconds" value={s.moveSeconds} onChange={(e) => update({ moveSeconds: Number(e.target.value) })}>
               {MOVE_SECONDS_OPTIONS.map((v) => (
                 <option key={v} value={v}>
                   {v === 0 ? t.dynamic : `${v} ${t.seconds}`}

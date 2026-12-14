@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createRoom, holdKeys, isDestroyer, joinByCode, myPos, newPlayer, walkInward, waitMovement, type Player } from './helpers';
+import { createRoom, holdKeys, isDestroyer, joinByCode, myPos, newPlayer, recordTestIds, seenTestIds, walkInward, waitMovement, type Player } from './helpers';
 
 test.describe('real online multiplayer (independent browser contexts)', () => {
   test('two browsers play a secret real-time round: WASD movement, destroyer target, synchronized reveal', async ({ browser }) => {
@@ -17,6 +17,7 @@ test.describe('real online multiplayer (independent browser contexts)', () => {
     // Start positions of everyone are visible first, then the secret movement begins.
     await Promise.all([a, b].map((p) => expect(p.page.getByTestId('role-banner')).toBeVisible({ timeout: 30_000 })));
     await Promise.all([waitMovement(a), waitMovement(b)]);
+    await Promise.all([a, b].map(recordTestIds));
 
     const roles = [await isDestroyer(a), await isDestroyer(b)];
     expect(roles.filter(Boolean)).toHaveLength(1);
@@ -68,9 +69,13 @@ test.describe('real online multiplayer (independent browser contexts)', () => {
     await walkInward(destroyer, 400);
 
     // Time runs out → everyone is revealed at the same moment, then the block is destroyed.
-    await Promise.all([a, b].map((p) => expect(p.page.getByTestId('freeze-flash')).toBeVisible({ timeout: 20_000 })));
-    await Promise.all([a, b].map((p) => expect(p.page.getByTestId('reveal-flash')).toBeVisible({ timeout: 20_000 })));
-    await Promise.all([a, b].map((p) => expect(p.page.getByTestId('round-result')).toBeVisible({ timeout: 20_000 })));
+    // (FREEZE / REVEAL flashes are recorded in the page: polling can miss a 450 ms banner under load.)
+    await expect.poll(async () => (await Promise.all([a, b].map(seenTestIds))).every((s) => s.includes('freeze-flash') && s.includes('reveal-flash')), { timeout: 25_000 }).toBe(true);
+    for (const p of [a, b]) {
+      const s = await seenTestIds(p);
+      expect(s.indexOf('freeze-flash')).toBeLessThan(s.indexOf('reveal-flash'));
+    }
+    await expect.poll(async () => (await Promise.all([a, b].map(seenTestIds))).every((s) => s.includes('round-result')), { timeout: 20_000 }).toBe(true);
 
     // Security: the runner's browser never received the destroyer role, a target before destruction,
     // or anybody else's live position (live snapshots only ever describe the receiver).
@@ -131,6 +136,10 @@ test.describe('real online multiplayer (independent browser contexts)', () => {
     await expect(late.page.getByTestId('lobby')).toHaveCount(0);
 
     // Start the 10-player match: every browser reaches planning, exactly one destroyer.
+    // 20 s secret phase: ten software-rendered pages are checked one after another, which can take longer
+    // than the dynamic 12 s on a 2-core runner (the old flake: the phase ended before the last page was read).
+    await players[0].page.getByTestId('set-move-seconds').selectOption('20');
+    await expect(players[9].page.getByTestId('set-move-seconds')).toHaveValue('20', { timeout: 15_000 });
     await players[0].page.getByTestId('start-match').click();
     for (const p of players) await waitMovement(p);
     let destroyers = 0;

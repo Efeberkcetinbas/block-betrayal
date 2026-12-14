@@ -23,7 +23,7 @@ const rimMat = new THREE.MeshBasicMaterial({ color: '#ffd23f', transparent: true
 
 /** Where the avatar sits on screen for each out-of-room screen (fractions of the viewport) and how big. */
 export function framingFor(screen: string, w: number, h: number): { fx: number; fy: number; zoom: number } {
-  const narrow = w < 860;
+  const narrow = w <= 860 || h <= 560; // same breakpoints as the CSS (phones, also in landscape)
   if (screen === 'home' || screen === 'profile') {
     if (narrow && w > h) return { fx: 0.8, fy: 0.55, zoom: Math.min(h / 4.6, w / 6) }; // phone landscape: beside the menu
     if (narrow) return { fx: 0.5, fy: 0.24, zoom: Math.min(h / 8.5, w / 3.4) };

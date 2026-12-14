@@ -520,8 +520,9 @@ export const BATCH4: PersonalFxDef[] = [
     },
     create(ctx) {
       const a = ctx.actor;
-      const cols = ['#e53935', '#3d8bff', '#ffd23f', '#3ddc84', '#b46bff', '#ff9f1c'];
-      const blocks = Array.from({ length: 9 }, () => ctx.prop('toy_block', true));
+      const cols = ['#e53935', '#3d8bff', '#ffd23f'];
+      // Three primary toy colours, one material group each (3 materials, not 9).
+      const blocks = Array.from({ length: 9 }, (_, i) => ctx.prop('toy_block', `c${i % 3}`));
       const v = blocks.map((_, i) => ({ x: ((i % 3) - 1) * 0.16, y: 0.2 + Math.floor(i / 3) * 0.38, vx: ctx.rand.range(-1.4, 1.4), vz: ctx.rand.range(-1.4, 1.4), vy: ctx.rand.range(1, 2.4), c: cols[i % cols.length] }));
       return {
         update(t) {

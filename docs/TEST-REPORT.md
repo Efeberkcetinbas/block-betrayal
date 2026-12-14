@@ -2,6 +2,35 @@
 
 Run date: 2026-12-14 · Node 22 · Linux container (2 CPU cores, no GPU) · Chromium (Playwright, SwiftShader software WebGL).
 
+## Party Royale demo P2–P9 (cosmetics, shop, 80 effects, progression)
+
+Run date: 2026-12-15 · same machine (2 CPU cores, no GPU, SwiftShader). Bot / scripted browser tests are not player tests;
+software-rendered numbers are not GPU performance.
+
+| Step | Command | Result |
+| --- | --- | --- |
+| Typecheck | `npm run typecheck` | ✅ exit 0 |
+| Unit + integration | `npm test` (Vitest) | ✅ **305 / 305** (26 files; 159 before P2). In the first full run the 10-client cosmetics match exceeded its 90 s wait under load → wait raised to 200 s (match length is random), file rerun 2/2 ✅, full rerun 305/305 ✅ |
+| Production build | `npm run build` + `scripts/check-no-lab.mjs` | ✅, no Polish Lab code in the production bundle |
+| E2E full run | `npm run test:e2e` (32 tests, 3 opt-in profile tests skipped by design) | **26 / 29** on the full run. Fixed and rerun: both landscape-phone mobile tests (real bug: on a 915×412 phone the new home footer covered the Practice button → short-landscape layout), the 2-browser round test (FREEZE banner polled → recorded in-page, same fix as the reveal test). Reruns: mobile + multiplayer + UI specs 9/10, the remaining ten-browser test fixed (20 s secret phase; ten pages are read one after another), rerun ✅; Party Royale spec 5/5 ✅; Lab Party Royale test ✅ |
+| All 80 personal effects in the real game scene | e2e `lab › Party Royale tools` | ✅ 80/80 played on 3 dummies each, no page errors; also 5 dummies with 5 different effects on one row of breaking blocks |
+
+New coverage: demo save / migrations / corrupt data, repositories (atomic transactions, no negative balance, no double
+purchase), shop + bundles, catalog + loadout validation, server cosmetic validation with **10 real socket clients with
+10 different looks in one match** (plus invalid / malicious payloads), emotes (rate limit, phases), personal effects
+(lazy chunks, 80 distinct timelines + 80 distinct sound recipes, finite audio values, **material budget: a full
+concurrent budget of any effect never falls back**), motion tables, rewards (dedupe by server match key, caps, practice
+daily cap, levels paid once, quests claim once, achievements once, purchases), e2e: studio presets, corrupt save,
+in-match personal effects, shop purchase + reload, a bot match → reward screen → missions → achievements → profile.
+
+Bugs found and fixed during P6–P9: defeat music used a fractional scale index (NaN frequency → page error whenever you
+lost a match; pre-existing); `toy_blocks` (10 materials) and `wormhole` (6) could exhaust the pooled materials when
+several players used them → classic fall; re-keying avatars per match made React 19 + drei `<Html>` throw a
+`removeChild` error on the first rematch (pre-existing key) → avatars stay mounted and reset per match.
+
+Bundle (production, minified): `index` 571 KB (545 KB after P4), `three` 704 KB, `r3f` 432 KB; on demand: effect chunks
+10–23 KB each (4), Studio / Shop / Locker / Missions / Profile 4–8 KB each.
+
 ## Party Royale P1 — Block Brawl (2–10 players)
 
 | Step | Command | Result |

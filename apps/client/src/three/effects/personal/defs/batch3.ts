@@ -289,7 +289,7 @@ export const BATCH3: PersonalFxDef[] = [
     sound: play([{ tone: 400, slide: 1600, dur: 0.6, type: 'sine', vol: 0.06 }, { tone: 1600, slide: 60, dur: 0.8, at: 0.6, type: 'sawtooth', vol: 0.05 }, { noise: 1000, slide: 200, dur: 0.8, at: 0.6, vol: 0.2, q: 4 }]),
     create(ctx) {
       const a = ctx.actor;
-      const rings = [0, 1, 2, 3].map(() => ctx.prop('portal', true));
+      const rings = [0, 1, 2, 3].map((i) => ctx.prop('portal', i < 2 ? 'near' : 'far'));
       return {
         update(t) {
           // A tunnel of rings opens in front; the player is stretched and pulled through it.
@@ -297,7 +297,7 @@ export const BATCH3: PersonalFxDef[] = [
             const g = ease.out(seg(t, i * 0.08, 0.4 + i * 0.08)) * (1 - ease.in(seg(t, 1.4, 1.85)));
             place(r, ctx, 0, 0.8, 0.5 + i * 0.35, g * (1 - i * 0.15));
             r.rotation.set(Math.PI / 2, 0, t * (3 + i));
-            fade(r, 0.9 - i * 0.15);
+            fade(r, i < 2 ? 0.85 : 0.6);
           });
           const pull = ease.in(seg(t, 0.45, 1.3));
           a.root.position.z = ctx.z + pull * 1.7;

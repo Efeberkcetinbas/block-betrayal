@@ -132,6 +132,14 @@ every music state, world and player count, quality level, Reduced Motion/Flashin
 frame time + p95, draw calls, triangles, particles, debris, geometries, textures, shader programs, heap,
 dropped voices). **Cleanup check** plays an effect and verifies that nothing is left afterwards.
 
+**Party Royale tools** (same panel): +1,000 / +10,000 BC, +500 XP, set level, unlock all cosmetics, reset inventory,
+reset the whole demo save (local save only); dummy cosmetics (default / random / same effect / different effects,
+reroll; "You" wears your saved look, so the game scene doubles as a character + motion-style preview with the
+animation buttons); any of the 80 personal elimination effects on 1–9 dummies standing on breaking blocks
+(different effects at once); **test all 80** one after another (3 dummies each) with a per-effect report (played,
+classic fallback, max particles, errors; also `window.__bbLabFxCycle`); Final Showdown ×4 / local brawl ×3 with
+cosmetics; victory + emotes; live personal-effect stats next to FPS / draw calls.
+
 The Lab drives a *local fake room* through the real game scene; it has no transport and cannot send any
 command to a server. It is compiled into dev builds and into the automated test build
 (`VITE_POLISH_LAB=1`); the GitHub Pages workflow fails if any Lab code is found in the production bundle

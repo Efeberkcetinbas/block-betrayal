@@ -55,10 +55,17 @@ belirir, hedef blok parçalanır ve üstündeki herkes — ebe dahil — düşer
 | Türkçe / İngilizce arayüz, geçilebilir öğretici, Nasıl Oynanır | ✅ |
 | Özgün sentezlenmiş müzik ve efektler (Web Audio), ses seviyeleri, autoplay uyumlu | ✅ |
 | Rate limiting, Zod payload doğrulama, CORS, isim kontrolü, reconnect token, idempotent mesajlar | ✅ |
-| Vitest (142 test) + Playwright (21 E2E, bağımsız browser context'leri) + isteğe bağlı performans profili (`npm run profile`) | ✅ |
+| Vitest (305 test) + Playwright (29 E2E + 3 isteğe bağlı profil, bağımsız browser context'leri) + isteğe bağlı performans profili (`npm run profile`) | ✅ |
 | GitHub Actions: CI + GitHub Pages deploy · Render blueprint | ✅ |
+| **Party Royale demo** (veritabanısız, yalnızca bu tarayıcıda) → [docs/PARTY-ROYALE.md](docs/PARTY-ROYALE.md) | ✅ demo |
+| Avatar Studio: canlı 3D karakter, 22 slot (ten, saç, saç rengi, yüz, üst, alt, ayakkabı, şapka, gözlük, maske, sırt, kanat, 24 kostüm, yürüme/koşma/itme, iz, elenme efekti, zafer, emote, unvan, banner), 360° döndürme, ön izleme, presetler | ✅ |
+| Item Shop + Locker: kategori, arama, nadirlik, fiyat sıralama, günün ürünleri, paketler, favoriler, koleksiyonlar; **demo Block Coins** (başlangıç 10.000, gerçek para yok) | ✅ demo |
+| **80 kişisel elenme efekti** (8 koleksiyon × 10, her biri kendi animasyonu/parçacıkları/sesi; tembel yükleme) — 11 blok yıkım efektinden bağımsız | ✅ |
+| Kozmetikler multiplayer'da senkron; sunucu id/slot/kombinasyon/boyut doğrular (sahiplik veritabanısız doğrulanamaz) | ✅ test edildi |
+| XP, seviye ödülleri, günlük/haftalık görevler, 15 kademeli başarım, koleksiyon ödülleri, maç sonu coin/XP ekranı, kutlama animasyonları, öne çıkan anlar | ✅ demo |
+| Oyun tarzı ana menü (3D karakter, seviye, coin), profil (istatistik, rekor, geçmiş), lobide unvan/banner, davet paylaşımı, hızlı rövanş | ✅ |
 
-Hesap gerekmez; takma ad tarayıcıda saklanır. Lisanslı asset, ücretli API veya veritabanı kullanılmaz.
+Hesap gerekmez; takma ad ve demo profil (coin, ürünler, ilerleme) tarayıcıda saklanır. Lisanslı asset, ücretli API veya veritabanı kullanılmaz.
 
 ---
 
@@ -196,7 +203,7 @@ Ayrıntılar: [docs/SECURITY.md](docs/SECURITY.md).
 
 ## 🧪 Test sonuçları
 
-Son çalıştırma ([docs/TEST-REPORT.md](docs/TEST-REPORT.md)): **Vitest 142/142 ✅**, **Playwright 21/21 ✅**, production build ✅ (Polish Lab üretim paketinde yok).
+Son çalıştırma ([docs/TEST-REPORT.md](docs/TEST-REPORT.md)): **Vitest 305/305 ✅**, Playwright 29 test (+3 isteğe bağlı profil testi): tam koşuda 26/29, 3 hata düzeltilip yeniden koşuldu ✅ (ayrıntılar raporda), production build ✅ (Polish Lab üretim paketinde yok). Party Royale: 80 kişisel efektin hepsi gerçek oyun sahnesinde test edildi.
 Yeni kapsam: çok bloklu hedefleme (her yön, tam blok sayısı, 300 rastgele haritada >10 000 çift), Kenarlardan düşme (gerçek
 istemcilerle tahmin = sunucu), ağırlıklı ebe seçimi (100 000 seçim × 7 oyuncu sayısı), Mobil Kontroller 2.0 (iki telefon,
 çoklu dokunma ile hedefleme), Final Düellosu (birim + 4 gerçek istemciyle ağ testi: sınır, tekrar/eskimiş mesaj, yeniden

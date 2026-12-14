@@ -60,6 +60,27 @@ describe('personal elimination effects', () => {
     expect(recipes.size).toBe(80);
   });
 
+  it('every effect fits its material share: a full concurrent budget of the SAME effect never falls back to the classic fall', async () => {
+    await ensureFx(PERSONAL_FX_IDS);
+    const mute = audio.synth;
+    audio.synth = (() => undefined) as typeof audio.synth;
+    const failed: string[] = [];
+    for (const q of ['low', 'ultra'] as const) {
+      const m = new PersonalEffectManager(q, false);
+      for (const id of PERSONAL_FX_IDS) {
+        const n = PERSONAL_BUDGET[q];
+        let ok = 0;
+        for (let i = 0; i < n; i++) if (m.play({ key: `${q}:${id}:${i}`, id, look: look(id), color: '#3d8bff', x: i, z: 0, startAt: 0 })) ok++;
+        if (ok !== n) failed.push(`${q}:${id} ${ok}/${n}`);
+        run(m, PERSONAL_FX[id].duration + 0.4, 0);
+        expect(m.stats.active).toBe(0);
+      }
+      m.dispose();
+    }
+    audio.synth = mute;
+    expect(failed).toEqual([]);
+  });
+
   it('every sound recipe only contains finite numbers (any seed)', () => {
     const orig = audio.synth.bind(audio);
     const bad: string[] = [];

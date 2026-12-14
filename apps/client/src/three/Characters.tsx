@@ -157,13 +157,18 @@ function standingFn(holes: readonly string[], size: number) {
  * (others are not rendered and their positions are not even known); it follows the predicted state.
  * In every other phase avatars stand at their public positions.
  */
+const freshAnim = () => ({ facing: 0, turnVel: 0, stride: 0, amp: 0, speed: 0, lean: 0, bank: 0, lastSpeed: 0, fallStart: 0, lastPuff: 0, revealedRound: -1, frozenStride: 0, duelKey: '', dx: 0, dy: 0, presses: 0, jabAt: 0, panicAt: 0, vs: 1, fxKey: '', fxOn: false });
+
 export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPlayer; size: number; isMe: boolean; shadows: boolean }) {
   const refs = useRef<CharacterRefs>(emptyRefs());
   const group = useRef<THREE.Group>(null);
   const body = useRef<THREE.Group>(null);
   const tag = useRef<HTMLDivElement>(null);
   const blob = useRef<THREE.Mesh>(null);
-  const anim = useRef({ facing: 0, turnVel: 0, stride: 0, amp: 0, speed: 0, lean: 0, bank: 0, lastSpeed: 0, fallStart: 0, lastPuff: 0, revealedRound: -1, frozenStride: 0, duelKey: '', dx: 0, dy: 0, presses: 0, jabAt: 0, panicAt: 0, vs: 1, fxKey: '', fxOn: false });
+  const anim = useRef(freshAnim());
+  // Per-match state is reset when a new match starts (the avatar stays mounted: re-keying it per match
+  // unmounted + remounted the name tag's DOM root in one commit, which React 19 + drei <Html> can reject).
+  const seenMatch = useRef<number | null>(null);
   const seed = useMemo(() => Math.random() * 10, []);
   const lookKey = player.look?.join('|') ?? '';
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -176,6 +181,10 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
     const room = st.room;
     if (!g || !room || !player.position) return;
     const dt = Math.min(dtRaw, 0.05);
+    if (seenMatch.current !== room.matchId) {
+      if (seenMatch.current !== null) anim.current = { ...freshAnim(), facing: anim.current.facing };
+      seenMatch.current = room.matchId;
+    }
     const a = anim.current;
     const now = Date.now();
     const elapsed = now - st.phaseStartLocal;

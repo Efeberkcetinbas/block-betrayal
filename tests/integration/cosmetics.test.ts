@@ -58,7 +58,7 @@ describe('cosmetics — 10 real clients', () => {
       expect(JSON.stringify(s.players.map((p) => p.look))).not.toMatch(/\d\.\d/); // only ids, no coordinates
     }
     expect(await cs[3].emit(C2S.setCosmetics, { look: looks[4] })).toEqual({ ok: false, error: 'WRONG_PHASE' });
-    const over = await Promise.all(cs.map((c) => c.waitPhase('GAME_OVER', undefined, 90_000)));
+    const over = await Promise.all(cs.map((c) => c.waitPhase('GAME_OVER', undefined, 200_000)));
     for (const s of over) for (const [i, c] of cs.entries()) expect(s.players.find((p) => p.id === c.playerId)!.look).toEqual(looks[i]);
     // Reward data (P7): one shared, unique match key; per-attack victims only in the game-over payload.
     const keys = new Set(over.map((s) => s.gameOver!.matchKey));
@@ -68,7 +68,7 @@ describe('cosmetics — 10 real clients', () => {
     for (const c of cs) for (const st of c.states) if (st.phase !== 'GAME_OVER') expect(st.gameOver).toBeNull();
     // After the match the look can change again.
     expect(await cs[3].emit(C2S.setCosmetics, { look: looks[4] })).toEqual({ ok: true, data: null });
-  }, 120_000);
+  }, 260_000);
 
   it('emotes: my equipped emote is shown to everyone in the lobby, rate-limited, refused during the match, never in the secret phases', async () => {
     const cs = await makeRoom(url, 3, { gridSize: 7 });

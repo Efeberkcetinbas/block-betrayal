@@ -76,3 +76,23 @@ export async function walkInward(p: Player, ms = 600) {
   const keys = [x < c ? 'KeyD' : 'KeyA', y < c ? 'KeyS' : 'KeyW'];
   await holdKeys(p, keys, ms);
 }
+
+/**
+ * Records, in the page, every data-testid that gets added to the DOM (short flashes such as the 450 ms
+ * FREEZE banner can be stepped over by polling on a loaded machine). Read it back with `seenTestIds`.
+ */
+export async function recordTestIds(p: Player) {
+  await p.page.evaluate(() => {
+    const w = window as unknown as { __seen: string[] };
+    w.__seen = [];
+    const note = (n: Node) => {
+      if (!(n instanceof HTMLElement)) return;
+      for (const el of [n, ...n.querySelectorAll('[data-testid]')]) {
+        const id = (el as HTMLElement).dataset?.testid;
+        if (id && !w.__seen.includes(id)) w.__seen.push(id);
+      }
+    };
+    new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach(note))).observe(document.body, { childList: true, subtree: true });
+  });
+}
+export const seenTestIds = (p: Player) => p.page.evaluate(() => (window as unknown as { __seen: string[] }).__seen ?? []);

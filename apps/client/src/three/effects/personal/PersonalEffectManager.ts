@@ -49,8 +49,13 @@ export interface PCtx {
   flash: number;
   /** Quality-scaled count. */
   count(n: number, min?: number): number;
-  /** A voxel prop owned by this effect (pooled material shared by the effect's props unless `own`). */
-  prop(name: PropName, own?: boolean): THREE.Mesh;
+  /**
+   * A voxel prop owned by this effect. Material: the effect's shared pooled one by default; `true` = its own;
+   * a string = a named group shared by the props of that group (independent colour / fade per group).
+   * Budget: actor + props must stay within MATS_PER_EFFECT materials (tested), so a full concurrent budget
+   * never runs out of pooled materials.
+   */
+  prop(name: PropName, own?: boolean | string): THREE.Mesh;
 }
 
 export interface PersonalFxInstance {
@@ -79,6 +84,8 @@ interface Running {
 
 /** Max simultaneous personal effects per quality (beyond that the classic fall is used — visual only). */
 export const PERSONAL_BUDGET: Record<Quality, number> = { low: 4, medium: 6, high: 10, ultra: 12 };
+/** Pooled materials reserved per concurrent effect (actor + props). */
+export const MATS_PER_EFFECT = 5;
 
 export class PersonalEffectManager {
   readonly root = new THREE.Group();
@@ -105,7 +112,7 @@ export class PersonalEffectManager {
     this.debris = new DebrisSystem(Math.ceil(b.maxDebris * 0.6), shadows);
     this.root.add(this.glow.points, this.smoke.points, this.debris.group, this.rings.group);
     // Fixed material pool, created once (no material creation / shader compile mid-round).
-    for (let i = 0; i < this.maxConcurrent * 5; i++) {
+    for (let i = 0; i < this.maxConcurrent * MATS_PER_EFFECT; i++) {
       const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65, transparent: true });
       this.freeMats.push(m);
       this.allMats.push(m);
@@ -174,6 +181,7 @@ export class PersonalEffectManager {
     mats.push(actorMat);
     const owned: THREE.Object3D[] = [];
     let propMat: THREE.MeshStandardMaterial | null = null;
+    const groupMats = new Map<string, THREE.MeshStandardMaterial | null>();
     const actor = this.buildActor(o.look, o.color, actorMat);
     actor.root.position.set(o.x, 0, o.z);
     actor.root.rotation.y = o.rotY ?? 0;
@@ -198,7 +206,11 @@ export class PersonalEffectManager {
       count: (n, min = 1) => Math.max(min, Math.round(n * this.density)),
       prop: (name, own = false) => {
         // Props share one pooled material per effect (own = a separate one, for independent fading).
-        let m: THREE.MeshStandardMaterial | null = own ? this.takeMat() : (propMat ??= this.takeMat());
+        let m: THREE.MeshStandardMaterial | null;
+        if (typeof own === 'string') {
+          if (!groupMats.has(own)) groupMats.set(own, this.takeMat());
+          m = groupMats.get(own)!;
+        } else m = own ? this.takeMat() : (propMat ??= this.takeMat());
         if (m && !mats.includes(m)) mats.push(m);
         m ??= actorMat;
         const mesh = new THREE.Mesh(propGeometry(name), m);

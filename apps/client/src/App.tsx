@@ -7,18 +7,20 @@ import { sessionStore } from './net/socketTransport';
 import { audio } from './audio/AudioManager';
 import { GameScene } from './three/GameScene';
 import { MainMenu } from './ui/MainMenu';
-import { AvatarStudio } from './ui/royale/AvatarStudio';
-import { ItemShop } from './ui/royale/ItemShop';
-import { Locker } from './ui/royale/Locker';
-import { Achievements, Missions } from './ui/royale/Missions';
 import { Celebrations } from './ui/royale/Celebrations';
-import { Profile } from './ui/royale/Profile';
 import { useUi } from './store/ui';
 import { Lobby } from './ui/Lobby';
 import { GameHUD } from './ui/GameHUD';
 import { Btn, useTick } from './ui/common';
 
 // Dev-only Polish Lab: compiled out of production builds (LAB_ENABLED is a build-time constant).
+// Party Royale screens are loaded on demand (not part of the start bundle).
+const AvatarStudio = lazy(() => import('./ui/royale/AvatarStudio').then((m) => ({ default: m.AvatarStudio })));
+const ItemShop = lazy(() => import('./ui/royale/ItemShop').then((m) => ({ default: m.ItemShop })));
+const Locker = lazy(() => import('./ui/royale/Locker').then((m) => ({ default: m.Locker })));
+const Missions = lazy(() => import('./ui/royale/Missions').then((m) => ({ default: m.Missions })));
+const Achievements = lazy(() => import('./ui/royale/Missions').then((m) => ({ default: m.Achievements })));
+const Profile = lazy(() => import('./ui/royale/Profile').then((m) => ({ default: m.Profile })));
 const PolishLab = LAB_ENABLED ? lazy(() => import('./lab/PolishLab').then((m) => ({ default: m.PolishLab }))) : null;
 
 function Toasts() {
@@ -142,12 +144,14 @@ function Game() {
       <div className="vignette" />
       <div className="ui">
         {!room && screen === 'home' && <MainMenu inviteCode={sessionStore.get() ? null : inviteCode} />}
-        {!room && screen === 'studio' && <AvatarStudio />}
-        {!room && screen === 'shop' && <ItemShop />}
-        {!room && screen === 'locker' && <Locker />}
-        {!room && screen === 'missions' && <Missions />}
-        {!room && screen === 'achievements' && <Achievements />}
-        {!room && screen === 'profile' && <Profile />}
+        <Suspense fallback={null}>
+          {!room && screen === 'studio' && <AvatarStudio />}
+          {!room && screen === 'shop' && <ItemShop />}
+          {!room && screen === 'locker' && <Locker />}
+          {!room && screen === 'missions' && <Missions />}
+          {!room && screen === 'achievements' && <Achievements />}
+          {!room && screen === 'profile' && <Profile />}
+        </Suspense>
         {room && room.phase === 'LOBBY' && <Lobby />}
       </div>
       {room && room.phase !== 'LOBBY' && <GameHUD />}

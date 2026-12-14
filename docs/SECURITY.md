@@ -91,3 +91,18 @@ in public state), `rooms.test.ts` (10 clients), `rounds.test.ts` (attack shapes,
   never shows a target as set before the server acknowledges it; the server destroys exactly the accepted cells.
 - **Trails** are local presentation: no network traffic, only your own trail is drawn during the secret phase and every
   trail is cleared when it starts (others are not rendered then).
+
+## Party Royale (cosmetics, emotes, rewards)
+
+- `cosmetic:set {look: string[] ≤ 22}` (`.strict()`, id regex): the server keeps only ids that exist in the shared
+  catalog, are built (`ready`), fit their slot, respect slot compatibility (`validateLoadout`) — otherwise
+  `INVALID_COSMETIC`. Only in the lobby / after a match, never mid-match.
+- **Ownership is not verified** (no accounts / database): a player can wear any built item by editing the local
+  demo save. Cosmetics have no gameplay effect (same hitbox, speed, physics; motion styles are render offsets).
+- Secret phase: other players' avatars, trails, motion styles, sounds and personal effects are not rendered during
+  `MOVEMENT` / `FREEZE` (the existing rule); personal elimination effects play only for server-confirmed eliminations.
+- `player:emote {}`: lobby / game over only, 2.5 s rate limit, the server uses the emote of the validated look;
+  `emotes` is serialized only in those phases.
+- Rewards: the server adds `gameOver.matchKey` and per-attack victims (`destroyerHistory[].eliminated`) to the
+  game-over payload only (public after the match anyway). The client applies rewards once per key; this is a
+  local demo economy, not a secure one.

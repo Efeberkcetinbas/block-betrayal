@@ -287,3 +287,47 @@ test.describe('Polish Lab — destruction effects', () => {
     await p.close();
   });
 });
+
+test.describe('Polish Lab — Party Royale tools', () => {
+  test('demo economy tools, multi-player personal eliminations with different effects, and all 80 effects one by one in the real game scene', async ({ browser }) => {
+    test.setTimeout(900_000);
+    const p = await newPlayer(browser, 'LabRoyale', { viewport: { width: 1100, height: 700 } });
+    const errors: string[] = [];
+    p.page.on('pageerror', (e) => errors.push(String(e)));
+    await p.page.goto('./?lab');
+    await expect(p.page.getByTestId('lab-royale')).toBeVisible();
+    const save = () => p.page.evaluate(() => JSON.parse(localStorage.getItem('bb-demo-save')!));
+    const c0 = (await save()).wallet.coins;
+    await p.page.getByTestId('lab-coins').click();
+    await expect.poll(async () => (await save()).wallet.coins).toBe(c0 + 1000);
+    await p.page.getByTestId('lab-unlock-all').click();
+    await expect.poll(async () => Object.keys((await save()).inventory.owned).length).toBeGreaterThan(250);
+    await p.page.getByTestId('lab-reset-inv').click();
+    await expect.poll(async () => Object.keys((await save()).inventory.owned).length).toBe(0);
+
+    // 5 dummies on breaking blocks, each with a DIFFERENT personal effect: every one plays (or the classic
+    // fall when the quality budget is full) — never both, never none.
+    await p.page.getByTestId('lab-players').selectOption('10');
+    await p.page.getByTestId('lab-look-mixed').click();
+    const totals = () => p.page.evaluate(() => (window as unknown as { __bbPersonalFx: { total: number; classic: number } }).__bbPersonalFx);
+    const t0 = await totals();
+    await p.page.locator('select[aria-label="victims"]').selectOption('5');
+    await p.page.getByTestId('lab-multi-elim').click();
+    await expect.poll(async () => { const t = await totals(); return t.total - t0.total + (t.classic - t0.classic); }, { timeout: 15_000 }).toBe(5);
+    expect((await totals()).total - t0.total).toBeGreaterThanOrEqual(4); // medium/low budget ≥ 4
+
+    // All 80, one after another, 3 dummies each.
+    await p.page.getByTestId('lab-players').selectOption('4');
+    await p.page.getByTestId('lab-fx-cycle').click();
+    const res = p.page.getByTestId('lab-fx-cycle-result');
+    await expect(res).toHaveAttribute('data-done', '80', { timeout: 800_000 });
+    const rows = await p.page.evaluate(() => (window as unknown as { __bbLabFxCycle: { id: string; played: number; classic: number; errors: number; maxParticles: number }[] }).__bbLabFxCycle);
+    expect(rows.filter((r) => r.played !== 3 || r.errors > 0)).toEqual([]);
+    await expect(res).toHaveAttribute('data-bad', '0');
+    expect(rows).toHaveLength(80);
+    expect(new Set(rows.map((r) => r.id)).size).toBe(80);
+    expect(rows.every((r) => r.played === 3)).toBe(true);
+    expect(errors).toEqual([]);
+    await p.close();
+  });
+});

@@ -25,6 +25,7 @@ import { COLLAPSE_BREAK_AT } from '../three/Board';
 import { ShowdownHUD } from '../ui/ShowdownHUD';
 import { pushOnce } from '../game/showdownInput';
 import { startShowdownLab, stopShowdownLab, type ShowdownLabOptions } from './showdownLab';
+import { labLook, lookForLab, RoyaleLabPanel, stopRoyaleLab } from './royaleLab';
 import { runEdgeLab, simulateRoles, startTargetingLab, stopLabTools } from './labTools';
 import { TouchControls } from '../ui/TouchControls';
 import { ATTACK_TYPES, attackSize, pickPlacement, type AttackType } from '@bb/shared';
@@ -112,6 +113,7 @@ function baseRoom(mapId: MapId, players: number): PublicRoomState {
       position: SPOTS[i % SPOTS.length],
       lobbyReady: true,
       eliminatedRound: null,
+      look: lookForLab(i),
     })),
     aliveCount: players,
     attackType: 'single',
@@ -126,7 +128,7 @@ function baseRoom(mapId: MapId, players: number): PublicRoomState {
     reveal: null,
     destruction: null,
     gameOver: null,
-    matchId: 1,
+    matchId: labLook.run,
     brawls: [],
   };
 }
@@ -136,6 +138,7 @@ function clearTimers() {
   timers.splice(0).forEach(clearTimeout);
   stopShowdownLab();
   stopLabTools();
+  stopRoyaleLab();
 }
 
 function setPhase(room: PublicRoomState, phase: Phase, duration: number, patch: Partial<PublicRoomState> = {}) {
@@ -681,12 +684,25 @@ export function PolishLab() {
               <option key={m}>{m}</option>
             ))}
           </select>
-          <select value={players} onChange={(e) => setPlayers(Number(e.target.value))}>
-            {[2, 3, 4, 6].map((n) => (
+          <select value={players} onChange={(e) => setPlayers(Number(e.target.value))} data-testid="lab-players">
+            {[2, 3, 4, 6, 10].map((n) => (
               <option key={n}>{n}</option>
             ))}
           </select>
         </div>
+        <RoyaleLabPanel
+          makeRoom={() => baseRoom(mapId, players)}
+          reload={() => {
+            clearTimers();
+            labLook.run++;
+            setPhase(baseRoom(mapId, players), 'ROLE_ASSIGNMENT', 0);
+          }}
+          victory={() => playVictory()}
+          brawl={(n, local) => {
+            labLook.run++;
+            playShowdown({ fighters: n, local });
+          }}
+        />
         <label>Quality · accessibility</label>
         <div className="lab-grid">
           {(['low', 'medium', 'high', 'ultra'] as Quality[]).map((q) => (

@@ -436,7 +436,7 @@ function GameContent({ shadows, particleScale, quality }: { shadows: boolean; pa
         <DestructionEffects quality={quality} shadows={shadows} mapId={room.mapId} />
         <PersonalEffects quality={quality} shadows={shadows} />
         {visible.map((p) => (
-          <PlayerAvatar key={`${p.id}-${room.matchId}`} player={p} size={size} isMe={p.id === playerId} shadows={shadows} />
+          <PlayerAvatar key={p.id} player={p} size={size} isMe={p.id === playerId} shadows={shadows} />
         ))}
         <TargetOverlay size={size} />
         <VictoryFx size={size} />
