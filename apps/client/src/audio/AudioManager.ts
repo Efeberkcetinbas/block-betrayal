@@ -78,6 +78,14 @@ interface NoiseOpts {
   priority?: number;
 }
 
+/**
+ * One step of a procedural sound recipe (personal elimination effects, cosmetics). `tone` = oscillator
+ * frequency (Hz), `noise` = filtered noise centre frequency. `at` = seconds after the start.
+ */
+export type SynthStep =
+  | { tone: number; dur: number; at?: number; type?: OscillatorType; slide?: number; vol?: number; attack?: number; detune?: number }
+  | { noise: number; dur: number; at?: number; slide?: number; q?: number; vol?: number; filter?: BiquadFilterType; attack?: number };
+
 const MAX_VOICES = 48;
 
 class AudioManager {
@@ -245,6 +253,16 @@ class AudioManager {
     this.route(g, o.bus ?? 'destruction', o.reverb);
     src.start(t, Math.random());
     src.stop(t + dur + 0.05);
+  }
+
+  /** Plays a procedural recipe on the character bus (priority 1: dropped first when voices run out). */
+  synth(steps: readonly SynthStep[], gain = 1) {
+    if (!this.ctx) return;
+    this.stats.effectSounds++;
+    for (const st of steps) {
+      if ('tone' in st) this.tone(st.tone, st.dur, { at: st.at, type: st.type ?? 'triangle', slideTo: st.slide, vol: (st.vol ?? 0.16) * gain, attack: st.attack, detune: st.detune, bus: 'character', reverb: 0.15, priority: 1 });
+      else this.noiseBurst(st.dur, { freq: st.noise, at: st.at, slideTo: st.slide, q: st.q, vol: (st.vol ?? 0.3) * gain, type: st.filter, attack: st.attack, bus: 'character', reverb: 0.15, priority: 1 });
+    }
   }
 
   /** Briefly lowers the music under a big moment so nothing drowns. */

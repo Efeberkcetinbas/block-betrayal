@@ -11,6 +11,7 @@ import { COLLAPSE_BREAK_AT } from './Board';
 import { cellToWorld } from './coords';
 import { effectRuntime } from './effects/DestructionEffects';
 import { pressFeedback } from '../game/showdownInput';
+import { personalFx } from './effects/personal/runtime';
 
 /*
  * Characters: 5 draw calls each (+2 with wings): merged torso with vertex colours + 4 animated limbs,
@@ -159,7 +160,7 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
   const body = useRef<THREE.Group>(null);
   const tag = useRef<HTMLDivElement>(null);
   const blob = useRef<THREE.Mesh>(null);
-  const anim = useRef({ facing: 0, turnVel: 0, stride: 0, amp: 0, speed: 0, lean: 0, bank: 0, lastSpeed: 0, fallStart: 0, lastPuff: 0, revealedRound: -1, frozenStride: 0, duelKey: '', dx: 0, dy: 0, presses: 0, jabAt: 0, panicAt: 0, vs: 1 });
+  const anim = useRef({ facing: 0, turnVel: 0, stride: 0, amp: 0, speed: 0, lean: 0, bank: 0, lastSpeed: 0, fallStart: 0, lastPuff: 0, revealedRound: -1, frozenStride: 0, duelKey: '', dx: 0, dy: 0, presses: 0, jabAt: 0, panicAt: 0, vs: 1, fxKey: '', fxOn: false });
   const seed = useMemo(() => Math.random() * 10, []);
   const lookKey = player.look?.join('|') ?? '';
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -315,6 +316,18 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
         effectRuntime.manager?.puff(fx, fz, '#cbbfae', 2);
       }
     }
+    // Personal elimination effect: only for SERVER-CONFIRMED eliminations (attack break, reveal of a fall,
+    // brawl / showdown out) — never for my own local prediction during the secret movement. The effect draws
+    // its own copy of the character; the normal avatar is hidden while it plays. Budget full → classic fall.
+    const confirmed = fallT >= 0 && !live && !(isMe && animPreview.active);
+    if (confirmed && look?.elimFx && personalFx.has(look.elimFx)) {
+      const key = `${room.matchId}:${room.round}:${player.id}`;
+      if (a.fxKey !== key) {
+        a.fxKey = key;
+        const [wx, , wz] = cellToWorld([px, py], size);
+        a.fxOn = personalFx.play({ key, id: look.elimFx, look, color: player.color, x: wx, z: wz, rotY: a.facing, startAt: performance.now() - Math.max(0, fallT) * 1000 });
+      }
+    } else if (fallT < 0) a.fxOn = false;
     if (fallT >= 0) pose = 'fall';
     const victory =
       (room.phase === 'GAME_OVER' && room.gameOver?.winnerId === player.id) || (room.phase === 'FINAL_RESULT' && !!br?.result?.winnerId && br.result.winnerId === player.id && elapsed > 600);
@@ -406,7 +419,7 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
     }
     // Someone who already fell during the reveal stays gone for the rest of the round.
     const goneEarly = room.phase !== 'REVEAL' && room.phase !== 'MOVEMENT' && room.phase !== 'FREEZE' && !!room.reveal?.fellDuringMove.includes(player.id);
-    g.visible = y > -14 && !goneEarly;
+    g.visible = y > -14 && !goneEarly && !(a.fxOn && fallT >= 0);
     // Crowded brawls (5+): only my own name tag above the block — the HUD lists every fighter.
     const crowded = !!br && br.fighters.length > 4 && !isMe;
     if (tag.current) tag.current.style.opacity = fallT > 0.25 || !g.visible || crowded ? '0' : String(showK);

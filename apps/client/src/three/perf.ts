@@ -27,7 +27,7 @@ let head = 0;
 let filled = 0;
 let last = 0;
 
-export const perfCounters = { particles: 0, effects: 0 };
+export const perfCounters = { particles: 0, effects: 0, personalParticles: 0, personalEffects: 0 };
 
 export const perf: PerfSnapshot = {
   fps: 0,

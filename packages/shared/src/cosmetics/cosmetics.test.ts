@@ -125,7 +125,7 @@ describe('engine: cosmetic:set', () => {
     expect(last().players.find((p) => p.id === 'h0')!.look).toEqual(ninja);
     expect(e.setCosmetics('h0', ['costume.shadow_ninja', 'top.tee'])).toBe('INVALID_COSMETIC'); // incompatible (and top required w/o costume)
     expect(e.setCosmetics('h0', ['hat.cap', 'hat.crown'])).toBe('INVALID_COSMETIC');
-    expect(e.setCosmetics('h0', [...ninja, 'elimFx.fire_soul'].filter((x) => !x.startsWith('elimFx.classic')))).toBe('INVALID_COSMETIC'); // not built yet
+    expect(e.setCosmetics('h0', [...ninja, 'elimFx.lava_melt'].filter((x) => !x.startsWith('elimFx.classic')))).toBe('INVALID_COSMETIC'); // not built yet
     expect(e.setCosmetics('nobody', ninja)).toBe('NOT_IN_ROOM');
     expect(last().players.find((p) => p.id === 'h0')!.look).toEqual(ninja);
   });

@@ -17,6 +17,7 @@ import { Environment } from './Environment';
 import { TargetOverlay } from './TargetOverlay';
 import { perf, sampleFrame } from './perf';
 import { StudioContent } from './Studio';
+import { PersonalEffects } from './effects/personal/PersonalEffects';
 
 export type SceneMode = 'menu' | 'studio' | 'lobby' | 'game';
 
@@ -425,6 +426,7 @@ function GameContent({ shadows, particleScale, quality }: { shadows: boolean; pa
           onCellHover={targeting ? setHover : undefined}
         />
         <DestructionEffects quality={quality} shadows={shadows} mapId={room.mapId} />
+        <PersonalEffects quality={quality} shadows={shadows} />
         {visible.map((p) => (
           <PlayerAvatar key={`${p.id}-${room.matchId}`} player={p} size={size} isMe={p.id === playerId} shadows={shadows} />
         ))}

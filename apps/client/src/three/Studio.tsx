@@ -8,6 +8,8 @@ import { animateLimbs, CharacterModel, type CharacterRefs, type Pose } from './C
 import { Environment } from './Environment';
 import { motionFor } from '../cosmetics/motion';
 import { personalFx } from './effects/personal/runtime';
+import { PersonalEffects } from './effects/personal/PersonalEffects';
+import { useSettings } from '../store/settings';
 
 /**
  * Avatar Studio / Shop / Locker preview: one character on a pedestal, rotatable 360°, playing the
@@ -138,6 +140,7 @@ export function StudioContent({ shadows }: { shadows: boolean }) {
   const saved = useProfile((s) => s.loadout);
   const look = preview ?? saved;
   const world = MAP_IDS[0];
+  const quality = useSettings((s) => s.quality);
   const pedGeo = useMemo(() => new THREE.CylinderGeometry(0.95, 1.05, 0.5, 28), []);
   const topGeo = useMemo(() => new THREE.CylinderGeometry(0.96, 0.96, 0.08, 28), []);
   const rimGeo = useMemo(() => new THREE.TorusGeometry(1.0, 0.025, 6, 48).rotateX(Math.PI / 2), []);
@@ -150,6 +153,7 @@ export function StudioContent({ shadows }: { shadows: boolean }) {
       <mesh geometry={topGeo} material={pedestalTop} position={[0, -0.04, 0]} receiveShadow />
       <mesh geometry={rimGeo} material={rimMat} position={[0, 0.01, 0]} />
       <StudioAvatar look={look} />
+      <PersonalEffects quality={quality} shadows={shadows} />
     </>
   );
 }

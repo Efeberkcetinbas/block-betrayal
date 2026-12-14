@@ -502,7 +502,8 @@ export const BUILT: Partial<Record<Slot, true | string[]>> = {
   run: ['default'],
   push: ['default'],
   trail: ['world'],
-  elimFx: ['classic_fall'],
+  // P4 — personal elimination effects (first 24: 3 per collection)
+  elimFx: ['classic_fall', 'fire_soul', 'ice_shatter', 'tornado', 'black_hole', 'alien_abduction', 'supernova', 'banana_slip', 'chicken_escape', 'rubber_duck', 'pixel_death', 'glitch_delete', 'error_404', 'butterfly_escape', 'ghost_soul', 'flower_bloom', 'golden_statue', 'jackpot', 'money_shower', 'comic_boom', 'bubble_prison', 'confetti_party', 'time_rewind', 'gravity_reverse', 'origami_fold'],
   victory: ['cheer'],
   emote: ['wave'],
 };
