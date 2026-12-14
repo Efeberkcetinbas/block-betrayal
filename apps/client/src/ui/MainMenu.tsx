@@ -80,9 +80,17 @@ export function MainMenu({ inviteCode }: { inviteCode: string | null }) {
         <Btn variant="green" onClick={requireName(() => setModal('practice'))} data-testid="btn-practice">
           🤖 {t.practice}
         </Btn>
-        <Btn variant="blue" onClick={() => useUi.getState().go('studio')} data-testid="btn-studio">
-          🧍 AVATAR STUDIO
-        </Btn>
+        <div className="row">
+          <Btn variant="blue" onClick={() => useUi.getState().go('studio')} data-testid="btn-studio">
+            🧍 STUDIO
+          </Btn>
+          <Btn variant="orange" onClick={() => useUi.getState().go('shop')} data-testid="btn-shop">
+            🛒 SHOP
+          </Btn>
+          <Btn variant="green" onClick={() => useUi.getState().go('locker')} data-testid="btn-locker">
+            🎒 LOCKER
+          </Btn>
+        </div>
         <div className="row">
           <Btn variant="ghost" size="small" onClick={() => setModal('howto')}>
             ❓ {t.howToPlay}

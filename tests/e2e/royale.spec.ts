@@ -73,4 +73,42 @@ test.describe('Party Royale', () => {
     expect(errors).toEqual([]);
     await p.close();
   });
+
+  test('Item Shop: buy with demo coins (confirm), balance drops, equip, cannot buy twice, survives reload; Locker shows it', async ({ browser }) => {
+    const p = await newPlayer(browser, 'Shopper');
+    const errors: string[] = [];
+    p.page.on('pageerror', (e) => errors.push(String(e)));
+    await p.page.getByTestId('btn-shop').click();
+    await expect(p.page.getByTestId('item-shop')).toBeVisible();
+    await p.page.getByTestId('cat-costumes').click();
+    const tile = p.page.locator('[data-testid="shop-grid"] [data-id="costume.zombie"]');
+    await tile.click();
+    const price = Number((await p.page.getByTestId('shop-buy').textContent())!.replace(/[^0-9]/g, ''));
+    expect(price).toBeGreaterThan(0);
+    await p.page.getByTestId('shop-buy').click();
+    await expect(p.page.getByTestId('confirm-buy')).toBeVisible();
+    await p.page.getByTestId('confirm-buy-ok').click();
+    await expect(p.page.getByTestId('coins').first()).toHaveAttribute('data-coins', String(10_000 - price));
+    await expect(p.page.getByTestId('shop-buy')).toHaveCount(0); // owned → no buy button any more
+    await p.page.getByTestId('shop-equip').click();
+    await expect(tile).toHaveAttribute('data-state', 'equipped');
+    // Search + rarity filter work.
+    await p.page.getByTestId('cat-effects').click();
+    await p.page.getByTestId('shop-search').fill('black');
+    await expect(p.page.locator('[data-testid="shop-grid"] [data-testid="item-tile"]')).toHaveCount(1);
+    await p.page.getByTestId('shop-search').fill('');
+    await p.page.getByTestId('shop-rarity').selectOption('mythic');
+    for (const t of await p.page.locator('[data-testid="shop-grid"] [data-testid="item-tile"]').all()) await expect(t).toHaveClass(/r-mythic/);
+    // Reload: still owned + equipped, balance kept.
+    await p.page.reload();
+    await p.page.getByTestId('btn-locker').click();
+    await expect(p.page.getByTestId('coins').first()).toHaveAttribute('data-coins', String(10_000 - price));
+    await p.page.getByTestId('locker-slot-costume').click();
+    await expect(p.page.locator('[data-testid="locker-grid"] [data-id="costume.zombie"]')).toHaveAttribute('data-state', 'equipped');
+    const save = await p.page.evaluate(() => JSON.parse(localStorage.getItem('bb-demo-save')!));
+    expect(save.wallet.coins).toBe(10_000 - price);
+    expect(save.cosmetics.loadout.costume).toBe('costume.zombie');
+    expect(errors).toEqual([]);
+    await p.close();
+  });
 });

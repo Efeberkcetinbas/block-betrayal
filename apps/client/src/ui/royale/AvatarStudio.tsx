@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CATALOG, equip, itemById, REQUIRED_SLOTS, type Loadout, type Slot } from '@bb/shared';
-import { data } from '../../data';
+import { CATALOG, equip, itemById, purchasable, REQUIRED_SLOTS, type Loadout, type Slot } from '@bb/shared';
+import { data, shop } from '../../data';
 import { useProfile } from '../../store/profile';
 import { useUi } from '../../store/ui';
 import { useGame } from '../../store/game';
@@ -26,6 +26,8 @@ export function AvatarStudio() {
   const [selected, setSelected] = useState<string | null>(null);
   const [presetName, setPresetName] = useState('');
   const lang = useSettings((s) => s.lang);
+  const coins = useProfile((s) => s.coins);
+  const [armed, setArmed] = useState<string | null>(null);
 
   useEffect(() => {
     useUi.getState().setPreview({ ...useProfile.getState().loadout });
@@ -86,6 +88,37 @@ export function AvatarStudio() {
             <b>{sel.name}</b> <RarityTag item={sel} />
             {sel.desc && <p>{lang === 'tr' ? sel.desc.tr : sel.desc.en}</p>}
             {sel.unlock && !owned(sel.id) && <p className="earn">🔒 {unlockText(sel, t)}</p>}
+            {purchasable(sel) && !owned(sel.id) && (
+              <div className="detail-actions">
+                {armed !== sel.id ? (
+                  <button className="btn small orange" disabled={coins < sel.price} onClick={() => setArmed(sel.id)} data-testid="studio-buy">
+                    <i className="coin" />
+                    {sel.price.toLocaleString()}
+                  </button>
+                ) : (
+                  <>
+                    <span>{t.confirmBuy(sel.name)}</span>
+                    <button
+                      className="btn small green"
+                      data-testid="studio-buy-ok"
+                      onClick={async () => {
+                        const r = await shop.buy(sel.id);
+                        setArmed(null);
+                        if (r.ok) {
+                          audio.play('victory');
+                          useGame.getState().toast(t.bought(sel.name), 'success');
+                        } else useGame.getState().toast(r.error === 'INSUFFICIENT_FUNDS' ? t.notEnough : r.error, 'error');
+                      }}
+                    >
+                      {t.buy}
+                    </button>
+                    <button className="btn small ghost" onClick={() => setArmed(null)}>
+                      {t.cancel}
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
             {sel.blocks?.length ? (
               <p className="blocks">
                 {t.blocks}: {sel.blocks.map((b) => t.slots[b]).join(', ')}

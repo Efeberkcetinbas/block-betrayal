@@ -160,3 +160,72 @@ describe('catalog + economy config', () => {
     expect(a.profile.id).not.toBe(b.profile.id);
   });
 });
+
+import { BUNDLES, bundlePrice, CATALOG as CAT, itemById as byId, purchasable } from '@bb/shared';
+import { createShop } from './services';
+
+describe('demo shop: purchase rules', () => {
+  const sellable = CAT.filter(purchasable);
+  it('buy: price from the catalog, balance drops, item owned, cannot buy twice, no negative balance', async () => {
+    const { d } = layer();
+    const shop = createShop(d);
+    const item = sellable.find((x) => x.rarity === 'epic')!;
+    const r = await shop.buy(item.id);
+    expect(r).toMatchObject({ ok: true, price: item.price, granted: [item.id] });
+    expect(await d.wallet.balance()).toBe(ECONOMY.startCoins - item.price);
+    expect(await d.inventory.has(item.id)).toBe(true);
+    expect(await shop.buy(item.id)).toEqual({ ok: false, error: 'OWNED' });
+    expect(await d.wallet.balance()).toBe(ECONOMY.startCoins - item.price);
+    // Spend everything we can, then one more must fail without going negative.
+    for (const x of sellable) await shop.buy(x.id);
+    const left = await d.wallet.balance();
+    expect(left).toBeGreaterThanOrEqual(0);
+    const cheapestUnowned = sellable.filter((x) => !(x.id in d.tx.snapshot().inventory.owned)).sort((a, b) => a.price - b.price)[0];
+    if (cheapestUnowned) expect(await shop.buy(cheapestUnowned.id)).toEqual({ ok: false, error: 'INSUFFICIENT_FUNDS' });
+    expect(await d.wallet.balance()).toBe(left);
+  });
+
+  it('free, earned-only, unbuilt and unknown items are not for sale', async () => {
+    const { d } = layer();
+    const shop = createShop(d);
+    expect(await shop.buy(CAT.find((x) => x.free)!.id)).toEqual({ ok: false, error: 'NOT_FOR_SALE' });
+    expect(await shop.buy(CAT.find((x) => x.unlock)!.id)).toEqual({ ok: false, error: 'NOT_FOR_SALE' });
+    expect(await shop.buy(CAT.find((x) => !x.ready)!.id)).toEqual({ ok: false, error: 'NOT_FOR_SALE' });
+    expect(await shop.buy('hat.nope')).toEqual({ ok: false, error: 'UNKNOWN' });
+    expect(await d.wallet.balance()).toBe(ECONOMY.startCoins);
+  });
+
+  it('two purchases fired at the same time cannot double-spend or double-grant', async () => {
+    const { d } = layer();
+    const shop = createShop(d);
+    const item = sellable.find((x) => x.rarity === 'rare')!;
+    const rs = await Promise.all([shop.buy(item.id), shop.buy(item.id), shop.buy(item.id)]);
+    expect(rs.filter((r) => r.ok)).toHaveLength(1);
+    expect(await d.wallet.balance()).toBe(ECONOMY.startCoins - item.price);
+  });
+
+  it('bundles: discounted price of what you do not own, grants only those, then not buyable again', async () => {
+    const { d } = layer();
+    const shop = createShop(d);
+    const b = BUNDLES.find((x) => x.items.every((id) => byId(id)?.ready));
+    if (!b) return; // no fully built bundle yet
+    const first = b.items.find((id) => purchasable(byId(id)!))!;
+    await shop.buy(first);
+    const before = await d.wallet.balance();
+    const price = bundlePrice(b, (id) => id in d.tx.snapshot().inventory.owned);
+    const r = await shop.buyBundle(b.id);
+    expect(r).toMatchObject({ ok: true, price });
+    if (r.ok) expect(r.granted).not.toContain(first);
+    expect(await d.wallet.balance()).toBe(before - price);
+    expect(await shop.buyBundle(b.id)).toEqual({ ok: false, error: 'OWNED' });
+  });
+
+  it('equip only keeps owned / free items in the saved look', async () => {
+    const { d } = layer();
+    const shop = createShop(d);
+    const hat = sellable.find((x) => x.slot === 'hat')!;
+    expect((await shop.equip('hat', hat.id)).hat).toBeNull(); // not owned
+    await shop.buy(hat.id);
+    expect((await shop.equip('hat', hat.id)).hat).toBe(hat.id);
+  });
+});

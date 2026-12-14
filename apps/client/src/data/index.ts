@@ -1,4 +1,5 @@
 import { createLocalDataLayer } from './repositories';
+import { createShop } from './services';
 import { LocalStorageStore } from './storage';
 
 /**
@@ -6,4 +7,5 @@ import { LocalStorageStore } from './storage';
  * implementation later means providing another `DataLayer` here — the UI does not change.
  */
 export const data = createLocalDataLayer(new LocalStorageStore());
+export const shop = createShop(data);
 export type { DataLayer } from './repositories';

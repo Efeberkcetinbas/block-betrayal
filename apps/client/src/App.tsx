@@ -8,6 +8,8 @@ import { audio } from './audio/AudioManager';
 import { GameScene } from './three/GameScene';
 import { MainMenu } from './ui/MainMenu';
 import { AvatarStudio } from './ui/royale/AvatarStudio';
+import { ItemShop } from './ui/royale/ItemShop';
+import { Locker } from './ui/royale/Locker';
 import { useUi } from './store/ui';
 import { Lobby } from './ui/Lobby';
 import { GameHUD } from './ui/GameHUD';
@@ -137,6 +139,8 @@ function Game() {
       <div className="ui">
         {!room && screen === 'home' && <MainMenu inviteCode={sessionStore.get() ? null : inviteCode} />}
         {!room && screen === 'studio' && <AvatarStudio />}
+        {!room && screen === 'shop' && <ItemShop />}
+        {!room && screen === 'locker' && <Locker />}
         {room && room.phase === 'LOBBY' && <Lobby />}
       </div>
       {room && room.phase !== 'LOBBY' && <GameHUD />}
