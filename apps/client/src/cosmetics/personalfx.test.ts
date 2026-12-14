@@ -60,6 +60,23 @@ describe('personal elimination effects', () => {
     expect(recipes.size).toBe(80);
   });
 
+  it('every sound recipe only contains finite numbers (any seed)', () => {
+    const orig = audio.synth.bind(audio);
+    const bad: string[] = [];
+    let cur = '';
+    audio.synth = ((steps: Record<string, unknown>[], gain = 1) => {
+      if (!Number.isFinite(gain)) bad.push(`${cur}.gain`);
+      for (const st of steps) for (const [k, v] of Object.entries(st)) if (typeof v !== 'string' && !(typeof v === 'number' && Number.isFinite(v)) && v !== undefined) bad.push(`${cur}.${k}=${String(v)}`);
+    }) as unknown as typeof audio.synth;
+    for (const id of PERSONAL_FX_IDS)
+      for (let seed = 1; seed <= 25; seed++) {
+        cur = id;
+        PERSONAL_FX[id].sound({ rand: seeded(seed) } as unknown as Parameters<(typeof PERSONAL_FX)[string]['sound']>[0]);
+      }
+    audio.synth = orig;
+    expect([...new Set(bad)]).toEqual([]);
+  });
+
   it.each(PERSONAL_FX_IDS)('%s plays start to finish, then releases everything it owned', (id) => {
     const m = new PersonalEffectManager('high', false);
     const before = m.root.children.length;

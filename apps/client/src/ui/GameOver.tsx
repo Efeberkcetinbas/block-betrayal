@@ -3,6 +3,8 @@ import { useT } from '../i18n';
 import { useGame } from '../store/game';
 import { EmoteButton } from './royale/EmoteButton';
 import { Btn } from './common';
+import { MatchRewards } from './royale/MatchRewards';
+import { Highlights } from './royale/Highlights';
 
 const fmt = (ms: number) => {
   const sec = Math.max(0, Math.round(ms / 1000));
@@ -43,6 +45,8 @@ export function GameOver() {
               .join(' – ')}
           </div>
         )}
+        <Highlights />
+        <MatchRewards />
         <div className="go-grid">
           <div>
             <h3>{t.ranking}</h3>

@@ -144,6 +144,8 @@ export interface DestroyerHistoryEntry {
   attackType: AttackType;
   targets: Cell[];
   autoTarget: boolean;
+  /** Players this attack eliminated (filled when the round resolves; public at GAME_OVER only). */
+  eliminated?: string[];
 }
 
 export type BrawlOutReason = 'push' | 'weakest' | 'tiebreak' | 'random' | 'time' | 'forfeit';
@@ -172,6 +174,8 @@ export interface BrawlState {
 }
 
 export interface GameOverData {
+  /** Unique id of this finished match (reward dedupe). */
+  matchKey?: string;
   winnerId: string | null;
   draw: boolean;
   /** Present when the match was decided (or drawn) by the Final Showdown. */

@@ -737,7 +737,11 @@ export class GameEngine {
     const ds = this.stats.get(cur.destroyerId);
     if (ds) {
       ds.blocksDestroyed += destruction.targets.length;
-      ds.eliminationsCaused += destruction.eliminated.filter((id) => id !== cur.destroyerId).length;
+      const victims = destruction.eliminated.filter((id) => id !== cur.destroyerId);
+      ds.eliminationsCaused += victims.length;
+      // Public only at GAME_OVER (with the rest of the destroyer history): who this attack eliminated.
+      const h = this.destroyerHistory.find((x) => x.round === cur.round && x.playerId === cur.destroyerId);
+      if (h) h.eliminated = victims;
       if (destruction.eliminated.includes(cur.destroyerId)) ds.selfHits++;
     }
     for (const id of this.aliveIds()) {
@@ -982,6 +986,7 @@ export class GameEngine {
     });
     this.gameOver = {
       // Unique per finished match (rewards are processed once per key — never twice for the same match).
+      matchKey: `${this.code}-${this.matchId}-${this.matchStartedAt ?? 0}-${this.fxRng(1e9).toString(36)}`,
       winnerId: winner?.id ?? null,
       draw: !winner,
       rounds: this.round,

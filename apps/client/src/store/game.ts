@@ -1,3 +1,4 @@
+import { processGameOver } from './rewards';
 import { create } from 'zustand';
 import {
   loadoutIds,
@@ -166,6 +167,7 @@ export const useGame = create<GameState>((set, get) => {
       if (phaseChanged) onPhase(prev, s);
       syncMovement();
       syncCosmetics();
+      processGameOver(s, get().playerId, get().mode === 'practice');
       if (s.emotes?.length) {
         const cur = get().emotes;
         const next = { ...cur };

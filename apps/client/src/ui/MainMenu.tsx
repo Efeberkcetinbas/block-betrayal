@@ -1,3 +1,4 @@
+import { useRT } from './royale/text';
 import { useEffect, useState } from 'react';
 import { sanitizeName } from '@bb/shared';
 import { useT } from '../i18n';
@@ -21,6 +22,7 @@ const Word = ({ text, cls }: { text: string; cls: string }) => (
 
 export function MainMenu({ inviteCode }: { inviteCode: string | null }) {
   const t = useT();
+  const rt = useRT();
   const name = useSettings((s) => s.name);
   const lang = useSettings((s) => s.lang);
   const tutorialSeen = useSettings((s) => s.tutorialSeen);
@@ -89,6 +91,14 @@ export function MainMenu({ inviteCode }: { inviteCode: string | null }) {
           </Btn>
           <Btn variant="green" onClick={() => useUi.getState().go('locker')} data-testid="btn-locker">
             🎒 LOCKER
+          </Btn>
+        </div>
+        <div className="row">
+          <Btn variant="ghost" size="small" onClick={() => useUi.getState().go('missions')} data-testid="btn-missions">
+            🎯 {rt.missions}
+          </Btn>
+          <Btn variant="ghost" size="small" onClick={() => useUi.getState().go('achievements')} data-testid="btn-achievements">
+            🏆 {rt.achievements}
           </Btn>
         </div>
         <div className="row">

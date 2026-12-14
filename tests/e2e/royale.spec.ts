@@ -111,4 +111,40 @@ test.describe('Party Royale', () => {
     expect(errors).toEqual([]);
     await p.close();
   });
+
+  test('match rewards: a finished bot match pays reduced demo coins + XP once, shows the reward screen and advances missions', async ({ browser }) => {
+    test.setTimeout(600_000);
+    const p = await newPlayer(browser, 'Rewarded');
+    const errors: string[] = [];
+    p.page.on('pageerror', (e) => errors.push(String(e)));
+    expect((await p.page.evaluate(() => JSON.parse(localStorage.getItem('bb-demo-save')!))).wallet.coins).toBe(10000);
+    await p.page.getByTestId('btn-practice').click();
+    await p.page.getByTestId('practice-bots').fill('1');
+    await p.page.getByTestId('practice-start').click();
+    await expect(p.page.getByTestId('game-over')).toBeVisible({ timeout: 540_000 });
+    const panel = p.page.getByTestId('match-rewards');
+    await expect(panel).toBeVisible({ timeout: 10_000 });
+    const coins = Number(await panel.getAttribute('data-coins'));
+    const xp = Number(await panel.getAttribute('data-xp'));
+    expect(xp).toBeGreaterThan(0);
+    await expect(p.page.getByTestId('celebration').first()).toBeVisible(); // first-match bonus / achievement
+    const save1 = await p.page.evaluate(() => JSON.parse(localStorage.getItem('bb-demo-save')!));
+    expect(save1.processed).toHaveLength(1);
+    expect(save1.wallet.coins).toBe(10000 + coins);
+    expect(save1.stats.matches).toBe(1);
+    expect(save1.stats.practiceMatches).toBe(1);
+    // Buttons stay usable while celebrations show (they are banners, not modal).
+    await p.page.getByTestId('game-over').getByRole('button', { name: 'Leave' }).click();
+    await p.page.getByTestId('btn-missions').click();
+    await expect(p.page.getByTestId('missions')).toBeVisible();
+    await expect(p.page.getByTestId('mission')).toHaveCount(6);
+    const save2 = await p.page.evaluate(() => JSON.parse(localStorage.getItem('bb-demo-save')!));
+    expect(save2.wallet.coins).toBe(save1.wallet.coins); // nothing paid twice
+    await p.page.getByTestId('royale-back').click();
+    await p.page.getByTestId('btn-achievements').click();
+    await expect(p.page.locator('[data-testid="achievement"][data-id="the_original"]')).toHaveAttribute('data-tier', '1');
+    expect(errors).toEqual([]);
+    await p.close();
+  });
 });
+

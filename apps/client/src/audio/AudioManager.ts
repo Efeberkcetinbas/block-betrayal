@@ -216,7 +216,7 @@ class AudioManager {
   }
 
   private tone(freq: number, dur: number, o: ToneOpts = {}) {
-    if (!this.ctx || !this.claim(o.priority ?? 1, dur + (o.at ?? 0))) return;
+    if (!this.ctx || !Number.isFinite(freq) || !Number.isFinite(dur) || !Number.isFinite(o.at ?? 0) || !this.claim(o.priority ?? 1, dur + (o.at ?? 0))) return;
     const t = this.ctx.currentTime + Math.max(0, o.at ?? 0);
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
@@ -235,7 +235,7 @@ class AudioManager {
   }
 
   private noiseBurst(dur: number, o: NoiseOpts = {}) {
-    if (!this.ctx || !this.claim(o.priority ?? 1, dur + (o.at ?? 0))) return;
+    if (!this.ctx || !Number.isFinite(dur) || !Number.isFinite(o.freq ?? 1000) || !Number.isFinite(o.at ?? 0) || !this.claim(o.priority ?? 1, dur + (o.at ?? 0))) return;
     const t = this.ctx.currentTime + Math.max(0, o.at ?? 0);
     const src = this.ctx.createBufferSource();
     src.buffer = this.noise;
@@ -663,7 +663,7 @@ class AudioManager {
   }
 
   private mtone(freq: number, dur: number, at: number, type: OscillatorType, vol: number, slideTo?: number) {
-    if (!this.ctx || !this.musicOut || !this.claim(0, dur + at)) return;
+    if (!this.ctx || !this.musicOut || !Number.isFinite(freq) || !Number.isFinite(at) || !this.claim(0, dur + at)) return;
     const t = this.ctx.currentTime + Math.max(0, at);
     const o = this.ctx.createOscillator();
     const g = this.ctx.createGain();
@@ -750,7 +750,7 @@ class AudioManager {
       case 'defeat': {
         const root = 98;
         if (s % 8 === 0) this.mtone(root * [1, 0.891, 0.841, 0.75][bar], 1.4, at, 'triangle', 0.18);
-        if (s % 4 === 2) this.mtone(root * 4 * minor[(s / 4 + bar) % 6], 0.4, at, 'sine', 0.04);
+        if (s % 4 === 2) this.mtone(root * 4 * minor[(Math.floor(s / 4) + bar) % 6], 0.4, at, 'sine', 0.04); // integer index (s/4 was fractional → NaN)
         return;
       }
     }

@@ -10,6 +10,8 @@ import { MainMenu } from './ui/MainMenu';
 import { AvatarStudio } from './ui/royale/AvatarStudio';
 import { ItemShop } from './ui/royale/ItemShop';
 import { Locker } from './ui/royale/Locker';
+import { Achievements, Missions } from './ui/royale/Missions';
+import { Celebrations } from './ui/royale/Celebrations';
 import { useUi } from './store/ui';
 import { Lobby } from './ui/Lobby';
 import { GameHUD } from './ui/GameHUD';
@@ -130,7 +132,7 @@ function Game() {
   }, [inRoom]);
 
   const screen = useUi((s) => s.screen);
-  const sceneMode = !room ? (screen === 'home' ? 'menu' : 'studio') : room.phase === 'LOBBY' ? 'lobby' : 'game';
+  const sceneMode = !room ? (screen === 'studio' || screen === 'shop' || screen === 'locker' || screen === 'profile' ? 'studio' : 'menu') : room.phase === 'LOBBY' ? 'lobby' : 'game';
 
   return (
     <>
@@ -141,12 +143,15 @@ function Game() {
         {!room && screen === 'studio' && <AvatarStudio />}
         {!room && screen === 'shop' && <ItemShop />}
         {!room && screen === 'locker' && <Locker />}
+        {!room && screen === 'missions' && <Missions />}
+        {!room && screen === 'achievements' && <Achievements />}
         {room && room.phase === 'LOBBY' && <Lobby />}
       </div>
       {room && room.phase !== 'LOBBY' && <GameHUD />}
       <ConnectingOverlay />
       <ReconnectBanner />
       <Toasts />
+      <Celebrations />
     </>
   );
 }
