@@ -9,6 +9,7 @@ import { Environment } from './Environment';
 import { motionFor } from '../cosmetics/motion';
 import { personalFx } from './effects/personal/runtime';
 import { PersonalEffects } from './effects/personal/PersonalEffects';
+import { PERSONAL_TRAILS, TRAIL_THEMES } from './effects/trails';
 import { useSettings } from '../store/settings';
 
 /**
@@ -45,6 +46,42 @@ function StudioCamera() {
   return null;
 }
 
+/** Trail preview on the pedestal: particles behind the feet as if running (personal or world theme). */
+let trailAcc = 0;
+function emitPreviewTrail(look: Loadout, rot: number, dt: number) {
+  const m = personalFx.manager;
+  if (!m) return;
+  const key = look.trail && look.trail !== 'trail.world' ? look.trail.slice(6) : null;
+  const th = (key && PERSONAL_TRAILS[key]) || TRAIL_THEMES.grass;
+  trailAcc += dt * th.perBlockSprint * 3.2;
+  const dirX = Math.sin(rot);
+  const dirZ = Math.cos(rot);
+  while (trailAcc >= 1) {
+    trailAcc -= 1;
+    const r = Math.random;
+    const side = (r() - 0.5) * 2 * th.spread;
+    const back = 0.18 + r() * 0.3;
+    m.smoke.spawn({
+      x: -dirX * back - dirZ * side,
+      y: th.y ?? 0.04,
+      z: -dirZ * back + dirX * side,
+      vx: -dirX * 0.8 + (r() - 0.5) * 0.3,
+      vy: th.vy[0] + (th.vy[1] - th.vy[0]) * r(),
+      vz: -dirZ * 0.8 + (r() - 0.5) * 0.3,
+      life: th.life[0] + (th.life[1] - th.life[0]) * r(),
+      size: th.size[0],
+      sizeEnd: th.size[1],
+      color: th.cycle ? ['#ff4040', '#ff9f1c', '#ffd23f', '#3ddc84', '#3d8bff', '#b46bff'][Math.floor(performance.now() / 90) % 6] : th.colors[Math.floor(r() * th.colors.length)],
+      colorEnd: th.colorEnd,
+      alpha: th.alpha,
+      alphaEnd: 0,
+      gravity: th.gravity,
+      drag: th.drag,
+      shape: th.shape,
+    });
+  }
+}
+
 function StudioAvatar({ look }: { look: Loadout }) {
   const refs = useRef<CharacterRefs>({ torso: null, legL: null, legR: null, armL: null, armR: null });
   const outer = useRef<THREE.Group>(null);
@@ -73,11 +110,13 @@ function StudioAvatar({ look }: { look: Loadout }) {
     let visible = true;
     body.current.rotation.set(0, 0, 0);
     switch (ui.anim) {
+      case 'trail':
       case 'walk':
       case 'run':
       case 'sprint': {
-        const sp = ui.anim === 'walk' ? 9 : ui.anim === 'run' ? 13 : 16;
-        amp = ui.anim === 'walk' ? 0.55 : ui.anim === 'run' ? 0.8 : 1.05;
+        const sp = ui.anim === 'walk' ? 9 : ui.anim === 'run' || ui.anim === 'trail' ? 13 : 16;
+        amp = ui.anim === 'walk' ? 0.55 : ui.anim === 'run' || ui.anim === 'trail' ? 0.8 : 1.05;
+        if (ui.anim === 'trail') emitPreviewTrail(look, s.rot, dt);
         s.stride += dt * sp;
         y = Math.abs(Math.sin(s.stride)) * 0.04 * amp;
         lean = ui.anim === 'sprint' ? 0.18 : ui.anim === 'run' ? 0.08 : 0;
@@ -92,9 +131,17 @@ function StudioAvatar({ look }: { look: Loadout }) {
         break;
       case 'elim': {
         // Personal elimination effect preview (or the classic fall), then the avatar comes back.
-        if (!s.fxFired && personalFx.preview(look.elimFx, outer.current, look)) s.fxFired = true;
+        let pend = false;
+        if (!s.fxFired) {
+          const r = personalFx.preview(look.elimFx, outer.current, look);
+          if (r === true) {
+            s.fxFired = true;
+            s.started = performance.now(); // the clip starts when the effect actually starts
+          } else if (r === 'pending') pend = true;
+        }
         const dur = personalFx.previewDuration(look.elimFx);
-        if (s.fxFired) visible = el > dur + 0.25;
+        if (pend) break; // effect code still downloading: keep idling
+        if (s.fxFired) visible = (performance.now() - s.started) / 1000 > dur + 0.25;
         else {
           pose = 'fall';
           k = 1;
@@ -119,7 +166,7 @@ function StudioAvatar({ look }: { look: Loadout }) {
       default:
         break;
     }
-    const styled = m.apply({ anim: ui.anim, t, stride: s.stride, amp, el });
+    const styled = m.apply({ anim: ui.anim === 'trail' ? 'run' : ui.anim, t, stride: s.stride, amp, el, k, wx: 0, wz: 0 });
     body.current.position.set(styled.x ?? 0, y + (styled.y ?? 0), styled.z ?? 0);
     body.current.rotation.set(lean + (styled.pitch ?? 0), styled.yaw ?? 0, styled.roll ?? 0);
     body.current.visible = visible;

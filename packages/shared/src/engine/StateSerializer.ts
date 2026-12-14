@@ -65,6 +65,7 @@ export const StateSerializer = {
       matchStartedAt: engine.matchStartedAt,
       // Clients only show recent rounds (spectator panel: last 6); full history is in the game-over data.
       history: structuredClone(engine.history.slice(-PUBLIC_HISTORY)),
+      ...(engine.phase === 'LOBBY' || engine.phase === 'GAME_OVER' ? { emotes: engine.recentEmotes() } : {}),
       // Presentation data: the effect id from REVEAL on, the round's moments only at ROUND_RESULT.
       effect: cur?.effect && REVEAL_VISIBLE.includes(engine.phase) ? { ...cur.effect } : null,
       moments: cur && engine.phase === 'ROUND_RESULT' ? structuredClone(cur.moments) : [],

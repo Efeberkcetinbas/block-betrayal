@@ -21,6 +21,7 @@ export const C2S = {
   setTargets: 'target:set',
   push: 'final:push',
   setCosmetics: 'cosmetic:set',
+  emote: 'player:emote',
   playAgain: 'match:playAgain',
   toLobby: 'match:toLobby',
   ping: 'time:ping',
@@ -54,6 +55,8 @@ export interface ClientToServerEvents {
   [C2S.push]: (p: PushPayload, ack?: Ack) => void;
   /** Equipped cosmetics (lobby / game over only). */
   [C2S.setCosmetics]: (p: CosmeticPayload, ack: Ack) => void;
+  /** Play my equipped emote (lobby / game over). */
+  [C2S.emote]: (p: Record<string, never> | undefined, ack: Ack) => void;
   [C2S.playAgain]: (p: Record<string, never> | undefined, ack: Ack) => void;
   [C2S.toLobby]: (p: Record<string, never> | undefined, ack: Ack) => void;
   [C2S.ping]: (p: Record<string, never> | undefined, ack: Ack<{ serverNow: number }>) => void;

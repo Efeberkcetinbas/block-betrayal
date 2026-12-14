@@ -45,8 +45,8 @@ describe('cosmetics — 10 real clients', () => {
     expect(await c0.emit(C2S.setCosmetics, { look: ['hat.cap'], extra: 1 } as never)).toEqual({ ok: false, error: 'BAD_PAYLOAD' });
     expect(await c0.emit(C2S.setCosmetics, { look: ['x'.repeat(41) + '.a'] })).toEqual({ ok: false, error: 'BAD_PAYLOAD' });
     expect(await c0.emit(C2S.setCosmetics, { look: [...looks[1], 'costume.zombie'].filter((x) => !x.startsWith('costume.') || x === 'costume.zombie') })).toEqual({ ok: false, error: 'INVALID_COSMETIC' }); // costume + top/hat
-    const unbuilt = CATALOG.find((x) => !x.ready)!;
-    expect(await c0.emit(C2S.setCosmetics, { look: loadoutIds({ ...DEFAULT_LOADOUT, [unbuilt.slot]: unbuilt.id } as Loadout) })).toEqual({ ok: false, error: 'INVALID_COSMETIC' });
+    // (every catalog item is built now; "unbuilt" is covered by the shared unit tests)
+    expect(await c0.emit(C2S.setCosmetics, { look: loadoutIds({ ...DEFAULT_LOADOUT, top: null }) })).toEqual({ ok: false, error: 'INVALID_COSMETIC' });
     expect(c0.state.players.find((p) => p.id === c0.playerId)!.look).toEqual(looks[0]);
 
     // Match with all ten: looks stay, cannot change mid-match, never carry positions.
@@ -63,4 +63,26 @@ describe('cosmetics — 10 real clients', () => {
     // After the match the look can change again.
     expect(await cs[3].emit(C2S.setCosmetics, { look: looks[4] })).toEqual({ ok: true, data: null });
   }, 120_000);
+
+  it('emotes: my equipped emote is shown to everyone in the lobby, rate-limited, refused during the match, never in the secret phases', async () => {
+    const cs = await makeRoom(url, 3, { gridSize: 7 });
+    all.push(...cs);
+    const [a, b, c] = cs;
+    const look = loadoutIds(equip({ ...DEFAULT_LOADOUT }, 'emote', 'emote.dance'));
+    expect(await a.emit(C2S.setCosmetics, { look })).toEqual({ ok: true, data: null });
+    expect(await a.emit(C2S.emote, {})).toEqual({ ok: true, data: null });
+    for (const x of [b, c]) {
+      const s = await x.waitFor((st) => !!st.emotes?.some((e) => e.playerId === a.playerId));
+      expect(s.emotes!.find((e) => e.playerId === a.playerId)!.emote).toBe('emote.dance');
+    }
+    // Spamming is rate limited (one per 2.5 s).
+    expect((await a.emit(C2S.emote, {})).ok).toBe(false);
+    expect(await a.emit(C2S.emote, { extra: 1 } as never)).toEqual({ ok: false, error: 'BAD_PAYLOAD' });
+    // During the match: refused, and no emotes field in the state.
+    setMoveSeconds(server, a.code, 1);
+    await a.emit(C2S.startMatch, {});
+    const s = await b.waitPhase('MOVEMENT', undefined, 8000);
+    expect(s.emotes ?? []).toEqual([]);
+    expect((await c.emit(C2S.emote, {})).ok).toBe(false);
+  }, 30_000);
 });

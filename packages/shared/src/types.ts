@@ -211,6 +211,8 @@ export interface PublicRoomState {
   targetLockAt: number | null;
   matchStartedAt: number | null;
   history: RoundSummary[];
+  /** Recent emotes (lobby / after the match only; last few seconds). Presentation only. */
+  emotes?: { playerId: string; emote: string; at: number }[];
   /** Presentation: this round's destruction effect. Only present from REVEAL on. */
   effect: RoundEffect | null;
   /** Presentation: highlight moments of this round. Only present in ROUND_RESULT. */

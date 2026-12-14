@@ -22,6 +22,11 @@ export function PersonalEffects({ quality, shadows }: { quality: Quality; shadow
   }, [manager, gl, scene, camera]);
   const matchKey = useGame((s) => s.room?.matchId ?? -1);
   useEffect(() => manager.reset(), [manager, matchKey]);
+  // Preload the effect chunks of everybody's equipped effect (looks are fixed for the whole match).
+  const fxKey = useGame((s) => (s.room?.players ?? []).map((p) => p.look?.find((id) => id.startsWith('elimFx.')) ?? '').join('|'));
+  useEffect(() => {
+    if (fxKey) void personalFx.ensure(fxKey.split('|'));
+  }, [fxKey]);
   useFrame((_, dt) => {
     const cam = camera as THREE.OrthographicCamera;
     manager.update(performance.now(), Math.min(dt, 0.05), cam.zoom * gl.getPixelRatio());

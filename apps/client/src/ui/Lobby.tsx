@@ -1,3 +1,4 @@
+import { EmoteButton } from './royale/EmoteButton';
 import { useState } from 'react';
 import {
   C2S,
@@ -81,6 +82,7 @@ export function Lobby() {
             </div>
           </div>
         </div>
+        <EmoteButton />
         {mode === 'online' && (
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <Btn variant="blue" size="small" className={copied === 'link' ? 'copied-flash' : ''} onClick={() => copy(inviteUrl, 'link')} data-testid="copy-link">

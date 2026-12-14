@@ -372,6 +372,30 @@ export class GameEngine {
     return this.startMatch(byId);
   }
 
+  /** Recent emotes (presentation). */
+  emotes: { playerId: string; emote: string; at: number }[] = [];
+  private lastEmote = new Map<string, number>();
+  recentEmotes() {
+    const now = this.scheduler.now();
+    return this.emotes.filter((e) => e.at > now - 4000);
+  }
+  /**
+   * Plays the player's EQUIPPED emote (from their validated look) for everyone — lobby / after the match
+   * only (never during the secret phases), max one per 2.5 s.
+   */
+  emote(id: string): ErrorCode | null {
+    const m = this.members.get(id);
+    if (!m) return 'NOT_IN_ROOM';
+    if (this.phase !== 'LOBBY' && this.phase !== 'GAME_OVER') return 'WRONG_PHASE';
+    const now = this.scheduler.now();
+    if (now - (this.lastEmote.get(id) ?? -1e9) < 2500) return 'RATE_LIMITED';
+    const emote = m.look?.find((x) => x.startsWith('emote.')) ?? 'emote.wave';
+    this.lastEmote.set(id, now);
+    this.emotes = [...this.emotes.filter((e) => e.at > now - 4000), { playerId: id, emote, at: now }].slice(-12);
+    this.broadcast();
+    return null;
+  }
+
   toLobby(byId: string | null): ErrorCode | null {
     if (byId !== null && byId !== this.hostId) return 'NOT_HOST';
     if (this.phase !== 'GAME_OVER') return 'WRONG_PHASE';
@@ -957,6 +981,7 @@ export class GameEngine {
       });
     });
     this.gameOver = {
+      // Unique per finished match (rewards are processed once per key — never twice for the same match).
       winnerId: winner?.id ?? null,
       draw: !winner,
       rounds: this.round,

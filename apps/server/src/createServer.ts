@@ -232,6 +232,7 @@ export function createGameServer(overrides: Partial<ServerConfig> = {}): GameSer
     on(C2S.setCosmetics, cosmeticSchema, (p) => withRoom(({ s, engine }) => engine.setCosmetics(s.playerId, p.look)));
     on(C2S.playAgain, emptySchema, () => withRoom(({ s, engine }) => engine.playAgain(s.playerId)));
     on(C2S.toLobby, emptySchema, () => withRoom(({ s, engine }) => engine.toLobby(s.playerId)));
+    on(C2S.emote, emptySchema, () => withRoom(({ s, engine }) => engine.emote(s.playerId)));
 
     socket.on('disconnect', () => {
       const s = players.detach(socket.id, expire);

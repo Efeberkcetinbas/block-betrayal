@@ -498,14 +498,15 @@ export const BUILT: Partial<Record<Slot, true | string[]>> = {
   title: true,
   banner: true,
   // defaults (their collections are built in later phases)
-  walk: ['default'],
-  run: ['default'],
-  push: ['default'],
-  trail: ['world'],
-  // P4 — personal elimination effects (first 24: 3 per collection)
-  elimFx: ['classic_fall', 'fire_soul', 'ice_shatter', 'tornado', 'black_hole', 'alien_abduction', 'supernova', 'banana_slip', 'chicken_escape', 'rubber_duck', 'pixel_death', 'glitch_delete', 'error_404', 'butterfly_escape', 'ghost_soul', 'flower_bloom', 'golden_statue', 'jackpot', 'money_shower', 'comic_boom', 'bubble_prison', 'confetti_party', 'time_rewind', 'gravity_reverse', 'origami_fold'],
-  victory: ['cheer'],
-  emote: ['wave'],
+  // P6 — motion styles, trails, victory animations, emotes
+  walk: true,
+  run: true,
+  push: true,
+  trail: true,
+  // P4 (first 24) + P6 (52, then all 80) — personal elimination effects
+  elimFx: true,
+  victory: true,
+  emote: true,
 };
 
 function isBuilt(item: Omit<CosmeticItem, 'ready'>) {

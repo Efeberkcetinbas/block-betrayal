@@ -69,3 +69,17 @@ behaviour and simulations are unchanged.
 Draw calls per character: 5 (merged torso + 4 limbs), 7 with wings — one shared vertex-colour material.
 Every costume keeps a small element in the player's colour (belt, badge or gem) so players stay recognizable.
 Legs keep the hip pivot and reach the floor: the hitbox and the movement physics are untouched.
+
+## Motion styles, trails, emotes (P6)
+
+- **Walk (12), run (4), push (8), victory (12), emote (12)** styles live in `cosmetics/motion.ts`
+  (`MOTION_TABLES`, `motionFor`). They only offset / rotate the rendered body and limbs; the server physics,
+  hitbox and speed are the same for every style.
+- **Personal trails (17 incl. none / default):** themes in `three/effects/trails.ts` (`PERSONAL_TRAILS`) on the
+  existing fixed trail pool and budget. Own trail only during the secret phase, exactly like world trails —
+  other players' trails are never drawn during `MOVEMENT` / `FREEZE`.
+- **Emotes:** `player:emote` (no payload, `.strict()`), allowed only in `LOBBY` / `GAME_OVER`, one per 2.5 s per
+  player; the server plays the emote equipped in the player's validated look (clients cannot choose an
+  arbitrary id). Public state carries `emotes` (player, emote id, server time) only in those two phases.
+  Tested with real socket clients in `tests/integration/cosmetics.test.ts`.
+

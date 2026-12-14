@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Loadout } from '@bb/shared';
 import type { PersonalEffectManager } from './PersonalEffectManager';
-import { PERSONAL_FX } from './registry';
+import { ensureFx, fxLoaded, isPersonalFx, PERSONAL_FX } from './registry';
 
 /**
  * Bridge between characters and the mounted PersonalEffectManager (one per scene). In a match it is
@@ -13,7 +13,11 @@ export const personalFx = {
   manager: null as PersonalEffectManager | null,
   /** Has a personal effect (false for the classic fall / unknown ids). */
   has(id: string | null | undefined) {
-    return !!id && !!PERSONAL_FX[id];
+    return isPersonalFx(id);
+  },
+  /** Downloads the effect chunks needed (players' looks in the room, studio / shop picks). */
+  ensure(ids: readonly (string | null | undefined)[]) {
+    return ensureFx(ids);
   },
   /** Session totals (survive scene remounts) — for checks and the Lab. */
   totals: { played: 0, classic: 0 },
@@ -26,13 +30,18 @@ export const personalFx = {
   isRunning(key: string) {
     return this.manager?.isRunning(key) ?? false;
   },
-  preview(id: string | null, target: THREE.Object3D, look: Loadout): boolean {
+  /** Studio / shop preview: true = playing, 'pending' = loading its chunk, false = classic fall. */
+  preview(id: string | null, target: THREE.Object3D, look: Loadout): boolean | 'pending' {
     if (!this.manager || !this.has(id)) return false;
+    if (!fxLoaded(id)) {
+      void ensureFx([id]);
+      return 'pending';
+    }
     target.getWorldPosition(tmp);
     return this.manager.play({ key: `preview:${++previewN}`, id, look, color: '#ff7a1a', x: tmp.x, z: tmp.z, rotY: target.rotation.y });
   },
   previewDuration(id: string | null) {
-    return this.has(id) ? PERSONAL_FX[id!].duration : 1.4;
+    return (id && PERSONAL_FX[id]?.duration) || 1.4;
   },
 };
 

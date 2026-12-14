@@ -28,6 +28,10 @@ export interface TrailTheme {
   shape: 0 | 1 | 2;
   /** Sideways scatter of the spawn point. */
   spread: number;
+  /** Personal trails: cycle colours over time (rainbow) / sideways flutter / spawn height. */
+  cycle?: boolean;
+  wobble?: number;
+  y?: number;
 }
 
 /** One theme per existing world (maps.ts WORLDS: grass, lava, frozen, cyber, desert, space). */
@@ -45,6 +49,30 @@ export const TRAIL_THEMES: Record<MapId, TrailTheme> = {
   // Space: star dust that drifts away weightlessly.
   space: { perBlockWalk: 2.6, perBlockSprint: 5.5, colors: ['#ffffff', '#c9b6ff', '#8fd8ff'], colorEnd: '#5a3a9a', size: [0.15, 0.05], life: [0.6, 1.1], vy: [0.05, 0.2], gravity: -0.05, drag: 0.6, alpha: 1, shape: 0, spread: 0.16 },
 };
+
+/**
+ * Personal trail cosmetics (Party Royale P6): replace the world theme for the wearer only. Same pool,
+ * same budget and the same rules (own trail only in the secret phase, nothing over the void).
+ */
+export const PERSONAL_TRAILS: Record<string, TrailTheme> = {
+  fire: { perBlockWalk: 3.5, perBlockSprint: 7, colors: ['#ffd600', '#ff9100', '#ff3d00'], colorEnd: '#4a1000', size: [0.22, 0.04], life: [0.45, 0.8], vy: [0.9, 1.6], gravity: -0.8, drag: 1.4, alpha: 1, shape: 0, spread: 0.12 },
+  ice: { perBlockWalk: 3, perBlockSprint: 6, colors: ['#ffffff', '#cdefff', '#8fd3ff'], colorEnd: '#5ab0ff', size: [0.12, 0.04], life: [0.35, 0.6], vy: [0.4, 0.8], gravity: 5, drag: 1.5, alpha: 1, shape: 1, spread: 0.1 },
+  rainbow: { perBlockWalk: 4, perBlockSprint: 8, colors: ['#ff4040'], colorEnd: '#ffffff', size: [0.2, 0.12], life: [0.5, 0.8], vy: [0.1, 0.25], gravity: 0, drag: 3, alpha: 0.9, shape: 0, spread: 0.04, cycle: true },
+  neon: { perBlockWalk: 3.5, perBlockSprint: 7, colors: ['#00e5ff', '#ff2bd6'], colorEnd: '#2a0a4a', size: [0.14, 0.04], life: [0.3, 0.5], vy: [0.05, 0.15], gravity: 0, drag: 4, alpha: 1, shape: 2, spread: 0.06 },
+  cosmic: { perBlockWalk: 3, perBlockSprint: 6, colors: ['#b388ff', '#82b1ff', '#ffffff'], colorEnd: '#311b92', size: [0.13, 0.03], life: [0.7, 1.2], vy: [0.2, 0.5], gravity: -0.2, drag: 0.8, alpha: 1, shape: 0, spread: 0.2 },
+  lightning: { perBlockWalk: 5, perBlockSprint: 10, colors: ['#ffffff', '#9fe0ff'], colorEnd: '#3d8bff', size: [0.1, 0.02], life: [0.12, 0.25], vy: [0.2, 1.2], gravity: 0, drag: 6, alpha: 1, shape: 2, spread: 0.25 },
+  flower: { perBlockWalk: 2.5, perBlockSprint: 5, colors: ['#ff7bc0', '#ffb3d9', '#ffffff'], colorEnd: '#ff4f9a', size: [0.11, 0.08], life: [0.8, 1.3], vy: [0.5, 0.9], gravity: 0.9, drag: 2.5, alpha: 1, shape: 1, spread: 0.15, wobble: 0.6 },
+  golden_coins: { perBlockWalk: 2.5, perBlockSprint: 5, colors: ['#ffc928', '#ffe680'], colorEnd: '#c98a00', size: [0.12, 0.1], life: [0.5, 0.7], vy: [1.4, 2.0], gravity: 7, drag: 0.8, alpha: 1, shape: 1, spread: 0.1 },
+  pixel: { perBlockWalk: 3, perBlockSprint: 6, colors: ['#ff4040', '#3ddc84', '#3d8bff', '#ffd23f', '#b46bff'], colorEnd: '#111111', size: [0.14, 0.14], life: [0.4, 0.7], vy: [0, 0.05], gravity: 0, drag: 6, alpha: 1, shape: 1, spread: 0.12 },
+  ghost: { perBlockWalk: 2, perBlockSprint: 4, colors: ['#e0f7ff', '#ffffff'], colorEnd: '#b0bec5', size: [0.35, 0.6], life: [0.8, 1.2], vy: [0.25, 0.4], gravity: -0.1, drag: 1.5, alpha: 0.35, shape: 0, spread: 0.08, y: 0.4 },
+  butterfly: { perBlockWalk: 2, perBlockSprint: 4, colors: ['#ff8a3d', '#ffcf3d', '#ff3d8a'], colorEnd: '#ffffff', size: [0.1, 0.06], life: [0.9, 1.4], vy: [0.5, 0.8], gravity: -0.15, drag: 1.2, alpha: 1, shape: 1, spread: 0.18, wobble: 1.2 },
+  music: { perBlockWalk: 1.8, perBlockSprint: 3.5, colors: ['#ffffff', '#ffd23f', '#82b1ff'], colorEnd: '#7c4dff', size: [0.13, 0.08], life: [0.9, 1.3], vy: [0.6, 0.9], gravity: -0.2, drag: 1.2, alpha: 1, shape: 0, spread: 0.12, wobble: 0.8, y: 0.3 },
+  paint: { perBlockWalk: 3, perBlockSprint: 6, colors: ['#e53935', '#3d8bff', '#ffd23f', '#3ddc84'], colorEnd: '#333333', size: [0.12, 0.3], life: [0.7, 1.1], vy: [0, 0.02], gravity: 0, drag: 8, alpha: 0.9, shape: 0, spread: 0.08, y: 0.015 },
+  shadow: { perBlockWalk: 3, perBlockSprint: 6, colors: ['#2a1f4a', '#160b22'], colorEnd: '#000000', size: [0.3, 0.55], life: [0.5, 0.8], vy: [0.05, 0.2], gravity: 0, drag: 2.5, alpha: 0.7, shape: 0, spread: 0.1 },
+  cloud: { perBlockWalk: 2.4, perBlockSprint: 4.8, colors: ['#ffffff', '#f2f2f2'], colorEnd: '#e0e0e0', size: [0.28, 0.7], life: [0.6, 1.0], vy: [0.1, 0.3], gravity: -0.05, drag: 2, alpha: 0.75, shape: 0, spread: 0.14 },
+  stardust: { perBlockWalk: 3.5, perBlockSprint: 7, colors: ['#ffffff', '#fff3a0', '#ffd23f'], colorEnd: '#ff9f1c', size: [0.09, 0.02], life: [0.8, 1.4], vy: [0.1, 0.35], gravity: 0.1, drag: 1.2, alpha: 1, shape: 0, spread: 0.2 },
+};
+const RAINBOW = ['#ff4040', '#ff9f1c', '#ffd23f', '#3ddc84', '#3d8bff', '#b46bff'];
 
 /** Pool size and global emission budget (particles / s for ALL visible characters) per quality. */
 export const TRAIL_BUDGET: Record<Quality, { cap: number; perSecond: number; density: number }> = {
@@ -102,8 +130,9 @@ export class TrailEmitter {
     this.pool.update(dt);
   }
 
-  emit(owner: string, mapId: MapId, s: TrailSample, dt: number) {
-    const theme = TRAIL_THEMES[mapId] ?? TRAIL_THEMES.grass;
+  /** `personal` = equipped trail cosmetic key (e.g. 'fire'); null / 'world' = the world's theme. */
+  emit(owner: string, mapId: MapId, s: TrailSample, dt: number, personal?: string | null) {
+    const theme = (personal && PERSONAL_TRAILS[personal]) || TRAIL_THEMES[mapId] || TRAIL_THEMES.grass;
     const rate = trailRate(theme, s.speed, this.budget.density);
     if (rate <= 0) {
       this.acc.set(owner, 0);
@@ -129,17 +158,18 @@ export class TrailEmitter {
       this.emitted++;
       const r = this.rnd;
       const lerp = (v: [number, number]) => v[0] + (v[1] - v[0]) * r();
+      const wob = theme.wobble ? Math.sin(performance.now() / 120 + this.emitted) * theme.wobble : 0;
       this.pool.spawn({
         x: wx,
-        y: 0.04,
+        y: theme.y ?? 0.04,
         z: wz,
-        vx: -s.dirX * 0.25 * r() + (r() - 0.5) * 0.2,
+        vx: -s.dirX * 0.25 * r() + (r() - 0.5) * 0.2 + wob * -s.dirZ,
         vy: lerp(theme.vy),
-        vz: -s.dirZ * 0.25 * r() + (r() - 0.5) * 0.2,
+        vz: -s.dirZ * 0.25 * r() + (r() - 0.5) * 0.2 + wob * s.dirX,
         life: lerp(theme.life),
         size: theme.size[0],
         sizeEnd: theme.size[1],
-        color: theme.colors[Math.floor(r() * theme.colors.length)],
+        color: theme.cycle ? RAINBOW[Math.floor(performance.now() / 90) % RAINBOW.length] : theme.colors[Math.floor(r() * theme.colors.length)],
         colorEnd: theme.colorEnd,
         alpha: theme.alpha,
         alphaEnd: 0,

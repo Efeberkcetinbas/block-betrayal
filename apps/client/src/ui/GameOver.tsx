@@ -1,6 +1,7 @@
 import { C2S } from '@bb/shared';
 import { useT } from '../i18n';
 import { useGame } from '../store/game';
+import { EmoteButton } from './royale/EmoteButton';
 import { Btn } from './common';
 
 const fmt = (ms: number) => {
@@ -113,6 +114,7 @@ export function GameOver() {
         <div className="actions" style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 18, flexWrap: 'wrap' }}>
           {isHost ? (
             <>
+              <EmoteButton />
               <Btn variant="orange" size="big" onClick={() => request(C2S.playAgain, {})} data-testid="play-again">
                 ↻ {t.playAgain}
               </Btn>

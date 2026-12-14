@@ -33,15 +33,30 @@ Each effect: its own timeline (start → transformation → end), motion, partic
 scales bright additive particles and flashes (≈0.35). The effect draws a copy of the player's character
 (same look) that it can stretch, tint, spin or shatter; the real avatar is hidden while it plays.
 
-## Built so far
+## Built: all 80 (P4 + P6)
 
-P4: 24 effects (3 per collection): fire_soul, ice_shatter, tornado · black_hole, alien_abduction, supernova ·
-banana_slip, chicken_escape, rubber_duck · pixel_death, glitch_delete, error_404 · butterfly_escape,
-ghost_soul, flower_bloom · golden_statue, jackpot, money_shower · comic_boom, bubble_prison, confetti_party ·
-time_rewind, gravity_reverse, origami_fold.
 
-Unbuilt effects stay `ready: false`: not sold, not equippable, rejected by the server, shown in the studio
-only as "+N coming soon".
+| Chunk | Effects |
+| --- | --- |
+| `batch1` (12) | fire_soul, ice_shatter, tornado, black_hole, alien_abduction, supernova, banana_slip, chicken_escape, rubber_duck, pixel_death, glitch_delete, error_404 |
+| `batch2` (12) | butterfly_escape, ghost_soul, flower_bloom, golden_statue, jackpot, money_shower, comic_boom, bubble_prison, confetti_party, time_rewind, gravity_reverse, origami_fold |
+| `batch3` (28) | thunder_body, lava_melt, water_splash, sandstorm, poison_cloud, crystal_break, earthquake, galaxy_dust, meteor_ride, star_explosion, wormhole, moon_gravity, solar_flare, cosmic_portal, toilet_flush, popcorn_explosion, rocket_launch, pizza_slice, balloon_pop, clown_box, ragdoll_spin, matrix_dissolve, blue_screen, hologram_fade, system_shutdown, digital_virus, data_corruption, bit_explosion |
+| `batch4` (28) | dark_portal, magic_dust, phoenix_flame, dragon_spirit, shadow_clone, rainbow_burst, fairy_wings, diamond_rain, royal_crown, golden_wings, treasure_chest, ruby_shatter, platinum_burst, royal_ascension, spring_launch, paper_plane, squeaky_toy, ink_splash, toy_blocks, paint_explosion, cardboard_cutout, mirror_break, shadow_hands, invisible_fade, puppet_strings, dimension_rift, smoke_clone, chess_pieces |
+
+Collections (10 each): Elemental, Cosmic, Funny, Digital, Magic, Luxury, Cartoon, Mystery — plus the free
+`classic_fall`. Every effect has its own `create` timeline and its own sound recipe; the unit test checks that
+all 80 `create` sources and all 80 recorded `audio.synth` step lists are distinct (no recolours).
+
+**Lazy loading:** effects live in four chunks (`defs/batch1..4.ts`) loaded with dynamic `import()` by
+`registry.ensureFx(ids)`. Nothing is loaded at start: the scene preloads only the chunks of the looks in the
+room (and the studio / shop the one being previewed). If a chunk is not loaded yet when an elimination
+happens, the classic fall plays for that one and the chunk loads for the next time.
+
+Visual check: every effect was screenshotted in the studio preview at 0.4 s / 1.1 s / 1.9 s (software
+rendering, contact sheets) and looked at; this is not a real-GPU performance measurement.
+
+The catalog's `ready` flag (`BUILT`) still gates selling, equipping and server validation: an effect that is
+not built would not be sold, not equippable and rejected by the server (covered by tests that toggle `ready`).
 
 ## Tests
 

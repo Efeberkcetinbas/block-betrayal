@@ -96,6 +96,8 @@ interface GameState {
   /** Local time of the last placement (confirm animation). */
   targetConfirmAt: number;
   toasts: Toast[];
+  /** Local time each player last emoted (lobby / game over; presentation). */
+  emotes: Record<string, number>;
   busy: boolean;
   connectError: 'not_configured' | 'failed' | null;
 
@@ -164,6 +166,19 @@ export const useGame = create<GameState>((set, get) => {
       if (phaseChanged) onPhase(prev, s);
       syncMovement();
       syncCosmetics();
+      if (s.emotes?.length) {
+        const cur = get().emotes;
+        const next = { ...cur };
+        let changed = false;
+        for (const e of s.emotes) {
+          const local = e.at - offset;
+          if (!cur[e.playerId] || local - cur[e.playerId] > 500) {
+            next[e.playerId] = local;
+            changed = true;
+          }
+        }
+        if (changed) set({ emotes: next });
+      }
     },
     onPrivate(p) {
       const prev = get().priv;
@@ -359,6 +374,7 @@ export const useGame = create<GameState>((set, get) => {
     hoverCell: null,
     targetConfirmAt: 0,
     toasts: [],
+    emotes: {},
     busy: false,
     connectError: null,
 

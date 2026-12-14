@@ -190,7 +190,10 @@ describe('demo shop: purchase rules', () => {
     const shop = createShop(d);
     expect(await shop.buy(CAT.find((x) => x.free)!.id)).toEqual({ ok: false, error: 'NOT_FOR_SALE' });
     expect(await shop.buy(CAT.find((x) => x.unlock)!.id)).toEqual({ ok: false, error: 'NOT_FOR_SALE' });
-    expect(await shop.buy(CAT.find((x) => !x.ready)!.id)).toEqual({ ok: false, error: 'NOT_FOR_SALE' });
+    const unbuilt = byId('hat.crown')!;
+    unbuilt.ready = false; // all items are built now: simulate one that is not
+    expect(await shop.buy(unbuilt.id)).toEqual({ ok: false, error: 'NOT_FOR_SALE' });
+    unbuilt.ready = true;
     expect(await shop.buy('hat.nope')).toEqual({ ok: false, error: 'UNKNOWN' });
     expect(await d.wallet.balance()).toBe(ECONOMY.startCoins);
   });

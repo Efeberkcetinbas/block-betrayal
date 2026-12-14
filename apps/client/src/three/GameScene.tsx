@@ -3,7 +3,8 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls, OrthographicCamera } from '@react-three/drei';
 import * as THREE from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
-import { MAP_IDS, layoutHoles, WORLDS, type Cell, type MapId } from '@bb/shared';
+import { MAP_IDS, layoutHoles, WORLDS, type Cell, type MapId, type PublicPlayer } from '@bb/shared';
+import { lookFromIds } from '../cosmetics/avatar';
 import { useGame } from '../store/game';
 import { graphics, useSettings, type Quality } from '../store/settings';
 import { useShallow } from 'zustand/react/shallow';
@@ -345,6 +346,13 @@ function MenuContent({ shadows }: { shadows: boolean }) {
   );
 }
 
+function LobbyCharacter({ player, position, shadows }: { player: PublicPlayer; position: [number, number, number]; shadows: boolean }) {
+  const key = player.look?.join('|') ?? '';
+  const look = useMemo(() => lookFromIds(player.look), [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const emoteAt = useGame((s) => s.emotes[player.id] ?? 0);
+  return <IdleCharacter color={player.color} look={look} position={position} dance={player.lobbyReady} shadows={shadows} emoteAt={emoteAt} />;
+}
+
 function LobbyContent({ shadows }: { shadows: boolean }) {
   const room = useGame((s) => s.room)!;
   const size = room.gridSize;
@@ -360,7 +368,7 @@ function LobbyContent({ shadows }: { shadows: boolean }) {
       <Environment mapId={room.mapId} shadows={shadows} extent={size} />
       <Board size={size} holes={room.holes} mapId={room.mapId} shadows={shadows} />
       {room.players.map((p, i) => (
-        <IdleCharacter key={p.id} color={p.color} position={cellToWorld(spots[i % spots.length], size)} dance={p.lobbyReady} shadows={shadows} />
+        <LobbyCharacter key={p.id} player={p} position={cellToWorld(spots[i % spots.length], size)} shadows={shadows} />
       ))}
       <CameraRig framing={{ bounds: boundsOf(size, room.holes), size }} autoRotate />
     </>

@@ -12,6 +12,7 @@ import { cellToWorld } from './coords';
 import { effectRuntime } from './effects/DestructionEffects';
 import { pressFeedback } from '../game/showdownInput';
 import { personalFx } from './effects/personal/runtime';
+import { motionFor } from '../cosmetics/motion';
 
 /*
  * Characters: 5 draw calls each (+2 with wings): merged torso with vertex colours + 4 animated limbs,
@@ -89,6 +90,8 @@ export function animateLimbs(r: CharacterRefs, stride: number, amp: number, t: n
   const idle = 1 - Math.min(1, amp * 3);
   const breath = Math.sin(t * 2.2) * 0.05 * idle;
   if (r.torso) r.torso.scale.set(1, 1 + Math.sin(t * 2.2) * 0.012 * idle, 1); // breathing
+  r.armL?.scale.set(1, 1, 1);
+  r.armR?.scale.set(1, 1, 1);
   if (pose === 'victory' || pose === 'dance') {
     const wave = Math.sin(t * 10) * 0.25;
     if (r.armL) r.armL.rotation.set(Math.PI * 0.92 + wave, 0, -0.35);
@@ -165,6 +168,7 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
   const lookKey = player.look?.join('|') ?? '';
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const look = useMemo(() => lookFromIds(player.look), [lookKey]);
+  const emoteAt = useGame((s) => s.emotes[player.id] ?? 0);
 
   useFrame((_, dtRaw) => {
     const g = group.current;
@@ -399,7 +403,14 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
     }
     g.rotation.set(rx, a.facing, rz);
     g.scale.setScalar(scale * a.vs);
-    if (body.current) body.current.rotation.set(fallT >= 0 ? 0 : a.lean, 0, fallT >= 0 ? 0 : a.bank);
+    // Cosmetic motion style (walk / run / push / victory / emote): visual pose offsets only.
+    const emoting = !!emoteAt && now - emoteAt < 3000 && (room.phase === 'LOBBY' || room.phase === 'GAME_OVER');
+    const mAnim = emoting ? 'emote' : victory ? 'victory' : pose === 'push' ? 'push' : pose !== 'move' ? 'idle' : a.amp > 0.9 ? 'run' : a.amp > 0.05 ? 'walk' : 'idle';
+    const styled = fallT >= 0 ? {} : motionFor(look).apply({ anim: mAnim, t, stride: a.stride, amp: a.amp, el: emoting ? (now - emoteAt) / 1000 : elapsed / 1000, k: duelJab, wx, wz });
+    if (body.current) {
+      body.current.rotation.set((fallT >= 0 ? 0 : a.lean) + (styled.pitch ?? 0), styled.yaw ?? 0, (fallT >= 0 ? 0 : a.bank) + (styled.roll ?? 0));
+      body.current.position.set(0, styled.y ?? 0, 0);
+    }
     // Sprint dust from the feet (local player only — others are invisible while moving).
     if (live && sprinting && a.speed > 2.5 && now - a.lastPuff > 90 && !reduced) {
       a.lastPuff = now;
@@ -414,7 +425,8 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
       if (tm) {
         const dirX = duellist ? dragX : vx / (Math.hypot(vx, vy) || 1);
         const dirZ = duellist ? dragZ : vy / (Math.hypot(vx, vy) || 1);
-        tm.emit(player.id, room.mapId, { x: wx, z: wz, dirX, dirZ, speed: trailSpeed, standing: standingFn(room.holes, size) }, dt);
+        const personal = look?.trail && look.trail !== 'trail.world' ? look.trail.slice(6) : null;
+        tm.emit(player.id, room.mapId, { x: wx, z: wz, dirX, dirZ, speed: trailSpeed, standing: standingFn(room.holes, size) }, dt, personal);
       }
     }
     // Someone who already fell during the reveal stays gone for the rest of the round.
@@ -423,7 +435,8 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
     // Crowded brawls (5+): only my own name tag above the block — the HUD lists every fighter.
     const crowded = !!br && br.fighters.length > 4 && !isMe;
     if (tag.current) tag.current.style.opacity = fallT > 0.25 || !g.visible || crowded ? '0' : String(showK);
-    animateLimbs(refs.current, a.stride, a.amp, t, pose, pose === 'fall' ? 1 : pose === 'push' ? duelJab : panicK);
+    animateLimbs(refs.current, a.stride, a.amp, t, emoting ? 'move' : pose, pose === 'fall' ? 1 : pose === 'push' ? duelJab : panicK);
+    styled.limbs?.(refs.current);
   });
 
   return (
@@ -444,22 +457,32 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
   );
 }
 
-/** Simple idle/dancing characters for menus and the lobby (no game state). */
-export function IdleCharacter({ color, look, position, dance = false, shadows }: { color: string; look?: Loadout | null; position: [number, number, number]; dance?: boolean; shadows: boolean }) {
+/** Simple idle/dancing characters for menus and the lobby (no game state). `emoteAt` plays the look's emote. */
+export function IdleCharacter({ color, look, position, dance = false, shadows, emoteAt = 0 }: { color: string; look?: Loadout | null; position: [number, number, number]; dance?: boolean; shadows: boolean; emoteAt?: number }) {
   const refs = useRef<CharacterRefs>(emptyRefs());
   const g = useRef<THREE.Group>(null);
+  const body = useRef<THREE.Group>(null);
   const seed = useMemo(() => Math.random() * 100, []);
   useFrame(() => {
     const t = Date.now() / 1000 + seed;
     if (!g.current) return;
-    const hop = dance ? Math.max(0, Math.sin(t * 3)) * 0.35 : 0;
+    const emoting = emoteAt > 0 && Date.now() - emoteAt < 3000;
+    const hop = dance && !emoting ? Math.max(0, Math.sin(t * 3)) * 0.35 : 0;
     g.current.position.set(position[0], position[1] + hop, position[2]);
-    g.current.rotation.y = dance ? Math.sin(t * 0.7) * 1.2 : Math.sin(t * 0.4) * 0.4;
+    g.current.rotation.y = emoting ? 0.6 : dance ? Math.sin(t * 0.7) * 1.2 : Math.sin(t * 0.4) * 0.4;
     animateLimbs(refs.current, t * 9, dance && hop > 0.05 ? 0.6 : 0, t, dance && hop > 0.2 ? 'dance' : 'move');
+    const st = emoting ? motionFor(look ?? null).apply({ anim: 'emote', t, stride: t * 9, amp: 0, el: (Date.now() - emoteAt) / 1000, wx: position[0], wz: position[2] }) : {};
+    if (body.current) {
+      body.current.position.set(0, st.y ?? 0, 0);
+      body.current.rotation.set(st.pitch ?? 0, st.yaw ?? 0, st.roll ?? 0);
+    }
+    st.limbs?.(refs.current);
   });
   return (
     <group ref={g}>
-      <CharacterModel color={color} look={look} refs={refs} shadows={shadows} />
+      <group ref={body}>
+        <CharacterModel color={color} look={look} refs={refs} shadows={shadows} />
+      </group>
     </group>
   );
 }

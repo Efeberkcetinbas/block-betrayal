@@ -88,6 +88,8 @@ export class LocalTransport implements Transport {
       }
       case C2S.playAgain:
         return res(e.playAgain(LOCAL_ID));
+      case C2S.emote:
+        return res(e.emote(LOCAL_ID));
       case C2S.toLobby:
         return res(e.toLobby(LOCAL_ID));
       case C2S.leaveRoom:

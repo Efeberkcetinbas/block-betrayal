@@ -9,7 +9,7 @@ import { EFFECT_BUDGET, seeded, type Rand } from '../config';
 import { audio } from '../../../audio/AudioManager';
 import { perfCounters } from '../../perf';
 import { propGeometry, type PropName } from './props';
-import { PERSONAL_FX } from './registry';
+import { ensureFx, PERSONAL_FX } from './registry';
 
 /**
  * Personal Elimination Effect Engine (Party Royale P4). Completely independent from the 11 block
@@ -159,7 +159,10 @@ export class PersonalEffectManager {
    */
   play(o: { key: string; id: string | null | undefined; look: Loadout | null; color: string; x: number; z: number; rotY?: number; startAt?: number; onEnd?: () => void }): boolean {
     const def = o.id ? PERSONAL_FX[o.id] : undefined;
-    if (!def) return false;
+    if (!def) {
+      void ensureFx([o.id]); // not downloaded yet (lazy chunk): classic fall now, ready next time
+      return false;
+    }
     if (this.done.has(o.key) || this.running.some((r) => r.key === o.key)) return true;
     if (this.running.length >= this.maxConcurrent) {
       this.stats.skippedBudget++;

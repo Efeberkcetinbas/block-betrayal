@@ -22,8 +22,11 @@ describe('loadout rules (shared by server + client)', () => {
   it('rejects unknown ids, wrong slots, unbuilt items, missing required slots and incompatible combinations', () => {
     expect(validateLoadout({ ...DEFAULT_LOADOUT, hat: 'hat.nope' })).toMatchObject({ ok: false, error: 'UNKNOWN_ITEM' });
     expect(validateLoadout({ ...DEFAULT_LOADOUT, hat: 'glasses.shades' })).toMatchObject({ ok: false, error: 'WRONG_SLOT' });
-    const unbuilt = CATALOG.find((x) => !x.ready)!;
-    expect(validateLoadout({ ...DEFAULT_LOADOUT, [unbuilt.slot]: unbuilt.id } as Loadout)).toMatchObject({ ok: false, error: 'NOT_AVAILABLE' });
+    // Every catalog item is built now: simulate an unbuilt one.
+    const unbuilt = itemById('hat.crown')!;
+    unbuilt.ready = false;
+    expect(validateLoadout({ ...DEFAULT_LOADOUT, hat: unbuilt.id })).toMatchObject({ ok: false, error: 'NOT_AVAILABLE' });
+    unbuilt.ready = true;
     expect(validateLoadout({ ...DEFAULT_LOADOUT, top: null })).toMatchObject({ ok: false, error: 'MISSING_REQUIRED', slot: 'top' });
     // A costume replaces hair / top / bottom / shoes / hat / mask → those must be empty.
     expect(validateLoadout({ ...DEFAULT_LOADOUT, costume: 'costume.dinosaur' })).toMatchObject({ ok: false, error: 'INCOMPATIBLE' });
@@ -48,8 +51,12 @@ describe('loadout rules (shared by server + client)', () => {
   });
 
   it('normalize repairs anything (garbage, unbuilt, not owned) into a valid look', () => {
-    for (const input of [null, {}, { top: 42, hat: 'hat.nope', skin: 'hat.cap' }, { costume: 'costume.zombie' }, { mask: 'mask.gas', glasses: 'glasses.star' }, { elimFx: CATALOG.find((x) => x.slot === 'elimFx' && !x.ready)!.id }])
+    const fx = itemById('elimFx.lava_melt')!;
+    fx.ready = false;
+    for (const input of [null, {}, { top: 42, hat: 'hat.nope', skin: 'hat.cap' }, { costume: 'costume.zombie' }, { mask: 'mask.gas', glasses: 'glasses.star' }, { elimFx: fx.id }])
       expect(validateLoadout(normalizeLoadout(input as never))).toEqual({ ok: true });
+    expect(normalizeLoadout({ elimFx: fx.id }).elimFx).toBe('elimFx.classic_fall');
+    fx.ready = true;
     // Not owned → dropped (free items always allowed).
     const l = normalizeLoadout({ ...DEFAULT_LOADOUT, hat: 'hat.crown', top: 'top.hoodie' }, () => false);
     expect(l.hat).toBeNull();
@@ -125,7 +132,10 @@ describe('engine: cosmetic:set', () => {
     expect(last().players.find((p) => p.id === 'h0')!.look).toEqual(ninja);
     expect(e.setCosmetics('h0', ['costume.shadow_ninja', 'top.tee'])).toBe('INVALID_COSMETIC'); // incompatible (and top required w/o costume)
     expect(e.setCosmetics('h0', ['hat.cap', 'hat.crown'])).toBe('INVALID_COSMETIC');
-    expect(e.setCosmetics('h0', [...ninja, 'elimFx.lava_melt'].filter((x) => !x.startsWith('elimFx.classic')))).toBe('INVALID_COSMETIC'); // not built yet
+    const fx = itemById('elimFx.lava_melt')!;
+    fx.ready = false; // simulate an unbuilt item
+    expect(e.setCosmetics('h0', [...ninja, 'elimFx.lava_melt'].filter((x) => !x.startsWith('elimFx.classic')))).toBe('INVALID_COSMETIC');
+    fx.ready = true;
     expect(e.setCosmetics('nobody', ninja)).toBe('NOT_IN_ROOM');
     expect(last().players.find((p) => p.id === 'h0')!.look).toEqual(ninja);
   });

@@ -1,9 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { CATALOG, DEFAULT_LOADOUT, equip, type Loadout } from '@bb/shared';
 import { PersonalEffectManager, PERSONAL_BUDGET } from '../three/effects/personal/PersonalEffectManager';
-import { PERSONAL_FX, PERSONAL_FX_IDS } from '../three/effects/personal/registry';
+import { ensureFx, fxLoaded, PERSONAL_FX, PERSONAL_FX_IDS } from '../three/effects/personal/registry';
 import { PROP_NAMES, propGeometry } from '../three/effects/personal/props';
+import { audio } from '../audio/AudioManager';
+import { seeded } from '../three/effects/config';
 
 /** Headless checks of the Personal Elimination Effect Engine (no WebGL needed: it only builds scene objects). */
 
@@ -21,10 +23,41 @@ const countMaterials = (root: THREE.Object3D) => {
 };
 
 describe('personal elimination effects', () => {
-  it('every built (sellable) effect has an implementation and vice versa; ids are unique', () => {
+  it('effect code is lazy: nothing is loaded until asked, then exactly the requested chunk', async () => {
+    expect(PERSONAL_FX_IDS.some((id) => fxLoaded(id))).toBe(false);
+    await ensureFx(['elimFx.black_hole']);
+    expect(fxLoaded('elimFx.black_hole')).toBe(true);
+    expect(PERSONAL_FX_IDS.every((id) => fxLoaded(id))).toBe(false);
+  });
+  beforeAll(async () => {}, 1);
+  it('loads every chunk', async () => {
+    await ensureFx(PERSONAL_FX_IDS);
+    expect(PERSONAL_FX_IDS.every((id) => fxLoaded(id))).toBe(true);
+  });
+
+  it('every built (sellable) effect has an implementation and vice versa; all 80 of the catalog', () => {
     const built = CATALOG.filter((x) => x.slot === 'elimFx' && x.ready && !x.free).map((x) => x.id).sort();
     expect(PERSONAL_FX_IDS.slice().sort()).toEqual(built);
-    expect(built.length).toBeGreaterThanOrEqual(24);
+    expect(new Set(PERSONAL_FX_IDS).size).toBe(80);
+    expect(Object.keys(PERSONAL_FX).sort()).toEqual(built);
+  });
+
+  it('effects are genuinely different: own sound recipe, own create() code, own timing (not recolours)', () => {
+    const srcs = new Set(PERSONAL_FX_IDS.map((id) => PERSONAL_FX[id].create.toString()));
+    expect(srcs.size).toBe(80);
+    // Capture each effect's actual sound recipe (the steps sent to the synth).
+    const orig = audio.synth.bind(audio);
+    const recipes = new Set<string>();
+    let cur: unknown[] = [];
+    audio.synth = ((steps: unknown[]) => void cur.push(steps)) as typeof audio.synth;
+    for (const id of PERSONAL_FX_IDS) {
+      cur = [];
+      PERSONAL_FX[id].sound({ rand: seeded(1) } as unknown as Parameters<(typeof PERSONAL_FX)[string]['sound']>[0]);
+      expect(cur.length, id).toBeGreaterThan(0);
+      recipes.add(JSON.stringify(cur));
+    }
+    audio.synth = orig;
+    expect(recipes.size).toBe(80);
   });
 
   it.each(PERSONAL_FX_IDS)('%s plays start to finish, then releases everything it owned', (id) => {
