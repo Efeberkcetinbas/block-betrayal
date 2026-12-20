@@ -27,7 +27,10 @@ export function createShop(data: DataLayer) {
         d.wallet.ledger.push({ tx, delta: -item.price, reason: 'purchase', at: Date.now() });
         d.wallet.ledger = d.wallet.ledger.slice(-120);
         d.inventory.owned[item.id] = Date.now();
-        return { ok: true, balance: d.wallet.coins, granted: [item.id], price: item.price };
+        // A costume's signature extras (its kill effect) come with it in the same transaction.
+        const extras = (item.grants ?? []).filter((g) => !owns(d, g));
+        for (const g of extras) d.inventory.owned[g] = Date.now();
+        return { ok: true, balance: d.wallet.coins, granted: [item.id, ...extras], price: item.price };
       });
     },
 
@@ -46,7 +49,9 @@ export function createShop(data: DataLayer) {
         d.wallet.ledger.push({ tx, delta: -price, reason: 'bundle', at: Date.now() });
         d.wallet.ledger = d.wallet.ledger.slice(-120);
         for (const id of rest) d.inventory.owned[id] = Date.now();
-        return { ok: true, balance: d.wallet.coins, granted: rest, price };
+        const extras = rest.flatMap((id) => itemById(id)?.grants ?? []).filter((g) => !owns(d, g));
+        for (const g of extras) d.inventory.owned[g] = Date.now();
+        return { ok: true, balance: d.wallet.coins, granted: [...rest, ...extras], price };
       });
     },
 

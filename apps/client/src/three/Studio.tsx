@@ -5,6 +5,7 @@ import { DEFAULT_LOADOUT, MAP_IDS, type Loadout } from '@bb/shared';
 import { useUi } from '../store/ui';
 import { useProfile } from '../store/profile';
 import { animateLimbs, CharacterModel, type CharacterRefs, type Pose } from './Characters';
+import { flashAura } from './handAura';
 import { Environment } from './Environment';
 import { motionFor } from '../cosmetics/motion';
 import { personalFx } from './effects/personal/runtime';
@@ -123,7 +124,7 @@ function StudioAvatar({ look }: { look: Loadout }) {
   const body = useRef<THREE.Group>(null);
   const target = useRef<THREE.Group>(null);
   const tBody = useRef<THREE.Group>(null);
-  const st = useRef({ stride: 0, started: performance.now(), nonce: -1, rot: useUi.getState().rot, fxFired: false, hitAt: 0, x: 0, tShow: 0 });
+  const st = useRef({ stride: 0, started: performance.now(), nonce: -1, rot: useUi.getState().rot, fxFired: false, flashed: false, hitAt: 0, x: 0, tShow: 0 });
   useFrame((_, dtRaw) => {
     const dt = Math.min(dtRaw, 0.05);
     const ui = useUi.getState();
@@ -132,6 +133,7 @@ function StudioAvatar({ look }: { look: Loadout }) {
       s.nonce = ui.animNonce;
       s.started = performance.now();
       s.fxFired = false;
+      s.flashed = false;
     }
     const t = performance.now() / 1000;
     const el = (performance.now() - s.started) / 1000;
@@ -172,6 +174,10 @@ function StudioAvatar({ look }: { look: Loadout }) {
         pose = el < KILL_HIT_AT ? 'push' : 'move';
         k = el < KILL_HIT_AT ? Math.pow(Math.max(0, Math.sin((el / KILL_HIT_AT) * Math.PI)), 3) : 0;
         lean = el < KILL_HIT_AT ? 0.12 : 0;
+        if (el >= KILL_HIT_AT - 0.25 && !s.flashed) {
+          s.flashed = true;
+          flashAura('studio'); // the attacker's hands flare as the spell is cast (costumes with a hand aura)
+        }
         if (el >= KILL_HIT_AT && !s.fxFired && target.current) {
           const r = personalFx.preview(look.elimFx, target.current, TARGET_LOOK);
           if (r === 'pending') break; // effect code still downloading: wait, then hit
@@ -231,7 +237,7 @@ function StudioAvatar({ look }: { look: Loadout }) {
     <group ref={outer}>
       <group ref={atk}>
         <group ref={body}>
-          <CharacterModel color={'#ff7a1a'} look={look} refs={refs} shadows />
+          <CharacterModel color={'#ff7a1a'} look={look} refs={refs} shadows auraKey="studio" />
         </group>
       </group>
       <group ref={target} position={[TARGET_X, 0, 0]} rotation={[0, -Math.PI / 2, 0]} visible={false} data-testid="kill-target">

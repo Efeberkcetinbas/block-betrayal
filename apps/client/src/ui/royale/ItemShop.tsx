@@ -207,6 +207,11 @@ export function ItemShop() {
                 🎯 {t.killNote}
               </p>
             )}
+            {item.grantedBy && (
+              <p className="earn" data-testid="comes-with">
+                🌿 {t.comesWith(itemById(item.grantedBy)?.name ?? item.grantedBy)}
+              </p>
+            )}
             {item.collection && <p className="coll">{t.collection}: {t.collections[item.collection] ?? item.collection}</p>}
             <div className="detail-actions">
               <button className="btn small ghost" onClick={() => useUi.getState().play(animForSlot(item.slot))} data-testid="shop-preview">

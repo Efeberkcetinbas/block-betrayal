@@ -89,6 +89,11 @@ export function AvatarStudio() {
             <b>{sel.name}</b> <RarityTag item={sel} />
             {sel.desc && <p>{lang === 'tr' ? sel.desc.tr : sel.desc.en}</p>}
             {sel.unlock && !owned(sel.id) && <p className="earn">🔒 {unlockText(sel, t)}</p>}
+            {sel.grantedBy && (
+              <p className="earn" data-testid="comes-with">
+                🌿 {t.comesWith(itemById(sel.grantedBy)?.name ?? sel.grantedBy)}
+              </p>
+            )}
             {purchasable(sel) && !owned(sel.id) && (
               <div className="detail-actions">
                 {armed !== sel.id ? (

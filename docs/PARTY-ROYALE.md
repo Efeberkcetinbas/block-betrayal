@@ -15,6 +15,7 @@ server-authoritative. No accounts, no real money, no payment API, no paid random
 | P7 | Rewards from the server's game-over data (once per match key), XP / levels / level rewards, daily + weekly missions, 15 tiered achievements, collection rewards, celebrations | [DEMO-DATA.md](DEMO-DATA.md) |
 | P8 | Game-style main menu with my 3D avatar, level and coins; profile (stats, records, collection, history); titles / banners in the lobby; Web Share invite; quick rematch | — |
 | P9 | Polish Lab Party Royale tools, lazy royale screens, material budget fix, regression | [POLISH.md](POLISH.md), [TEST-REPORT.md](TEST-REPORT.md) |
+| Content | **Emerald Druid** costume (glowing hands) + its signature kill effect **Emerald Spirit** (comes with the costume) | [COSMETICS.md](COSMETICS.md), [PERSONAL-EFFECTS.md](PERSONAL-EFFECTS.md) |
 | Fix | **Kill Effects** (the effect plays on the rivals YOU eliminate, server-attributed) and the **Victory Ceremony** (a separate 4.3–5.3 s presentation before the results) | [PERSONAL-EFFECTS.md](PERSONAL-EFFECTS.md), below |
 
 ## Catalog (all built — nothing unbuilt is sold)

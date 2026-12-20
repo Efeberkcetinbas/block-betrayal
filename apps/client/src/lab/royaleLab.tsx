@@ -108,6 +108,9 @@ export function runMultiElimination(make: () => PublicRoomState, victims: number
     return T.reveal + T.roundResult;
   }
   const dead = scenario === 'self' ? ['me', ...ids] : ids;
+  // "You" are the attack's destroyer (private state only, like a real round): your own screen flashes your hands.
+  const setRole = (role: 'destroyer' | 'runner') => useGame.setState((g) => (g.priv ? { priv: { ...g.priv, role, killFx: role === 'destroyer' ? labLook.fx : null } } : {}));
+  setRole('destroyer');
   const idx = PERSONAL_FX_IDS.indexOf(labLook.fx);
   const kills: KillEvent[] = dead.map((id, k) => ({
     victimId: id,
@@ -132,6 +135,7 @@ export function runMultiElimination(make: () => PublicRoomState, victims: number
     T.roundResult,
   );
   step(() => {
+    setRole('runner');
     publish(make(), 'ROLE_ASSIGNMENT', 0);
     done?.();
   }, 0);
@@ -349,7 +353,7 @@ export function RoyaleLabPanel({ makeRoom, reload, victory, brawl }: { makeRoom:
       </div>
       <div className="lab-grid">
         <button onClick={() => void runCycle()} data-testid="lab-fx-cycle">
-          test all 80 (3 targets each)
+          test all {PERSONAL_FX_IDS.length} (3 targets each)
         </button>
         <button onClick={() => stopRoyaleLab()}>stop</button>
         <button onClick={() => brawl(2, false)} data-testid="lab-final-kill">

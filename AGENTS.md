@@ -94,6 +94,8 @@ npm run measure:server       # server tick time + bytes per client
     victim of that attack), shrink / edge / ring-stage brawl / random draw / forfeit → standard, Final Showdown and
     DUEL-stage brawl → winner. Public looks never contain `elimFx` (`publicLook`), public attack kills never contain
     `killerId`, never map an effect to a player. Never attribute an elimination to a random player.
+    Costume signature effects (`grants` / `grantedBy`, e.g. Emerald Druid → Emerald Spirit) use the same rules; the
+    caster's hand flare (`flashAura`) only for a public killer, or locally for the destroyer's own screen.
 23. **Victory Ceremony**: logical end and presentation are separate. `gameOver.ceremony.ms` comes from the shared
     `ceremonyMs` (fixed clip per victory); the server only refuses rematch / lobby / emotes with `CEREMONY_RUNNING`
     until `ceremonyUntil` (its own clock) — never make a server timer depend on client animations. Skip is local.

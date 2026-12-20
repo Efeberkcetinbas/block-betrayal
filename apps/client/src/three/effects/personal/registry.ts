@@ -1,11 +1,11 @@
 import type { PersonalFxDef } from './PersonalEffectManager';
 
 /**
- * Personal effect registry with LAZY loading: the effect code lives in 4 chunks that are downloaded only
+ * Personal effect registry with LAZY loading: the effect code lives in 5 chunks that are downloaded only
  * when needed (effects equipped by players in the room, or picked in the studio / shop) — never all 80
- * at game start. `PERSONAL_FX` fills as chunks arrive.
+ * at game start (4 collection chunks with the 80 effects + 1 chunk of costume signature effects). `PERSONAL_FX` fills as chunks arrive.
  */
-type Chunk = 'batch1' | 'batch2' | 'batch3' | 'batch4';
+type Chunk = 'batch1' | 'batch2' | 'batch3' | 'batch4' | 'signature';
 const CHUNK_OF: Record<string, Chunk> = {
   fire_soul: 'batch1',
   ice_shatter: 'batch1',
@@ -87,12 +87,15 @@ const CHUNK_OF: Record<string, Chunk> = {
   dimension_rift: 'batch4',
   smoke_clone: 'batch4',
   chess_pieces: 'batch4',
+  // Signature kill effects of character costumes (Emerald Druid).
+  emerald_spirit: 'signature',
 };
 const LOADERS: Record<Chunk, () => Promise<PersonalFxDef[]>> = {
   batch1: () => import('./defs/batch1').then((m) => m.BATCH1),
   batch2: () => import('./defs/batch2').then((m) => m.BATCH2),
   batch3: () => import('./defs/batch3').then((m) => m.BATCH3),
   batch4: () => import('./defs/batch4').then((m) => m.BATCH4),
+  signature: () => import('./defs/signature').then((m) => m.SIGNATURE),
 };
 
 export const PERSONAL_FX: Record<string, PersonalFxDef> = {};

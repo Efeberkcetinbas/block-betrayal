@@ -214,6 +214,13 @@ const COSTUMES: [string, string, Rarity, string, string, Slot[]?][] = [
   ['stone_golem', 'Stone Golem', 'mythic', 'A bulky body of mossy stone with glowing cracks.', 'Parlayan çatlaklı, yosunlu taştan iri gövde.', ['glasses', 'back', 'wings']],
 ];
 COSTUMES.forEach(([k, n, r, en, tr, extra], i) => it('costume', k, n, r, { step: i % 5, desc: d(en, tr), blocks: [...COSTUME_BLOCKS, ...(extra ?? [])] }));
+// Character costume with its own signature kill effect (granted with the costume, equipped with it by default).
+it('costume', 'emerald_druid', 'Emerald Druid', 'legendary', {
+  step: 3,
+  desc: d('A forest druid: leaf mantle, moss cloak, an antler crown and hands glowing with green spirit light. Comes with the Emerald Spirit kill effect.', 'Bir orman druidi: yaprak omuzluk, yosun pelerin, boynuz taç ve yeşil ruh ışığıyla parlayan eller. Zümrüt Ruh yok etme efektiyle gelir.'),
+  blocks: [...COSTUME_BLOCKS, 'glasses', 'back'],
+  grants: ['elimFx.emerald_spirit'],
+});
 
 // ───────── motion styles ─────────
 const WALKS: [string, string, Rarity | null][] = [
@@ -425,6 +432,13 @@ const FX_RARITY_BUMP: Record<string, Rarity> = {
 };
 for (const [col, rarity, list] of FX)
   list.forEach(([k, n, en, tr], i) => it('elimFx', k, n, FX_RARITY_BUMP[k] ?? rarity, { collection: col, desc: d(en, tr), step: i % 5 }));
+// Signature kill effect of the Emerald Druid costume (not sold alone: it comes with the costume).
+it('elimFx', 'emerald_spirit', 'Emerald Spirit', 'legendary', {
+  collection: 'signature',
+  price: 0,
+  grantedBy: 'costume.emerald_druid',
+  desc: d('Rivals you eliminate are bound by a green rune ring and vines, held in the air and dissolve into green spirit light.', 'Elediğin rakipleri yeşil bir rün halkası ve sarmaşıklar sarar, havada tutar ve yeşil ruh ışığına çözer.'),
+});
 
 // ───────── profile: titles & banners ─────────
 it('title', 'newcomer', 'Newcomer', 'common', { free: true });
@@ -529,6 +543,9 @@ refreshCatalog();
 
 export const itemById = (id: string): CosmeticItem | undefined => byId.get(id);
 
+// Sanity: granted extras exist and point back at the item that grants them.
+for (const x of CATALOG) for (const g of x.grants ?? []) if (byId.get(g)?.grantedBy !== x.id) throw new Error(`catalog: ${x.id} grants ${g} without grantedBy`);
+
 // Sanity: every achievement / level reward item exists.
 for (const a of ACHIEVEMENTS) for (const id of Object.values(a.items ?? {})) if (!byId.has(id)) throw new Error(`catalog: missing ${id}`);
 for (const l of LEVEL_REWARDS) if (!byId.has(l.item)) throw new Error(`catalog: missing ${l.item}`);
@@ -543,8 +560,8 @@ export const BUNDLES: Bundle[] = [
   { id: 'bundle.spooky', name: 'Spooky Pack', rarity: 'epic', discount: 0.3, items: ['costume.pumpkin_head', 'walk.zombie', 'trail.ghost', 'elimFx.ghost_soul', 'wings.bat'], desc: d('Haunt the arena.', 'Arenaya musallat ol.') },
 ];
 
-/** Items that can be bought in the shop right now. */
-export const purchasable = (x: CosmeticItem) => x.ready && !x.free && !x.unlock && x.price > 0;
+/** Items that can be bought in the shop right now (a costume's signature extras come with the costume instead). */
+export const purchasable = (x: CosmeticItem) => x.ready && !x.free && !x.unlock && !x.grantedBy && x.price > 0;
 
 /** Bundle price for a player: the not-owned purchasable items, discounted. 0 = nothing left to buy. */
 export function bundlePrice(b: Bundle, owned: (id: string) => boolean): number {

@@ -1,4 +1,4 @@
-import { ACHIEVEMENTS, ECONOMY, normalizeLoadout, type Loadout } from '@bb/shared';
+import { ACHIEVEMENTS, ECONOMY, itemById, normalizeLoadout, type Loadout } from '@bb/shared';
 
 /**
  * Versioned DEMO save document (one per browser). NOT a secure account: anything here can be edited
@@ -203,6 +203,8 @@ export function sanitize(doc: Raw, now = Date.now()): { save: DemoSave; repaired
   const rec = obj(st.records);
   const owned: Record<string, number> = {};
   for (const [k, v] of Object.entries(obj(inv.owned)).slice(0, 2000)) if (typeof k === 'string' && k.length <= 64) owned[k] = num(v, now);
+  // Items owned without their granted extras (older save, Lab grant): the costume's signature kill effect comes with it.
+  for (const id of Object.keys(owned)) for (const g of itemById(id)?.grants ?? []) if (!(g in owned)) owned[g] = owned[id];
   const ownedFn = (id: string) => id in owned;
   const ach: DemoSave['achievements'] = {};
   for (const a of ACHIEVEMENTS) {

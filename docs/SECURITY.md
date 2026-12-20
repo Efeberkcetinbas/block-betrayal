@@ -107,7 +107,9 @@ in public state), `rooms.test.ts` (10 clients), `rounds.test.ts` (attack shapes,
   `DANGER` together with the targets. `room.killFx` (preload) is an unordered set, outside the lobby only.
   Accepted, documented limitation: someone who knows a friend's kill effect can infer that round's destroyer when
   it plays at the break (after `REVEAL`). A destroyer caught by their own attack makes every victim of that attack
-  fall with the standard effect, so the missing effect isn't a tell.
+  fall with the standard effect, so the missing effect isn't a tell. A costume's glowing hands flare when its kill
+  effect lands only where the killer is already known: brawl / Final Showdown winners for everyone, an attack only on
+  the destroyer's own screen (private state) — nothing about the destroyer is published for it.
 - `player:emote {}`: lobby / game over only, 2.5 s rate limit, the server uses the emote of the validated look;
   `emotes` is serialized only in those phases; refused with `CEREMONY_RUNNING` during the victory ceremony.
 - **Victory ceremony**: `gameOver.ceremony = {victory, ms}` (absent for a draw) and a server-side window

@@ -120,7 +120,23 @@ export function equip(l: Loadout, slot: Slot, id: string | null): Loadout {
   }
   const blocked = blockedSlots(next);
   for (const s of REQUIRED_SLOTS) if (!next[s] && !blocked.has(s)) next[s] = fallback(s);
+  if (next.costume !== l.costume) signatureFollowsCostume(l.costume, next);
   return next;
+}
+
+/** A costume's signature kill effect (e.g. the Emerald Druid's Emerald Spirit), if it has one. */
+export const signatureKillFx = (costume: string | null | undefined): string | null =>
+  (costume && itemById(costume)?.grants?.find((g) => itemById(g)?.slot === 'elimFx')) || null;
+
+/**
+ * A costume's signature kill effect is equipped with it when the kill effect is still the standard one, and
+ * goes back to the standard one when that costume is taken off (it can still be equipped on its own afterwards).
+ */
+function signatureFollowsCostume(prevCostume: string | null, next: Loadout) {
+  const old = signatureKillFx(prevCostume);
+  if (old && next.elimFx === old) next.elimFx = fallback('elimFx');
+  const fx = signatureKillFx(next.costume);
+  if (fx && (!next.elimFx || next.elimFx === DEFAULT_LOADOUT.elimFx)) next.elimFx = fx;
 }
 
 /** Loadout from a list of ids (network form). Null if two ids target the same slot or an id is unknown. */

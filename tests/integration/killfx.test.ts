@@ -99,3 +99,35 @@ describe('Kill Effects — server attribution (real clients)', () => {
     expect((await cs[0].emit(C2S.playAgain, {})).ok).toBe(true);
   }, 30_000);
 });
+
+describe('Emerald Druid — character costume + signature kill effect (real clients)', () => {
+  it('the druid look is accepted; everyone sees the costume (never the kill effect); the druid destroyer\'s victims get Emerald Spirit', async () => {
+    const cs = await makeRoom(url, 4, { gridSize: 6 });
+    all.push(...cs);
+    // Equipping the costume equips its signature kill effect (same shared rule the Studio uses).
+    const druid = loadoutIds(equip({ ...DEFAULT_LOADOUT }, 'costume', 'costume.emerald_druid'));
+    expect(druid).toContain('elimFx.emerald_spirit');
+    for (const c of cs) expect(await c.emit(C2S.setCosmetics, { look: druid })).toEqual({ ok: true, data: null });
+    setMoveSeconds(server, cs[0].code, 4);
+    const { destroyer } = await toMovement(cs);
+    // In the match every client sees every druid (public look: costume yes, kill effect no).
+    for (const c of cs) {
+      const st = c.states.at(-1)!;
+      for (const p of st.players) {
+        expect(p.look).toContain('costume.emerald_druid');
+        expect(p.look).not.toContain('elimFx.emerald_spirit');
+      }
+      expect(c.priv?.killFx).toBe('elimFx.emerald_spirit'); // own kill effect: private only
+    }
+    const [r1, r2, safe] = cs.filter((c) => c !== destroyer);
+    await setTargets(destroyer, [[2, 2]]);
+    await Promise.all([r1.walkTo([2.2, 2.2]), r2.walkTo([1.8, 1.8]), destroyer.walkTo([4.5, 4.5]), safe.walkTo([0.5, 4.5])]);
+    const res = await Promise.all(cs.map((c) => c.waitPhase('ROUND_RESULT', 1, 12_000)));
+    const kills = res[0].destruction!.kills!;
+    expect(kills.map((k) => k.victimId).sort()).toEqual([r1.playerId, r2.playerId].sort());
+    for (const k of kills) expect(k).toMatchObject({ reason: 'attack', fx: 'elimFx.emerald_spirit' });
+    for (const k of kills) expect(k.killerId).toBeUndefined();
+    for (const r of res) expect(r.destruction!.kills).toEqual(kills); // same on every client
+  }, 40_000);
+});
+

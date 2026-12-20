@@ -68,7 +68,7 @@ export type TileState = 'equipped' | 'owned' | 'buy' | 'earn';
 export function itemState(item: CosmeticItem, equippedId: string | null, owned: (id: string) => boolean): TileState {
   if (equippedId === item.id) return 'equipped';
   if (item.free || owned(item.id)) return 'owned';
-  return item.unlock ? 'earn' : 'buy';
+  return item.unlock || item.grantedBy ? 'earn' : 'buy';
 }
 
 export function ItemTile({ item, state, selected, onClick, fav, isNew }: { item: CosmeticItem; state: TileState; selected?: boolean; onClick: () => void; fav?: boolean; isNew?: boolean }) {

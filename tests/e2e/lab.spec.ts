@@ -289,7 +289,7 @@ test.describe('Polish Lab — destruction effects', () => {
 });
 
 test.describe('Polish Lab — Party Royale tools', () => {
-  test('demo economy tools, Kill Effect scenarios (attack / self-hit / edge / stress), the 12 victory ceremonies and all 80 kill effects in the real game scene', async ({ browser }) => {
+  test('demo economy tools, Kill Effect scenarios (attack / self-hit / edge / stress), the 12 victory ceremonies and all 81 kill effects (80 + Emerald Druid signature) in the real game scene', async ({ browser }) => {
     test.setTimeout(1_200_000);
     const p = await newPlayer(browser, 'LabRoyale', { viewport: { width: 1100, height: 700 } });
     const errors: string[] = [];
@@ -339,16 +339,17 @@ test.describe('Polish Lab — Party Royale tools', () => {
     expect(cerRows.filter((r) => r.earlyResults || r.resultsAt < 0 || !r.bannerSeen || r.errors > 0)).toEqual([]);
     await expect(cer).toHaveAttribute('data-bad', '0');
 
-    // All 80, one after another, 3 dummies each.
+    // All 81 (80 collection effects + the Emerald Druid signature effect), one after another, 3 dummies each.
     await p.page.getByTestId('lab-players').selectOption('4');
     await p.page.getByTestId('lab-fx-cycle').click();
     const res = p.page.getByTestId('lab-fx-cycle-result');
-    await expect(res).toHaveAttribute('data-done', '80', { timeout: 800_000 });
+    await expect(res).toHaveAttribute('data-done', '81', { timeout: 800_000 });
     const rows = await p.page.evaluate(() => (window as unknown as { __bbLabFxCycle: { id: string; played: number; classic: number; errors: number; maxParticles: number }[] }).__bbLabFxCycle);
     expect(rows.filter((r) => r.played !== 3 || r.errors > 0)).toEqual([]);
     await expect(res).toHaveAttribute('data-bad', '0');
-    expect(rows).toHaveLength(80);
-    expect(new Set(rows.map((r) => r.id)).size).toBe(80);
+    expect(rows).toHaveLength(81);
+    expect(new Set(rows.map((r) => r.id)).size).toBe(81);
+    expect(rows.map((r) => r.id)).toContain('elimFx.emerald_spirit');
     expect(rows.every((r) => r.played === 3)).toBe(true);
     expect(errors).toEqual([]);
     await p.close();

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { newPlayer } from './helpers';
+import { createRoom, joinByCode, newPlayer } from './helpers';
 
 /** Party Royale demo screens (browser). Data lives in this browser's localStorage (demo). */
 test.describe('Party Royale', () => {
@@ -72,6 +72,58 @@ test.describe('Party Royale', () => {
     expect(save.cosmetics.loadout.elimFx).toBe('elimFx.black_hole');
     expect(errors).toEqual([]);
     await p.close();
+  });
+
+  test('Emerald Druid: found in the Studio, previewed, bought (comes with its kill effect), saved, kept after reload, and rendered with glowing hands in another player\'s online match', async ({ browser }) => {
+    test.setTimeout(150_000);
+    const a = await newPlayer(browser, 'Druid', {}, 'tr');
+    const errors: string[] = [];
+    a.page.on('pageerror', (e) => errors.push(String(e)));
+    await a.page.getByTestId('btn-studio').click();
+    await a.page.getByTestId('slot-costume').click();
+    const tile = a.page.locator('[data-testid="item-grid"] [data-id="costume.emerald_druid"]');
+    await expect(tile).toBeVisible();
+    await tile.click();
+    await expect(a.page.getByTestId('item-detail')).toContainText('Emerald Druid');
+    await expect(a.page.getByTestId('item-detail')).toContainText('Zümrüt Ruh');
+    // 3D preview: hand auras are mounted on the studio character; the kill preview plays the druid's own effect.
+    await expect.poll(() => a.page.evaluate(() => (window as unknown as { __bbAvatars: { auras(): number } }).__bbAvatars.auras())).toBeGreaterThanOrEqual(2);
+    const played = () => a.page.evaluate(() => (window as unknown as { __bbPersonalFx: { played: number } }).__bbPersonalFx.played);
+    const n0 = await played();
+    await a.page.getByTestId('anim-elim').click();
+    await expect.poll(played, { timeout: 20_000 }).toBe(n0 + 1);
+    // Buy (demo coins) → the costume and its kill effect, then save.
+    await a.page.getByTestId('studio-buy').click();
+    await a.page.getByTestId('studio-buy-ok').click();
+    await a.page.getByTestId('studio-save').click();
+    await expect(tile).toHaveAttribute('data-state', 'equipped');
+    await a.page.getByTestId('slot-elimFx').click();
+    const fxTile = a.page.locator('[data-testid="item-grid"] [data-id="elimFx.emerald_spirit"]');
+    await expect(fxTile).toHaveAttribute('data-state', 'equipped');
+    await fxTile.click();
+    await expect(a.page.getByTestId('comes-with')).toContainText('Emerald Druid');
+    // Reload: still the druid.
+    await a.page.reload();
+    const save = await a.page.evaluate(() => JSON.parse(localStorage.getItem('bb-demo-save') ?? '{}'));
+    expect(save.cosmetics.loadout).toMatchObject({ costume: 'costume.emerald_druid', elimFx: 'elimFx.emerald_spirit' });
+    expect(save.inventory.owned).toHaveProperty(['costume.emerald_druid']);
+    expect(save.inventory.owned).toHaveProperty(['elimFx.emerald_spirit']);
+    // Online match: the other player's browser renders the druid (costume + both hand auras).
+    const b2 = await newPlayer(browser, 'Watcher');
+    const code = await createRoom(a);
+    await joinByCode(b2, code);
+    await a.page.getByTestId('start-match').click();
+    // (Role assignment: everyone is shown; during the secret movement other players are not rendered at all.)
+    const seen = () =>
+      b2.page.evaluate(() => {
+        const h = (window as unknown as { __bbAvatars: { costumes(): Record<string, string | null>; auras(): number } }).__bbAvatars;
+        const c = h.costumes();
+        return `${c.Druid}|${c.Watcher ?? null}|${h.auras() >= 2}`;
+      });
+    await expect.poll(seen, { timeout: 30_000, intervals: [100] }).toBe('costume.emerald_druid|null|true');
+    expect(errors).toEqual([]);
+    await a.close();
+    await b2.close();
   });
 
   test('Kill Effects in the shop: renamed category, rival-centred description, attacker + target preview that replays', async ({ browser }) => {

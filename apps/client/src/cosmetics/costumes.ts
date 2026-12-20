@@ -2,7 +2,7 @@ import { B, C, S, T, stepCone, shade, type Part } from './voxel';
 import type { BottomDef, Sleeve } from './parts';
 
 /**
- * 24 costumes = full character models (own head / body / limb geometry, not recolours).
+ * 25 costumes = full character models (own head / body / limb geometry, not recolours).
  * `torso(color)` receives the player colour: every costume keeps a small player-colour element (belt,
  * badge or gem) so players stay recognizable in a match. Visual only: same body size, same hitbox.
  */
@@ -21,6 +21,8 @@ export interface CostumeDef {
   shoesColor?: string;
   arm?: (skin: string, side: number) => Part[];
   leg?: (skin: string) => Part[];
+  /** Glowing spirit light around both hands (rendered by CharacterModel, visual only). */
+  handAura?: string;
 }
 
 const head = (skin: string): Part => B(0.44, 0.4, 0.42, 0, 1.02, 0, skin);
@@ -233,6 +235,56 @@ export const COSTUMES: Record<string, CostumeDef> = {
     head: (skin) => [B(0.5, 0.48, 0.48, 0, 1.05, -0.02, '#2a0f3d'), B(0.32, 0.3, 0.02, 0, 1.0, 0.215, shade(skin, 0.45)), B(0.07, 0.04, 0.022, -0.08, 1.05, 0.218, '#b388ff'), B(0.07, 0.04, 0.022, 0.08, 1.05, 0.218, '#b388ff'), ...stepCone(0.3, 0.24, 4, 0, 1.28, -0.08, '#2a0f3d', -0.25)],
     arm: (skin, side) => armOf('#2a0f3d', shade(skin, 0.7), side > 0 ? [B(0.035, 0.95, 0.035, 0, -0.3, 0.06, '#4e342e'), S(0.07, 0, 0.17, 0.06, '#b388ff'), T(0.08, 0.012, 0, 0.17, 0.06, '#7c4dff', 0, 12)] : []),
     leg: () => [B(0.18, 0.36, 0.2, 0, -0.18, 0, '#2a0f3d')],
+  },
+  emerald_druid: {
+    // Forest druid: bark-brown tunic with a rope belt, layered leaf mantle, moss cloak, leaf circlet with a
+    // wooden antler crown, bark bracers and green spirit light around both hands (handAura).
+    torso: (color) => {
+      const leaves = ['#2e7d32', '#43a047', '#66bb6a'];
+      return [
+        body('#6b4a2b'),
+        B(0.5, 0.2, 0.31, 0, 0.3, 0, '#5d4027'),
+        B(0.48, 0.045, 0.3, 0, 0.43, 0, '#c8a97e'),
+        B(0.06, 0.06, 0.03, 0.1, 0.42, 0.16, '#b08d5e'),
+        B(0.025, 0.12, 0.02, 0.12, 0.35, 0.162, '#c8a97e'),
+        B(0.09, 0.09, 0.05, -0.15, 0.37, 0.165, '#4e342e'),
+        B(0.03, 0.3, 0.02, 0, 0.6, 0.146, '#43a047'),
+        ...[0.52, 0.62, 0.7].map((y, i) => B(0.06, 0.035, 0.02, i % 2 ? 0.035 : -0.035, y, 0.149, '#7cb342', 0, 0, i % 2 ? -0.6 : 0.6)),
+        // leaf mantle over the shoulders
+        B(0.5, 0.08, 0.32, 0, 0.84, 0, '#388e3c'),
+        ...[-1, 1].flatMap((sd) => [B(0.2, 0.1, 0.32, sd * 0.3, 0.82, 0, '#2e7d32', 0, 0, -sd * 0.25), B(0.16, 0.06, 0.3, sd * 0.34, 0.75, 0, '#43a047', 0, 0, -sd * 0.35)]),
+        ...[-0.2, -0.12, -0.04, 0.04, 0.12, 0.2].map((x, i) => B(0.08, 0.11, 0.03, x, 0.77 - (i % 2) * 0.02, 0.158, leaves[i % 3], 0, 0, Math.PI / 4)),
+        B(0.07, 0.07, 0.02, 0, 0.79, 0.176, color, 0, 0, Math.PI / 4),
+        // moss cloak with a leaf hem
+        B(0.5, 0.66, 0.04, 0, 0.5, -0.17, '#1b5e20'),
+        ...[[-0.12, 0.62], [0.1, 0.45], [-0.05, 0.3]].map(([x, y]) => B(0.13, 0.1, 0.012, x, y, -0.193, '#33691e')),
+        ...[-0.2, -0.1, 0, 0.1, 0.2].map((x, i) => B(0.08, 0.08, 0.035, x, 0.17, -0.17, leaves[i % 3], 0, 0, Math.PI / 4)),
+      ];
+    },
+    head: (skin, face) => [
+      head(skin),
+      ...face,
+      // long earthy hair (back + sides + top)
+      B(0.46, 0.34, 0.06, 0, 0.99, -0.22, '#4e3b2a'),
+      B(0.035, 0.26, 0.3, -0.232, 1.04, -0.06, '#4e3b2a'),
+      B(0.035, 0.26, 0.3, 0.232, 1.04, -0.06, '#4e3b2a'),
+      B(0.46, 0.06, 0.44, 0, 1.235, 0, '#4e3b2a'),
+      // leaf circlet with a glowing seed
+      B(0.47, 0.05, 0.45, 0, 1.17, 0, '#2e7d32'),
+      ...[-0.15, -0.06, 0.06, 0.15].map((x, i) => B(0.07, 0.07, 0.02, x, 1.19, 0.229, i % 2 ? '#7cb342' : '#66bb6a', 0, 0, Math.PI / 4)),
+      B(0.06, 0.06, 0.02, 0, 1.2, 0.234, '#b9f6ca', 0, 0, Math.PI / 4),
+      // wooden antler crown with small leaves
+      ...[-1, 1].flatMap((sd) => [
+        B(0.05, 0.22, 0.05, sd * 0.16, 1.34, -0.02, '#8d6e63', 0, 0, -sd * 0.35),
+        B(0.045, 0.2, 0.045, sd * 0.25, 1.5, -0.02, '#8d6e63', 0, 0, -sd * 0.7),
+        B(0.04, 0.13, 0.04, sd * 0.16, 1.5, -0.02, '#a1887f', 0, 0, sd * 0.2),
+        B(0.04, 0.1, 0.04, sd * 0.34, 1.6, -0.02, '#a1887f', 0, 0, -sd * 1.1),
+        B(0.065, 0.04, 0.02, sd * 0.21, 1.43, 0.012, '#7cb342', 0, 0, sd * 0.5),
+      ]),
+    ],
+    arm: () => armOf('#2e7d32', '#d7b48a', [B(0.14, 0.08, 0.15, 0, -0.25, 0, '#6d4c41'), B(0.142, 0.02, 0.152, 0, -0.18, 0, '#7cb342'), B(0.135, 0.05, 0.145, 0, -0.04, 0, '#388e3c')]),
+    leg: () => legOf('#5d4027', '#4e342e', 0.1, [B(0.172, 0.03, 0.192, 0, -0.12, 0, '#7cb342'), B(0.06, 0.04, 0.02, 0.04, -0.31, 0.13, '#66bb6a', 0, 0, 0.5)]),
+    handAura: '#69f0ae',
   },
   stone_golem: {
     skin: '#8d8d8d',

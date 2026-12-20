@@ -34,16 +34,16 @@ describe('personal elimination effects', () => {
     expect(PERSONAL_FX_IDS.every((id) => fxLoaded(id))).toBe(true);
   });
 
-  it('every built (sellable) effect has an implementation and vice versa; all 80 of the catalog', () => {
+  it('every built (sellable) effect has an implementation and vice versa; all 80 of the catalog + the Emerald Druid signature effect', () => {
     const built = CATALOG.filter((x) => x.slot === 'elimFx' && x.ready && !x.free).map((x) => x.id).sort();
     expect(PERSONAL_FX_IDS.slice().sort()).toEqual(built);
-    expect(new Set(PERSONAL_FX_IDS).size).toBe(80);
+    expect(new Set(PERSONAL_FX_IDS).size).toBe(81); // 80 collection effects + elimFx.emerald_spirit
     expect(Object.keys(PERSONAL_FX).sort()).toEqual(built);
   });
 
   it('effects are genuinely different: own sound recipe, own create() code, own timing (not recolours)', () => {
     const srcs = new Set(PERSONAL_FX_IDS.map((id) => PERSONAL_FX[id].create.toString()));
-    expect(srcs.size).toBe(80);
+    expect(srcs.size).toBe(81);
     // Capture each effect's actual sound recipe (the steps sent to the synth).
     const orig = audio.synth.bind(audio);
     const recipes = new Set<string>();
@@ -56,7 +56,7 @@ describe('personal elimination effects', () => {
       recipes.add(JSON.stringify(cur));
     }
     audio.synth = orig;
-    expect(recipes.size).toBe(80);
+    expect(recipes.size).toBe(81);
   });
 
   it('every effect fits its material share: a full concurrent budget of the SAME effect never falls back to the classic fall', async () => {

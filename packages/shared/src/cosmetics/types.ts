@@ -76,7 +76,7 @@ export const SLOT_CATEGORY: Record<Slot, Exclude<ShopCategory, 'featured' | 'bun
   banner: 'profile',
 };
 
-export type EffectCollection = 'elemental' | 'cosmic' | 'funny' | 'digital' | 'magic' | 'luxury' | 'cartoon' | 'mystery';
+export type EffectCollection = 'elemental' | 'cosmic' | 'funny' | 'digital' | 'magic' | 'luxury' | 'cartoon' | 'mystery' | 'signature';
 
 export interface Unlock {
   /** Earned at this player level (level reward), not sold. */
@@ -108,6 +108,10 @@ export interface CosmeticItem {
   data?: Record<string, string | number | boolean>;
   /** Shown in the Featured tab. */
   featured?: boolean;
+  /** Extra items that come with this one (a character's signature kill effect): granted in the same purchase. */
+  grants?: string[];
+  /** Not sold alone: comes with this item (e.g. a costume's signature kill effect). */
+  grantedBy?: string;
 }
 
 export interface Bundle {

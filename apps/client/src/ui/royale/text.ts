@@ -75,6 +75,7 @@ const en = {
   presetsFull: 'Preset limit reached (6).',
   dragHint: 'Drag to rotate',
   killNote: 'Plays on the rivals YOU eliminate — not on you. Preview: you vs. a target.',
+  comesWith: (n: string) => `Comes with the ${n} costume (equipped with it automatically).`,
   demoNote: 'Demo: saved in this browser only',
   earnLevel: (n: number) => `Reached at level ${n}`,
   earnAchievement: (name: string) => `Achievement: ${name}`,
@@ -114,7 +115,7 @@ const en = {
   saveCurrent: 'Save current look',
   openShop: 'Item Shop',
   openStudio: 'Avatar Studio',
-  collections: { elemental: 'Elemental', cosmic: 'Cosmic', funny: 'Funny', digital: 'Digital', magic: 'Magic', luxury: 'Luxury', cartoon: 'Cartoon', mystery: 'Mystery' } as Record<string, string>,
+  collections: { elemental: 'Elemental', cosmic: 'Cosmic', funny: 'Funny', digital: 'Digital', magic: 'Magic', luxury: 'Luxury', cartoon: 'Cartoon', mystery: 'Mystery', signature: 'Character signature' } as Record<string, string>,
 };
 export type RoyaleDict = typeof en;
 
@@ -191,6 +192,7 @@ const tr: RoyaleDict = {
   presetsFull: 'Preset sınırına ulaşıldı (6).',
   dragHint: 'Döndürmek için sürükle',
   killNote: 'SENİN elediğin rakiplerde oynar — sende değil. Ön izleme: sen ve bir hedef.',
+  comesWith: (n: string) => `${n} kostümüyle gelir (kostümle birlikte otomatik kuşanılır).`,
   demoNote: 'Demo: yalnızca bu tarayıcıda saklanır',
   earnLevel: (n: number) => `${n}. seviyede kazanılır`,
   earnAchievement: (name: string) => `Başarım: ${name}`,
@@ -229,7 +231,7 @@ const tr: RoyaleDict = {
   saveCurrent: 'Mevcut görünümü kaydet',
   openShop: 'Item Shop',
   openStudio: 'Avatar Studio',
-  collections: { elemental: 'Elemental', cosmic: 'Kozmik', funny: 'Komik', digital: 'Dijital', magic: 'Büyü', luxury: 'Lüks', cartoon: 'Çizgi Film', mystery: 'Gizem' },
+  collections: { elemental: 'Elemental', cosmic: 'Kozmik', funny: 'Komik', digital: 'Dijital', magic: 'Büyü', luxury: 'Lüks', cartoon: 'Çizgi Film', mystery: 'Gizem', signature: 'Karakter imzası' },
 };
 
 export const useRT = (): RoyaleDict => (useSettings((s) => s.lang) === 'tr' ? tr : en);
@@ -274,7 +276,7 @@ export const SLOT_ICON: Record<Slot, string> = {
 const ICONS: Record<string, string> = {
   // costumes
   shadow_ninja: '🥷', cyber_robot: '🤖', astronaut: '👨‍🚀', samurai: '⚔️', pirate_captain: '🏴‍☠️', golden_knight: '🛡️', zombie: '🧟', phantom: '👻', secret_agent: '🕴️', dinosaur: '🦖', fire_warrior: '🔥', ice_guardian: '🧊',
-  space_explorer: '🚀', royal_king: '👑', businessman: '💼', cowboy: '🤠', gladiator: '🏛️', clown: '🤡', detective: '🕵️', neon_runner: '⚡', viking: '🪓', pumpkin_head: '🎃', dark_wizard: '🧙', stone_golem: '🗿',
+  space_explorer: '🚀', royal_king: '👑', businessman: '💼', cowboy: '🤠', gladiator: '🏛️', clown: '🤡', detective: '🕵️', neon_runner: '⚡', viking: '🪓', pumpkin_head: '🎃', dark_wizard: '🧙', stone_golem: '🗿', emerald_druid: '🌿',
   // hats / glasses / masks / back / wings
   cap: '🧢', beanie: '🧶', headphones: '🎧', beret: '🎨', party: '🥳', chef: '👨‍🍳', top_hat: '🎩', wizard: '🪄', crown: '👑', halo: '😇', propeller: '🚁',
   round: '👓', nerd: '🤓', shades: '🕶️', three_d: '🎬', heart: '💕', star: '⭐', visor: '🥽', monocle: '🧐',
@@ -290,5 +292,6 @@ const ICONS: Record<string, string> = {
   golden_statue: '🗿', diamond_rain: '💎', jackpot: '🎰', money_shower: '💸', royal_crown: '👑', golden_wings: '🪽', treasure_chest: '🧰', ruby_shatter: '♦️', platinum_burst: '⚪', royal_ascension: '🎺',
   comic_boom: '💬', spring_launch: '🌀', bubble_prison: '🫧', paper_plane: '✈️', squeaky_toy: '🧸', confetti_party: '🎊', ink_splash: '🖋️', toy_blocks: '🧱', paint_explosion: '🎨', cardboard_cutout: '📦',
   time_rewind: '⏪', mirror_break: '🪞', shadow_hands: '🖐️', invisible_fade: '🫥', gravity_reverse: '🙃', puppet_strings: '🎭', dimension_rift: '✂️', smoke_clone: '💨', origami_fold: '🦢', chess_pieces: '♟️',
+  emerald_spirit: '🍃',
 };
 export const itemIcon = (id: string, slot: Slot) => ICONS[id.slice(id.indexOf('.') + 1)] ?? SLOT_ICON[slot];

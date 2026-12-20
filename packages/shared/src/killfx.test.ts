@@ -75,9 +75,9 @@ describe('kill effect helpers', () => {
     expect(DEFAULT_KILL_FX).toBe('elimFx.classic_fall');
   });
 
-  it('all 81 kill effect descriptions describe the RIVALS you eliminate (EN + TR)', () => {
+  it('all 82 kill effect descriptions (standard + 80 + Emerald Druid signature) describe the RIVALS you eliminate (EN + TR)', () => {
     const fx = CATALOG.filter((x) => x.slot === 'elimFx');
-    expect(fx).toHaveLength(81);
+    expect(fx).toHaveLength(82);
     for (const it of fx) {
       expect(it.desc?.en, it.id).toMatch(/rivals you eliminate/i);
       expect(it.desc?.tr, it.id).toMatch(/elediğin rakip/i);

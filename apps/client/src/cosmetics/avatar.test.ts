@@ -11,7 +11,7 @@ describe('modular avatar geometry', () => {
   it('every built visual item has a renderer (no silent fallbacks)', () => {
     const have: Partial<Record<Slot, Record<string, unknown>>> = { hair: HAIR, face: FACES, top: TOPS, bottom: BOTTOMS, shoes: SHOES, hat: HATS, glasses: GLASSES, mask: MASKS, back: BACKS, wings: WINGS, costume: COSTUMES };
     for (const x of CATALOG.filter((i) => i.ready && have[i.slot])) expect(have[x.slot]![x.id.slice(x.slot.length + 1)], x.id).toBeDefined();
-    expect(Object.keys(COSTUMES)).toHaveLength(24);
+    expect(Object.keys(COSTUMES)).toHaveLength(25); // 24 + Emerald Druid
   });
 
   it('builds every single item on the default body without errors; vertex colours on every part', () => {

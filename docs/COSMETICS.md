@@ -15,12 +15,27 @@ from sale, cannot be equipped and are rejected by the server.
 | Skin tone, hair, hair colour, face | 10 · 12 · 12 · 10 |
 | Top, bottom, shoes | 14 · 8 · 8 |
 | Hat, glasses, mask, back, wings | 13 · 8 · 6 · 8 · 7 |
-| Costumes (full models) | 24 |
+| Costumes (full models) | 25 (24 + **Emerald Druid**, a character costume with its own kill effect) |
 | Walk, run, push styles | 12 · 4 · 8 |
 | Trails | 17 |
-| Kill Effects (`elimFx`, play on the rivals you eliminate) | 80 + classic fall |
+| Kill Effects (`elimFx`, play on the rivals you eliminate) | 80 + classic fall + 1 costume signature (Emerald Spirit) |
 | Victory animations, emotes | 12 · 12 |
 | Titles, banners | 20 · 11 |
+
+## Character costume with a signature kill effect: Emerald Druid
+
+`costume.emerald_druid` ("Zümrüt Druid", legendary, cosmetic only — same body size, hitbox, speed, stamina and push
+as every character): bark-brown tunic with a rope belt, layered leaf mantle, moss cloak, a leaf circlet with a wooden
+antler crown and green spirit light around both hands (a glowing core, a turning octagonal rune ring and orbiting
+sparks — shared geometry, one additive material pair, 3 draw calls per hand). An original design.
+
+- The costume `grants` its signature kill effect `elimFx.emerald_spirit` (`grantedBy`): bought together in one
+  purchase (one price), never sold alone; a save that owns the costume without it is repaired on load.
+- `equip`: putting the costume on equips Emerald Spirit when the kill effect is still the standard one (another
+  effect the player chose is kept); taking the costume off (other costume, none, or an item it blocks) puts the
+  standard one back. Emerald Spirit can still be equipped on its own afterwards.
+- It works through the normal Kill Effects attribution ([PERSONAL-EFFECTS.md](PERSONAL-EFFECTS.md)): it plays on
+  the rivals the druid eliminates; standard fall for edge falls, shrink and unattributable eliminations.
 
 Compatibility rules (`blocks`): a costume replaces hair / hat / top / bottom / shoes / mask (some also glasses,
 back or wings); full masks (ninja, hockey, gas, luchador) exclude glasses; capes / jetpacks and wings exclude
@@ -62,7 +77,7 @@ behaviour and simulations are unchanged.
 | --- | --- |
 | `voxel.ts` | box / cylinder / torus / sphere helpers with baked vertex colours, merge |
 | `parts.ts` | faces, hair (full / under a hat), hats, glasses, masks, back items, wings, tops, bottoms, shoes |
-| `costumes.ts` | 24 costumes, each with its own head / body / limb geometry |
+| `costumes.ts` | 25 costumes, each with its own head / body / limb geometry (`handAura`: glowing hands, `three/handAura.tsx`) |
 | `avatar.ts` | builds a character from a loadout; geometry cache per look (LRU 96, disposes evicted geometry) |
 | `motion.ts` | visual motion styles (walk / run / push / victory / emote) — offsets only, never root motion |
 

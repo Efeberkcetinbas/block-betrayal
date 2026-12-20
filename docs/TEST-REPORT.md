@@ -1,6 +1,29 @@
 # Test report
 
-Run date: 2026-12-20 (Kill Effects & Victory Ceremony) · earlier sections 2026-12-14/15 · Node 22 · Linux container (2 CPU cores, no GPU) · Chromium (Playwright, SwiftShader software WebGL).
+Run date: 2026-12-20 (Emerald Druid; Kill Effects & Victory Ceremony) · earlier sections 2026-12-14/15 · Node 22 · Linux container (2 CPU cores, no GPU) · Chromium (Playwright, SwiftShader software WebGL).
+
+## Emerald Druid (character costume + signature kill effect)
+
+Run date: 2026-12-20 · same machine (2 CPU cores, no GPU, SwiftShader). Scripted browsers / test clients, not players.
+
+| Step | Command | Result |
+| --- | --- | --- |
+| Typecheck | `npm run typecheck` | ✅ exit 0 |
+| Unit + integration | `npm test` (Vitest) | ✅ **326 / 326** (29 files; 317 before + 9 new) |
+| Production build | `npm run build` + `scripts/check-no-lab.mjs` | ✅ no Lab code; Emerald Spirit in its own lazy chunk (`signature-*.js`); `index` 592 KB (585 KB before) |
+| E2E full run | `npm run test:e2e` (35 tests; 3 opt-in profile tests skipped by design) | ✅ **32 / 32** in one full run (23.4 min), no reruns |
+
+New coverage: catalog / ownership (costume sold and granting the effect, effect never sold alone, price 0, repair of
+older saves), `equip` rules (auto-equip with the standard effect, chosen effect kept, standard back when the costume
+comes off), network form (public look shows the costume, never the kill effect), **real sockets**: 4 clients wear the
+druid, every client sees the costume in every public look, the druid destroyer's two victims get `elimFx.emerald_spirit`
+on every client with no killer named; the effect engine runs the new effect start to finish within its material share
+(budget test), the Lab plays all 81 effects; **browser**: the druid is found in the Studio, previewed (hand auras
+mounted, kill preview plays), bought, saved, kept after reload, and a second browser renders it in a real online match.
+
+Videos (filmed frame by frame on a virtual clock in the dev build, 1280×720 / 30 fps, H.264):
+`BlockBetrayal_Video1_ZumrutDruid_KarakterSecimi.mp4` (28 s) and `BlockBetrayal_Video2_ZumrutDruid_BuyuIleYokEtme.mp4`
+(25.6 s). Software-rendered: they show the look, not real GPU performance.
 
 ## Kill Effects & Victory Ceremony fix
 

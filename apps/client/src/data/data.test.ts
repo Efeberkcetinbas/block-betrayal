@@ -138,7 +138,7 @@ describe('catalog + economy config', () => {
       expect(SLOTS).toContain(x.slot);
       expect(x.id.startsWith(`${x.slot}.`)).toBe(true);
       expect(RARITIES).toContain(x.rarity);
-      if (x.free || x.unlock) expect(x.price).toBe(0);
+      if (x.free || x.unlock || x.grantedBy) expect(x.price).toBe(0);
       else {
         const [lo, hi] = ECONOMY.priceRanges[x.rarity];
         expect(x.price).toBeGreaterThanOrEqual(lo);
@@ -148,9 +148,10 @@ describe('catalog + economy config', () => {
     expect(priceFor('mythic', 4)).toBe(10_000);
   });
 
-  it('the named catalogs are complete: 24 costumes, 80 personal elimination effects in 8 collections of 10', () => {
-    expect(CATALOG.filter((x) => x.slot === 'costume')).toHaveLength(24);
-    const fx = CATALOG.filter((x) => x.slot === 'elimFx' && x.collection);
+  it('the named catalogs are complete: 25 costumes, 80 kill effects in 8 collections of 10 + 1 costume signature effect', () => {
+    expect(CATALOG.filter((x) => x.slot === 'costume')).toHaveLength(25);
+    expect(CATALOG.filter((x) => x.collection === 'signature').map((x) => x.id)).toEqual(['elimFx.emerald_spirit']);
+    const fx = CATALOG.filter((x) => x.slot === 'elimFx' && x.collection && x.collection !== 'signature');
     expect(fx).toHaveLength(80);
     const per = new Map<string, number>();
     fx.forEach((x) => per.set(String(x.collection), (per.get(String(x.collection)) ?? 0) + 1));
@@ -247,5 +248,40 @@ describe('demo shop: purchase rules', () => {
     expect((await shop.equip('hat', hat.id)).hat).toBeNull(); // not owned
     await shop.buy(hat.id);
     expect((await shop.equip('hat', hat.id)).hat).toBe(hat.id);
+  });
+});
+
+describe('Emerald Druid in the demo economy (costume + its signature kill effect)', () => {
+  it('buying the costume grants the kill effect in the same purchase (one price); the effect alone is not for sale', async () => {
+    const { d } = layer();
+    const shop = createShop(d);
+    const costume = byId('costume.emerald_druid')!;
+    expect(await shop.buy('elimFx.emerald_spirit')).toEqual({ ok: false, error: 'NOT_FOR_SALE' });
+    const r = await shop.buy(costume.id);
+    expect(r).toEqual({ ok: true, balance: ECONOMY.startCoins - costume.price, granted: ['costume.emerald_druid', 'elimFx.emerald_spirit'], price: costume.price });
+    expect(await d.inventory.has('elimFx.emerald_spirit')).toBe(true);
+    expect(await shop.buy(costume.id)).toEqual({ ok: false, error: 'OWNED' });
+  });
+
+  it('equip + save + preset survive a reload; without owning it the look is not saved', async () => {
+    const { d, store } = layer();
+    const shop = createShop(d);
+    // Not owned yet: saving drops the costume (try-on only).
+    const tryOn = await shop.equip('costume', 'costume.emerald_druid');
+    expect(tryOn.costume).toBeNull();
+    await shop.buy('costume.emerald_druid');
+    const l = await shop.equip('costume', 'costume.emerald_druid');
+    expect(l).toMatchObject({ costume: 'costume.emerald_druid', elimFx: 'elimFx.emerald_spirit' });
+    expect(await d.cosmetics.savePreset({ name: 'Druid', loadout: l })).toHaveLength(1);
+    const again = createLocalDataLayer(store);
+    expect(await again.cosmetics.loadout()).toMatchObject({ costume: 'costume.emerald_druid', elimFx: 'elimFx.emerald_spirit' });
+    expect((await again.cosmetics.presets())[0].loadout).toMatchObject({ costume: 'costume.emerald_druid', elimFx: 'elimFx.emerald_spirit' });
+  });
+
+  it('a save that owns the costume but not its effect (older save / Lab grant) is repaired on load', () => {
+    const before = freshSave(Date.UTC(2026, 11, 20));
+    before.inventory.owned['costume.emerald_druid'] = 1_766_000_000_000;
+    const { save } = loadSave(JSON.stringify(before));
+    expect(save.inventory.owned['elimFx.emerald_spirit']).toBe(1_766_000_000_000);
   });
 });

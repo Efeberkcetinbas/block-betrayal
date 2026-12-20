@@ -1,4 +1,4 @@
-# Kill Effects — "Rakip Yok Etme Efektleri" (Party Royale P4 / P6, reworked in the Kill Effects fix)
+# Kill Effects — "Rakip Yok Etme Efektleri" (Party Royale P4 / P6, reworked in the Kill Effects fix; + Emerald Spirit)
 
 A player's equipped **Kill Effect** (slot id still `elimFx`, item ids unchanged) plays on the **rivals that
 player eliminates** — never on the player who owns it. It is a separate system from the 11 **block destruction
@@ -85,6 +85,22 @@ rendering, contact sheets) and looked at; this is not a real-GPU performance mea
 
 The catalog's `ready` flag (`BUILT`) still gates selling, equipping and server validation: an effect that is
 not built would not be sold, not equippable and rejected by the server (covered by tests that toggle `ready`).
+
+## Signature kill effect: Emerald Spirit (Emerald Druid costume)
+
+`elimFx.emerald_spirit` (lazy chunk `defs/signature.ts`, 2.4 s): green spirit light falls onto the victim, a rune
+ring opens at their feet and rises while a second one turns at chest height, three vines grow and wrap them, they
+are lifted and held under the spell (tint + pulsing glow), then dissolve into rising green spirit light and glowing
+cubes; the rings close upward in a last flash. Own layered sound (cast chime, spell hum, rustle, dissolve whoosh).
+3 pooled materials (actor + vines + rings), quality-scaled particles, Reduced Motion / Flashing respected.
+
+It comes with the Emerald Druid costume and follows the same attribution as every kill effect (attacker's effect
+on the victims; standard fall for edge falls, shrink, self-hits and unattributable brawl eliminations).
+
+**Caster's hands** (`three/handAura.tsx`): the druid's hands flare up as the spell lands. Brawl / Final Showdown
+winners are public, so everybody sees the winner's hands flare; for an attack the killer is the secret destroyer, so
+only the destroyer's OWN screen flares their hands (from their private state) — nothing new is published. In the
+Studio / shop preview your character is the caster.
 
 ## Shop / Avatar Studio / Locker preview
 

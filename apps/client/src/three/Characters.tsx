@@ -13,6 +13,8 @@ import { pressFeedback } from '../game/showdownInput';
 import { personalFx } from './effects/personal/runtime';
 import { motionFor } from '../cosmetics/motion';
 import { NameTagDom } from './nameTag';
+import { COSTUMES } from '../cosmetics/costumes';
+import { avatarHook, flashAura, HandAura } from './handAura';
 
 /*
  * Characters: 5 draw calls each (+2 with wings): merged torso with vertex colours + 4 animated limbs,
@@ -41,8 +43,9 @@ const emptyRefs = (): CharacterRefs => ({ torso: null, legL: null, legR: null, a
  * wings — all with ONE shared vertex-colour material. `look` = equipped cosmetics (null = classic look in
  * the player colour). Geometry is shared per look (cosmetics/avatar.ts). Visual only.
  */
-export function CharacterModel({ color, look, refs, shadows }: { color: string; look?: Loadout | null; refs?: React.MutableRefObject<CharacterRefs>; shadows?: boolean }) {
+export function CharacterModel({ color, look, refs, shadows, auraKey }: { color: string; look?: Loadout | null; refs?: React.MutableRefObject<CharacterRefs>; shadows?: boolean; auraKey?: string }) {
   const geo = avatarGeometry(look ?? null, color);
+  const aura = look?.costume ? COSTUMES[look.costume.slice(look.costume.indexOf('.') + 1)]?.handAura : undefined;
   const set = (k: keyof CharacterRefs) => (el: THREE.Object3D | null) => {
     if (refs) (refs.current as unknown as Record<string, THREE.Object3D | null>)[k] = el;
   };
@@ -57,9 +60,11 @@ export function CharacterModel({ color, look, refs, shadows }: { color: string; 
       <mesh ref={set('torso')} geometry={geo.torso} material={torsoMat} castShadow={shadows} />
       <group ref={set('armL')} position={[-0.3, 0.8, 0]}>
         <mesh geometry={geo.armL} material={torsoMat} castShadow={shadows} />
+        {aura && <HandAura color={aura} auraKey={auraKey} side={-1} />}
       </group>
       <group ref={set('armR')} position={[0.3, 0.8, 0]}>
         <mesh geometry={geo.armR} material={torsoMat} castShadow={shadows} />
+        {aura && <HandAura color={aura} auraKey={auraKey} side={1} />}
       </group>
       {geo.wingL && (
         <group ref={set('wingL')} position={[-0.06, 0.72, -0.17]}>
@@ -187,6 +192,10 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const look = useMemo(() => lookFromIds(player.look), [lookKey]);
   const emoteAt = useGame((s) => s.emotes[player.id] ?? 0);
+  useLayoutEffect(() => {
+    avatarHook.costumes.set(player.name, look?.costume ?? null);
+    return () => void avatarHook.costumes.delete(player.name);
+  }, [player.name, look]);
 
   useFrame((_, dtRaw) => {
     const g = group.current;
@@ -356,6 +365,10 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
         a.fxKey = key;
         const [wx, , wz] = cellToWorld([px, py], size);
         a.fxOn = personalFx.play({ key, id: kill.fx, look, color: player.color, x: wx, z: wz, rotY: a.facing, startAt: performance.now() - Math.max(0, fallT) * 1000 });
+        // The killer's hands flare up as the spell lands (costumes with a hand aura). A public killer (brawl /
+        // Final Showdown) for everyone; an attack's killer is the secret destroyer → only on their own screen.
+        if (kill.killerId) flashAura(kill.killerId);
+        else if (kill.reason === 'attack' && st.priv?.role === 'destroyer' && st.playerId && st.priv.killFx === kill.fx) flashAura(st.playerId);
       }
     } else if (fallT < 0) a.fxOn = false;
     if (fallT >= 0) pose = 'fall';
@@ -491,7 +504,7 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
     <mesh ref={blob} geometry={blobGeo} material={blobMat} renderOrder={1} />
     <group ref={group}>
       <group ref={body}>
-        <CharacterModel color={player.color} look={look} refs={refs} shadows={shadows} />
+        <CharacterModel color={player.color} look={look} refs={refs} shadows={shadows} auraKey={player.id} />
       </group>
       <object3D ref={tagAnchor} position={[0, 1.62, 0]} />
     </group>

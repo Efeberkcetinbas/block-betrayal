@@ -110,6 +110,20 @@ const PROPS = {
   puddle: () => [C(0.55, 0.6, 0.02, 0, 0.01, 0, '#4fc3f7', 18)],
   fissure: () => [B(1.3, 0.03, 0.22, 0, 0.01, 0, '#120a05', 0, 0.3), B(0.5, 0.03, 0.12, 0.35, 0.01, 0.3, '#120a05', 0, -0.6), B(0.4, 0.03, 0.1, -0.4, 0.01, -0.3, '#120a05', 0, 0.9)],
   shard: () => [B(0.05, 0.4, 0.3, 0, 0, 0, '#d9f3ff', 0.2, 0.3, 0)],
+  // Emerald Spirit (Emerald Druid's signature kill effect): an octagonal rune ring with rune blocks, a leafy vine.
+  rune_ring: () => [
+    T(0.5, 0.035, 0, 0, 0, '#69f0ae', Math.PI / 2, 8),
+    T(0.4, 0.015, 0, 0, 0, '#b9f6ca', Math.PI / 2, 8),
+    ...[0, 1, 2, 3, 4, 5, 6, 7].map((i) => {
+      const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+      return B(0.07, 0.07, 0.07, Math.cos(a) * 0.5, 0, Math.sin(a) * 0.5, i % 2 ? '#00e676' : '#e8f5e9', 0, -a, Math.PI / 4);
+    }),
+  ],
+  vine: () => [
+    ...[0, 1, 2, 3, 4, 5].map((i) => B(0.05, 0.2, 0.05, Math.sin(i * 1.3) * 0.03, 0.1 + i * 0.19, 0, i % 2 ? '#2e7d32' : '#388e3c', 0, 0, Math.sin(i * 1.3) * 0.25)),
+    ...[0, 1, 2, 3, 4].map((i) => B(0.1, 0.02, 0.06, (i % 2 ? 0.06 : -0.06), 0.22 + i * 0.2, 0, i % 2 ? '#66bb6a' : '#7cb342', 0, 0, i % 2 ? -0.5 : 0.5)),
+    S(0.04, 0, 1.2, 0, '#b9f6ca', 0),
+  ],
 } satisfies Record<string, () => Part[]>;
 
 export type PropName = keyof typeof PROPS;

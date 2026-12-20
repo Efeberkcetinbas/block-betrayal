@@ -112,6 +112,7 @@ export function Locker() {
             </div>
             {item.desc && <p>{lang === 'tr' ? item.desc.tr : item.desc.en}</p>}
             {item.slot === 'elimFx' && <p className="kill-note">🎯 {t.killNote}</p>}
+            {item.grantedBy && <p className="earn">🌿 {t.comesWith(itemById(item.grantedBy)?.name ?? item.grantedBy)}</p>}
             <div className="detail-actions">
               {loadout[item.slot] === item.id ? (
                 !REQUIRED_SLOTS.includes(item.slot) && (
