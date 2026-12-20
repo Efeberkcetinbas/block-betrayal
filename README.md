@@ -58,9 +58,10 @@ belirir, hedef blok parçalanır ve üstündeki herkes — ebe dahil — düşer
 | Vitest (305 test) + Playwright (29 E2E + 3 isteğe bağlı profil, bağımsız browser context'leri) + isteğe bağlı performans profili (`npm run profile`) | ✅ |
 | GitHub Actions: CI + GitHub Pages deploy · Render blueprint | ✅ |
 | **Party Royale demo** (veritabanısız, yalnızca bu tarayıcıda) → [docs/PARTY-ROYALE.md](docs/PARTY-ROYALE.md) | ✅ demo |
-| Avatar Studio: canlı 3D karakter, 22 slot (ten, saç, saç rengi, yüz, üst, alt, ayakkabı, şapka, gözlük, maske, sırt, kanat, 24 kostüm, yürüme/koşma/itme, iz, elenme efekti, zafer, emote, unvan, banner), 360° döndürme, ön izleme, presetler | ✅ |
+| Avatar Studio: canlı 3D karakter, 22 slot (ten, saç, saç rengi, yüz, üst, alt, ayakkabı, şapka, gözlük, maske, sırt, kanat, 24 kostüm, yürüme/koşma/itme, iz, rakip yok etme efekti, zafer, emote, unvan, banner), 360° döndürme, ön izleme, presetler | ✅ |
 | Item Shop + Locker: kategori, arama, nadirlik, fiyat sıralama, günün ürünleri, paketler, favoriler, koleksiyonlar; **demo Block Coins** (başlangıç 10.000, gerçek para yok) | ✅ demo |
-| **80 kişisel elenme efekti** (8 koleksiyon × 10, her biri kendi animasyonu/parçacıkları/sesi; tembel yükleme) — 11 blok yıkım efektinden bağımsız | ✅ |
+| **80 Rakip Yok Etme Efekti (Kill Effects)** (8 koleksiyon × 10, her biri kendi animasyonu/parçacıkları/sesi; tembel yükleme): **senin elediğin rakiplerde** oynar — eleme sunucuda atfedilir (saldırı → yok edicinin efekti, Final Düellosu → kazananın efekti; kenardan düşme, kendi bloğunu vurma, daralma, güvenilir atfedilemeyen Blok Kapışması → standart düşüş) — 11 blok yıkım efektinden bağımsız → [docs/PERSONAL-EFFECTS.md](docs/PERSONAL-EFFECTS.md) | ✅ |
+| **Zafer Seremonisi:** maç sonu sonuç ekranından önce 4,3–5,3 sn'lik ayrı sunum (kazanana odak, ŞAMPİYON + isim, kuşanılmış zafer animasyonu + sesi, sonra sonuçlar); 12 zafer animasyonu tam oynar, yerel "Geç", erken rövanş başkalarının seremonisini kesmez → [docs/PARTY-ROYALE.md](docs/PARTY-ROYALE.md) | ✅ |
 | Kozmetikler multiplayer'da senkron; sunucu id/slot/kombinasyon/boyut doğrular (sahiplik veritabanısız doğrulanamaz) | ✅ test edildi |
 | XP, seviye ödülleri, günlük/haftalık görevler, 15 kademeli başarım, koleksiyon ödülleri, maç sonu coin/XP ekranı, kutlama animasyonları, öne çıkan anlar | ✅ demo |
 | Oyun tarzı ana menü (3D karakter, seviye, coin), profil (istatistik, rekor, geçmiş), lobide unvan/banner, davet paylaşımı, hızlı rövanş | ✅ |
@@ -203,7 +204,7 @@ Ayrıntılar: [docs/SECURITY.md](docs/SECURITY.md).
 
 ## 🧪 Test sonuçları
 
-Son çalıştırma ([docs/TEST-REPORT.md](docs/TEST-REPORT.md)): **Vitest 305/305 ✅**, Playwright 29 test (+3 isteğe bağlı profil testi): tam koşuda 26/29, 3 hata düzeltilip yeniden koşuldu ✅ (ayrıntılar raporda), production build ✅ (Polish Lab üretim paketinde yok). Party Royale: 80 kişisel efektin hepsi gerçek oyun sahnesinde test edildi.
+Son çalıştırma ([docs/TEST-REPORT.md](docs/TEST-REPORT.md), 2026-12-20, Kill Effects & Zafer Seremonisi): **Vitest 317/317 ✅**, Playwright 31 test (+3 isteğe bağlı profil testi): son tam koşuda 30/31, kalan mobil test (yük altında zamanlama) ayrı koşuda 2/2 ✅; production build ✅ (Polish Lab üretim paketinde yok). 80 Rakip Yok Etme Efektinin hepsi ve 12 zafer seremonisinin hepsi gerçek oyun sahnesinde test edildi.
 Yeni kapsam: çok bloklu hedefleme (her yön, tam blok sayısı, 300 rastgele haritada >10 000 çift), Kenarlardan düşme (gerçek
 istemcilerle tahmin = sunucu), ağırlıklı ebe seçimi (100 000 seçim × 7 oyuncu sayısı), Mobil Kontroller 2.0 (iki telefon,
 çoklu dokunma ile hedefleme), Final Düellosu (birim + 4 gerçek istemciyle ağ testi: sınır, tekrar/eskimiş mesaj, yeniden

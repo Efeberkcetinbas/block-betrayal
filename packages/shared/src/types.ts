@@ -88,6 +88,25 @@ export interface RevealData {
   fellDuringMove: string[];
 }
 
+/**
+ * Kill Effects (presentation): how an elimination is shown. Decided by the SERVER for every victim so all
+ * clients play the same thing. `fx` is the kill effect of the player who caused the elimination (the
+ * round's destroyer for an attack, the duel winner in a Block Brawl / Final Showdown) or the standard fall.
+ * `killerId` is only present where the killer is public anyway (brawl winner); an attack never names the
+ * destroyer before GAME_OVER (the full attribution is in `GameOverData.kills`).
+ */
+export type KillReason = 'attack' | 'shrink' | 'brawl';
+export interface KillEvent {
+  victimId: string;
+  reason: KillReason;
+  fx: string;
+  /** Deterministic presentation seed (same for every client). */
+  seed: number;
+  /** Server time of the elimination (the block break / the push-off), when known. */
+  at?: number;
+  killerId?: string;
+}
+
 /** Public destruction data. Only present from the DANGER phase on. Never names the destroyer. */
 export interface DestructionData {
   round: number;
@@ -97,6 +116,8 @@ export interface DestructionData {
   shrink: Cell[];
   /** Players who lose their support when the blocks collapse. */
   eliminated: string[];
+  /** One kill event per eliminated player (which effect every client plays). */
+  kills?: KillEvent[];
 }
 
 /** Public summary of a finished round (no destroyer identity until GAME_OVER). */
@@ -171,6 +192,8 @@ export interface BrawlState {
   nextElimAt: number | null;
   tiebreak: { ids: string[]; until: number } | null;
   result: { winnerId: string | null; reason: BrawlEndReason } | null;
+  /** Kill events of the players knocked off so far (winner of a two-player duel = killer). */
+  kills?: KillEvent[];
 }
 
 export interface GameOverData {
@@ -186,6 +209,10 @@ export interface GameOverData {
   durationMs: number;
   rankings: RankingEntry[];
   destroyerHistory: DestroyerHistoryEntry[];
+  /** Server attribution of every elimination of the match (killer = null: edge fall, shrink, self-hit, collective / random brawl out). */
+  kills?: { round: number; victimId: string; killerId: string | null; reason: KillReason | 'edge'; fx: string }[];
+  /** Victory Ceremony shown before the results (absent for a draw): the winner's victory animation and its length. */
+  ceremony?: { victory: string; ms: number };
 }
 
 export interface PublicRoomState {
@@ -217,6 +244,11 @@ export interface PublicRoomState {
   history: RoundSummary[];
   /** Recent emotes (lobby / after the match only; last few seconds). Presentation only. */
   emotes?: { playerId: string; emote: string; at: number }[];
+  /**
+   * Kill effects equipped in this room, as an unordered set (for preloading their chunks). Public looks do NOT
+   * contain the kill effect slot, so an effect can't be mapped to a player from the room data.
+   */
+  killFx?: string[];
   /** Presentation: this round's destruction effect. Only present from REVEAL on. */
   effect: RoundEffect | null;
   /** Presentation: highlight moments of this round. Only present in ROUND_RESULT. */
@@ -237,6 +269,8 @@ export interface PrivateState {
   /** Destroyer only: attack shape and the currently selected placement. */
   attackType: AttackType | null;
   target: { anchor: Cell; rotation: number; cells: Cell[] } | null;
+  /** My own equipped kill effect as the server stored it (public looks omit this slot). */
+  killFx?: string | null;
 }
 
 /**
@@ -278,6 +312,7 @@ export type ErrorCode =
   | 'ALREADY_IN_ROOM'
   | 'NOT_HOST'
   | 'WRONG_PHASE'
+  | 'CEREMONY_RUNNING'
   | 'WRONG_ROUND'
   | 'NOT_ALIVE'
   | 'NOT_IN_MATCH'

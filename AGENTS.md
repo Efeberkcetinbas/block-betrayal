@@ -89,6 +89,14 @@ npm run measure:server       # server tick time + bytes per client
     serialize weights / history / seeds, max 2 rounds in a row while others are alive.
 21. **World trails** are presentation only (`three/effects/trails.ts`): own trail only during the secret phase,
     cleared when it starts, fixed pool + budget, no network traffic.
+22. **Kill Effects** (`docs/PERSONAL-EFFECTS.md`): the effect of the KILLER plays on the victim, never the victim's
+    own. Only the server attributes (`KillEvent`, `GameEngine`): attack → destroyer (self-hit → standard for every
+    victim of that attack), shrink / edge / ring-stage brawl / random draw / forfeit → standard, Final Showdown and
+    DUEL-stage brawl → winner. Public looks never contain `elimFx` (`publicLook`), public attack kills never contain
+    `killerId`, never map an effect to a player. Never attribute an elimination to a random player.
+23. **Victory Ceremony**: logical end and presentation are separate. `gameOver.ceremony.ms` comes from the shared
+    `ceremonyMs` (fixed clip per victory); the server only refuses rematch / lobby / emotes with `CEREMONY_RUNNING`
+    until `ceremonyUntil` (its own clock) — never make a server timer depend on client animations. Skip is local.
 
 ## Adding things
 - **New world:** add an entry to `WORLDS` in `maps.ts` (+ enum in `schemas.ts` + i18n name). Sea/particle kinds in

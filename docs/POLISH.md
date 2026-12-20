@@ -133,12 +133,17 @@ frame time + p95, draw calls, triangles, particles, debris, geometries, textures
 dropped voices). **Cleanup check** plays an effect and verifies that nothing is left afterwards.
 
 **Party Royale tools** (same panel): +1,000 / +10,000 BC, +500 XP, set level, unlock all cosmetics, reset inventory,
-reset the whole demo save (local save only); dummy cosmetics (default / random / same effect / different effects,
-reroll; "You" wears your saved look, so the game scene doubles as a character + motion-style preview with the
-animation buttons); any of the 80 personal elimination effects on 1–9 dummies standing on breaking blocks
-(different effects at once); **test all 80** one after another (3 dummies each) with a per-effect report (played,
-classic fallback, max particles, errors; also `window.__bbLabFxCycle`); Final Showdown ×4 / local brawl ×3 with
-cosmetics; victory + emotes; live personal-effect stats next to FPS / draw calls.
+reset the whole demo save (local save only); dummy cosmetics (default / random, reroll; "You" wears your saved
+look, so the game scene doubles as a character + motion-style preview with the animation buttons); **Kill Effects**:
+any of the 80 on 1–9 victims with "You" as the attacker, scenarios *attack* (one attack, the attacker's effect on
+every victim), *self-hit* (standard fall for all), *edge fall* (standard) and *stress* (different effects at once,
+not a real-game case); **test all 80** one after another (3 victims each) with a per-effect report (played,
+classic fallback, max particles, errors; also `window.__bbLabFxCycle`); Final Showdown kill (winner's effect on the
+loser), Block Brawl ×4 with cosmetics and a local brawl ×3 (DUEL-stage loser → winner's effect, ring stage →
+standard); **Victory Ceremony**: any victory as the full ceremony → results, **all 12** one after another with a
+timing report (`window.__bbLabCeremonies`: results never before the end, banner seen, errors), local Skip, draw (no
+ceremony), emotes, and a 390×844 phone frame for the mobile victory camera; live kill-effect stats next to FPS /
+draw calls.
 
 The Lab drives a *local fake room* through the real game scene; it has no transport and cannot send any
 command to a server. It is compiled into dev builds and into the automated test build

@@ -13,14 +13,20 @@
  * fixed-rate simulation tick drives bots and sends each player only their own position.
  */
 import { loadoutFromIds, loadoutIds, randomLoadout, validateLoadout } from '../cosmetics/loadout';
-import { BOT_NAMES, DEFAULT_TIMINGS, MAX_PLAYERS, MIN_PLAYERS, PLAYER_COLORS, type PhaseTimings } from '../constants';
+import { BOT_NAMES, COLLAPSE_BREAK_MS, DEFAULT_TIMINGS, MAX_PLAYERS, MIN_PLAYERS, PLAYER_COLORS, type PhaseTimings } from '../constants';
 import { type Rng } from '../rules';
+import { DEFAULT_KILL_FX, fxSeed, killFxOfLook } from '../cosmetics/kill';
+import { ceremonyMs } from '../ceremony';
+import { cellKey } from '../rules';
 import { GameBalanceConfig } from '../balance';
 import { computeMoveSeconds, isMatchOverByLimit, pickAttackType, shouldStartSuddenDeath, shrinkRing, type TempoContext } from '../tempo';
-import { MOVE_CONFIG, TICK_MS, type MoveInput, type MoveRules } from '../movement';
+import { MOVE_CONFIG, TICK_MS, isSupported, type MoveInput, type MoveRules } from '../movement';
 import type {
+  BrawlState,
   Cell,
   DestroyerHistoryEntry,
+  DestructionData,
+  KillEvent,
   ErrorCode,
   GameOverData,
   MoveSnapshot,
@@ -113,6 +119,10 @@ export class GameEngine {
   readonly members = new Map<string, Member>();
   current: RoundManager | null = null;
   destroyerHistory: DestroyerHistoryEntry[] = [];
+  /** Server attribution of every elimination of the match (public only in the game-over data). */
+  killLog: NonNullable<GameOverData['kills']> = [];
+  /** GAME_OVER: rematch / emotes / back-to-lobby wait until the winner's victory ceremony is over (server time). */
+  ceremonyUntil = 0;
   gameOver: GameOverData | null = null;
   matchStartedAt: number | null = null;
   suddenDeathActive = false;
@@ -295,6 +305,7 @@ export class GameEngine {
     if (m.look && m.look.join() === next.join()) return null;
     m.look = next;
     this.broadcast();
+    this.sendPrivate(id); // my own kill effect is only in my private state
     return null;
   }
 
@@ -329,6 +340,7 @@ export class GameEngine {
     this.current = null;
     this.gameOver = null;
     this.destroyerHistory = [];
+    this.killLog = [];
     this.history = [];
     this.effectHistory = [];
     this.roles.reset(); // destroyer counters never carry over between matches
@@ -369,6 +381,7 @@ export class GameEngine {
 
   playAgain(byId: string): ErrorCode | null {
     if (this.phase !== 'GAME_OVER') return 'WRONG_PHASE';
+    if (byId === this.hostId && this.ceremonyRunning()) return 'CEREMONY_RUNNING';
     return this.startMatch(byId);
   }
 
@@ -387,6 +400,7 @@ export class GameEngine {
     const m = this.members.get(id);
     if (!m) return 'NOT_IN_ROOM';
     if (this.phase !== 'LOBBY' && this.phase !== 'GAME_OVER') return 'WRONG_PHASE';
+    if (this.ceremonyRunning()) return 'CEREMONY_RUNNING';
     const now = this.scheduler.now();
     if (now - (this.lastEmote.get(id) ?? -1e9) < 2500) return 'RATE_LIMITED';
     const emote = m.look?.find((x) => x.startsWith('emote.')) ?? 'emote.wave';
@@ -396,9 +410,15 @@ export class GameEngine {
     return null;
   }
 
+  /** True while the winner's victory ceremony is shown (server time; the server never waits for clients). */
+  ceremonyRunning(): boolean {
+    return this.phase === 'GAME_OVER' && this.scheduler.now() < this.ceremonyUntil;
+  }
+
   toLobby(byId: string | null): ErrorCode | null {
     if (byId !== null && byId !== this.hostId) return 'NOT_HOST';
     if (this.phase !== 'GAME_OVER') return 'WRONG_PHASE';
+    if (byId !== null && this.ceremonyRunning()) return 'CEREMONY_RUNNING';
     this.resetToLobby();
     return null;
   }
@@ -679,6 +699,7 @@ export class GameEngine {
       return this.beginBrawls([this.finalGroup()!], true);
     }
     const destroyer = this.members.get(cur.destroyerId);
+    outcome.destruction.kills = this.attackKills(outcome.destruction, outcome.finals, cur.destroyerId, cur.round);
     this.destroyerHistory.push({
       round: cur.round,
       playerId: cur.destroyerId,
@@ -694,6 +715,26 @@ export class GameEngine {
     this.effectHistory.push(cur.effect.id);
     cur.movementEndedAt = this.scheduler.now();
     this.setPhase('FREEZE', this.timings.freeze);
+  }
+
+  /**
+   * Kill attribution of a round's collapse. A victim is the destroyer's kill only if the ATTACK took their
+   * support (they would still stand with just the announced shrink); shrink victims fall normally. If the
+   * destroyer is caught by their own attack, every victim of that attack gets the standard fall — otherwise
+   * the one victim with a different animation would expose the destroyer. The public events never name the
+   * destroyer (that stays in `killLog`, public at GAME_OVER).
+   */
+  private attackKills(d: DestructionData, finals: Record<string, Vec2>, destroyerId: string, round: number): KillEvent[] {
+    const shrinkOnly = { size: this.board.size, holes: new Set([...this.board.holes, ...d.shrink.map(cellKey)]) };
+    const byAttack = d.eliminated.filter((id) => finals[id] && isSupported(finals[id][0], finals[id][1], shrinkOnly));
+    const selfHit = byAttack.includes(destroyerId);
+    const fx = selfHit ? DEFAULT_KILL_FX : killFxOfLook(this.members.get(destroyerId)?.look);
+    return d.eliminated.map((id) => ({
+      victimId: id,
+      reason: byAttack.includes(id) ? 'attack' : 'shrink',
+      fx: byAttack.includes(id) ? fx : DEFAULT_KILL_FX,
+      seed: fxSeed(`${this.matchId}:${round}:${id}:${this.fxRng(1e9)}`),
+    }));
   }
 
   /** Everyone becomes visible at their true final position. */
@@ -716,6 +757,8 @@ export class GameEngine {
   private beginCollapse() {
     const d = this.current!.outcome!.destruction;
     for (const t of [...d.targets, ...d.shrink]) this.board.holes.add(`${t[0]},${t[1]}`);
+    const breakAt = this.scheduler.now() + COLLAPSE_BREAK_MS;
+    for (const k of d.kills ?? []) k.at = breakAt;
     this.setPhase('COLLAPSE', this.timings.collapse);
   }
 
@@ -733,6 +776,12 @@ export class GameEngine {
     for (const id of reveal.fellDuringMove) {
       const st = this.stats.get(id);
       if (st) st.fellOffEdge++;
+      this.killLog.push({ round: cur.round, victimId: id, killerId: null, reason: 'edge', fx: DEFAULT_KILL_FX });
+    }
+    for (const k of destruction.kills ?? []) {
+      // The destroyer is the killer of every attack victim except themselves (even when a self-hit turned the effect into the standard fall).
+      const killer = k.reason === 'attack' && k.victimId !== cur.destroyerId ? cur.destroyerId : null;
+      this.killLog.push({ round: cur.round, victimId: k.victimId, killerId: killer, reason: k.reason, fx: k.fx });
     }
     const ds = this.stats.get(cur.destroyerId);
     if (ds) {
@@ -933,7 +982,10 @@ export class GameEngine {
     const now = this.scheduler.now();
     for (const b of this.brawls) {
       if (safety && !b.result) b.forceEnd(now);
-      for (const e of b.eliminations) this.brawlOut(e.id);
+      for (const e of b.eliminations) {
+        this.brawlOut(e.id);
+        this.killLog.push({ round: this.round, victimId: e.id, killerId: e.by ?? null, reason: 'brawl', fx: e.by ? killFxOfLook(this.members.get(e.by)?.look) : DEFAULT_KILL_FX });
+      }
       const w = b.result?.winnerId ? this.stats.get(b.result.winnerId) : null;
       if (w) w.roundsSurvived++;
       this.brawlLog.push({
@@ -993,12 +1045,30 @@ export class GameEngine {
       durationMs: Math.round(this.matchSeconds() * 1000),
       rankings,
       destroyerHistory: this.destroyerHistory.map((h) => ({ ...h, name: this.members.get(h.playerId)?.name ?? h.name })),
+      kills: this.killLog.map((k) => ({ ...k })),
+      ...(winner ? { ceremony: { victory: victoryOf(winner.look), ms: ceremonyMs(victoryOf(winner.look)) } } : {}),
       ...this.finalSummary(),
       ...(this.brawlLog.length ? { brawls: this.brawlLog.map((b) => ({ ...b })) } : {}),
     };
     this.current = null;
     this.targetLockAt = null;
+    this.ceremonyUntil = this.scheduler.now() + (this.gameOver.ceremony?.ms ?? 0);
     this.setPhase('GAME_OVER', this.timings.gameOverAutoLobby);
+  }
+
+  /** Public state of a brawl + its kill events (the duel winner is public anyway, so it may be named). */
+  publicBrawl(b: Brawl): BrawlState {
+    return {
+      ...b.state(),
+      kills: b.eliminations.map((e) => ({
+        victimId: e.id,
+        reason: 'brawl' as const,
+        fx: e.by ? killFxOfLook(this.members.get(e.by)?.look) : DEFAULT_KILL_FX,
+        seed: fxSeed(`${this.matchId}:${b.id}:${e.id}`),
+        at: e.at,
+        ...(e.by ? { killerId: e.by } : {}),
+      })),
+    };
   }
 
   private finalSummary(): Pick<GameOverData, 'final'> {
@@ -1086,4 +1156,9 @@ export class GameEngine {
   private sendPrivateAll() {
     for (const id of this.members.keys()) this.sendPrivate(id);
   }
+}
+
+/** The victory animation of a look (catalog id; default 'victory.cheer'). */
+function victoryOf(look: readonly string[] | null | undefined): string {
+  return look?.find((x) => x.startsWith('victory.')) ?? 'victory.cheer';
 }

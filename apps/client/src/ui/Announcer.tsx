@@ -89,7 +89,8 @@ export function Announcer() {
       case 'GAME_OVER': {
         const go = room.gameOver;
         if (go?.draw) push({ title: t.draw, kind: 'draw', priority: 100, ttl: 2200 });
-        else if (go?.winnerId) push({ title: t.winnerBanner, sub: room.players.find((p) => p.id === go.winnerId)?.name.replace(/^BOT /, ''), kind: 'winner', priority: 100, ttl: 2400 });
+        // A winner gets the Victory Ceremony banner instead (no duplicate announcement).
+        else if (go?.winnerId && !go.ceremony) push({ title: t.winnerBanner, sub: room.players.find((p) => p.id === go.winnerId)?.name.replace(/^BOT /, ''), kind: 'winner', priority: 100, ttl: 2400 });
         break;
       }
     }

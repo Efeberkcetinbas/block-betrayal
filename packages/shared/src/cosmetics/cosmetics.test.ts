@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { publicLook } from './kill';
 import { CATALOG, itemById } from './catalog';
 import { DEFAULT_LOADOUT, equip, loadoutFromIds, loadoutIds, normalizeLoadout, randomLoadout, validateLoadout } from './loadout';
 import { SLOTS, type Loadout } from './types';
@@ -129,7 +130,9 @@ describe('engine: cosmetic:set', () => {
     const { e, last } = make();
     const ninja = loadoutIds(equip(DEFAULT_LOADOUT, 'costume', 'costume.shadow_ninja'));
     expect(e.setCosmetics('h0', ninja)).toBeNull();
-    expect(last().players.find((p) => p.id === 'h0')!.look).toEqual(ninja);
+    // Public: everything but the kill effect (it must not identify its owner); the server keeps the full look.
+    expect(last().players.find((p) => p.id === 'h0')!.look).toEqual(publicLook(ninja));
+    expect(e.members.get('h0')!.look).toEqual(ninja);
     expect(e.setCosmetics('h0', ['costume.shadow_ninja', 'top.tee'])).toBe('INVALID_COSMETIC'); // incompatible (and top required w/o costume)
     expect(e.setCosmetics('h0', ['hat.cap', 'hat.crown'])).toBe('INVALID_COSMETIC');
     const fx = itemById('elimFx.lava_melt')!;
@@ -137,7 +140,7 @@ describe('engine: cosmetic:set', () => {
     expect(e.setCosmetics('h0', [...ninja, 'elimFx.lava_melt'].filter((x) => !x.startsWith('elimFx.classic')))).toBe('INVALID_COSMETIC');
     fx.ready = true;
     expect(e.setCosmetics('nobody', ninja)).toBe('NOT_IN_ROOM');
-    expect(last().players.find((p) => p.id === 'h0')!.look).toEqual(ninja);
+    expect(e.members.get('h0')!.look).toEqual(ninja);
   });
 
   it('looks are locked during a match (no changes / signals in secret phases) and open again after it', () => {
@@ -152,7 +155,8 @@ describe('engine: cosmetic:set', () => {
     const { e, last } = make();
     for (let i = 0; i < 6; i++) e.addBot('h0');
     for (const p of last().players.filter((x) => x.isBot)) {
-      const l = loadoutFromIds(p.look!);
+      expect(p.look!.some((id) => id.startsWith('elimFx.'))).toBe(false);
+      const l = loadoutFromIds(e.members.get(p.id)!.look!);
       expect(l && validateLoadout(l).ok).toBe(true);
       for (const id of p.look!) expect(id).toMatch(/^[a-zA-Z]+\.[a-z0-9_]+$/);
     }

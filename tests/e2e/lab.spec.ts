@@ -289,8 +289,8 @@ test.describe('Polish Lab — destruction effects', () => {
 });
 
 test.describe('Polish Lab — Party Royale tools', () => {
-  test('demo economy tools, multi-player personal eliminations with different effects, and all 80 effects one by one in the real game scene', async ({ browser }) => {
-    test.setTimeout(900_000);
+  test('demo economy tools, Kill Effect scenarios (attack / self-hit / edge / stress), the 12 victory ceremonies and all 80 kill effects in the real game scene', async ({ browser }) => {
+    test.setTimeout(1_200_000);
     const p = await newPlayer(browser, 'LabRoyale', { viewport: { width: 1100, height: 700 } });
     const errors: string[] = [];
     p.page.on('pageerror', (e) => errors.push(String(e)));
@@ -305,16 +305,39 @@ test.describe('Polish Lab — Party Royale tools', () => {
     await p.page.getByTestId('lab-reset-inv').click();
     await expect.poll(async () => Object.keys((await save()).inventory.owned).length).toBe(0);
 
-    // 5 dummies on breaking blocks, each with a DIFFERENT personal effect: every one plays (or the classic
-    // fall when the quality budget is full) — never both, never none.
-    await p.page.getByTestId('lab-players').selectOption('10');
-    await p.page.getByTestId('lab-look-mixed').click();
+    // Kill Effects with the real attribution rules (attacker "You" + targets):
     const totals = () => p.page.evaluate(() => (window as unknown as { __bbPersonalFx: { total: number; classic: number } }).__bbPersonalFx);
-    const t0 = await totals();
-    await p.page.locator('select[aria-label="victims"]').selectOption('5');
-    await p.page.getByTestId('lab-multi-elim').click();
-    await expect.poll(async () => { const t = await totals(); return t.total - t0.total + (t.classic - t0.classic); }, { timeout: 15_000 }).toBe(5);
-    expect((await totals()).total - t0.total).toBeGreaterThanOrEqual(4); // medium/low budget ≥ 4
+    const killRun = async (scenario: string, victims: string, waitMs = 9000) => {
+      const t0 = await totals();
+      await p.page.getByTestId('lab-kill-scenario').selectOption(scenario);
+      await p.page.locator('select[aria-label="victims"]').selectOption(victims);
+      await p.page.getByTestId('lab-multi-elim').click();
+      await p.page.waitForTimeout(waitMs);
+      const t = await totals();
+      return { played: t.total - t0.total, classic: t.classic - t0.classic };
+    };
+    await p.page.getByTestId('lab-players').selectOption('10');
+    await p.page.getByTestId('lab-pfx').selectOption('elimFx.alien_abduction');
+    // Several rivals eliminated by ONE attack: all get the attacker's effect (budget permitting).
+    const multi = await killRun('attack', '5');
+    expect(multi.played + multi.classic).toBe(5);
+    expect(multi.played).toBeGreaterThanOrEqual(4); // medium/low budget ≥ 4
+    // Self-hit and an edge fall: the standard fall, no kill effect at all.
+    expect((await killRun('self', '3')).played).toBe(0);
+    expect((await killRun('edge', '1', 6000)).played).toBe(0);
+    // Stress (not a real-game case): five different effects at once.
+    const stress = await killRun('stress', '5');
+    expect(stress.played + stress.classic).toBe(5);
+
+    // The 12 victory animations as full ceremonies → results (never early).
+    await p.page.getByTestId('lab-players').selectOption('4');
+    await p.page.getByTestId('lab-ceremony-all').click();
+    const cer = p.page.getByTestId('lab-ceremony-result');
+    await expect(cer).toHaveAttribute('data-done', '12', { timeout: 240_000 });
+    const cerRows = await p.page.evaluate(() => (window as unknown as { __bbLabCeremonies: { victory: string; ms: number; resultsAt: number; earlyResults: boolean; bannerSeen: boolean; errors: number }[] }).__bbLabCeremonies);
+    expect(cerRows).toHaveLength(12);
+    expect(cerRows.filter((r) => r.earlyResults || r.resultsAt < 0 || !r.bannerSeen || r.errors > 0)).toEqual([]);
+    await expect(cer).toHaveAttribute('data-bad', '0');
 
     // All 80, one after another, 3 dummies each.
     await p.page.getByTestId('lab-players').selectOption('4');

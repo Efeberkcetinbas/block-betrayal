@@ -66,6 +66,23 @@ describe('demo save: versioned, migrated, never crashes', () => {
   });
 });
 
+describe('Kill Effects conversion keeps existing saves (no migration needed: ids unchanged)', () => {
+  it('a save made before the Kill Effects update loads unchanged: owned effects, equipped effect and presets', () => {
+    const before = freshSave(Date.UTC(2026, 11, 15));
+    before.inventory.owned['elimFx.alien_abduction'] = 1_765_000_000_001;
+    before.inventory.owned['elimFx.black_hole'] = 1_765_000_000_002;
+    before.cosmetics.loadout = { ...before.cosmetics.loadout, elimFx: 'elimFx.alien_abduction' };
+    before.cosmetics.presets = [{ id: 'p1', name: 'UFO', loadout: { ...before.cosmetics.loadout, elimFx: 'elimFx.black_hole' } }];
+    const { save: s, repaired } = loadSave(JSON.stringify(before));
+    expect(repaired).toBe(false);
+    expect(s.version).toBe(SAVE_VERSION);
+    expect(s.inventory.owned['elimFx.alien_abduction']).toBe(1_765_000_000_001);
+    expect(s.inventory.owned['elimFx.black_hole']).toBe(1_765_000_000_002);
+    expect(s.cosmetics.loadout.elimFx).toBe('elimFx.alien_abduction');
+    expect(s.cosmetics.presets[0].loadout.elimFx).toBe('elimFx.black_hole');
+  });
+});
+
 describe('wallet / inventory / presets rules', () => {
   it('balance never goes negative, bad amounts rejected, the same transaction id applies once', async () => {
     const { d } = layer();

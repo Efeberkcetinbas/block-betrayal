@@ -17,4 +17,5 @@ export * from './engine/BotManager';
 export * from './engine/StateSerializer';
 export * from './presentation';
 export * from './showdown';
+export * from './ceremony';
 export * from './cosmetics';

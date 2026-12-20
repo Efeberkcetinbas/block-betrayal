@@ -29,7 +29,6 @@ describe('personal elimination effects', () => {
     expect(fxLoaded('elimFx.black_hole')).toBe(true);
     expect(PERSONAL_FX_IDS.every((id) => fxLoaded(id))).toBe(false);
   });
-  beforeAll(async () => {}, 1);
   it('loads every chunk', async () => {
     await ensureFx(PERSONAL_FX_IDS);
     expect(PERSONAL_FX_IDS.every((id) => fxLoaded(id))).toBe(true);

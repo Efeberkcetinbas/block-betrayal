@@ -2,6 +2,8 @@ import { processGameOver } from './rewards';
 import { create } from 'zustand';
 import {
   loadoutIds,
+  killFxOfLook,
+  publicLook,
   C2S,
   MOVE_CONFIG,
   pickPlacement,
@@ -145,7 +147,9 @@ function syncCosmetics() {
   if (!me || (me.inMatch && room.phase !== 'LOBBY' && room.phase !== 'GAME_OVER')) return;
   const want = loadoutIds(useProfile.getState().loadout);
   const key = want.join('|');
-  if ((me.look ?? []).join('|') === key || cosmeticPending === key) return;
+  // Public looks omit the kill effect slot; my own kill effect comes back in my private state.
+  const shown = publicLook(me.look ?? []).join('|') === publicLook(want).join('|') && (g.priv?.killFx ?? null) === killFxOfLook(want);
+  if (shown || cosmeticPending === key) return;
   cosmeticPending = key;
   void g.transport.request(C2S.setCosmetics, { look: want }).then(() => {
     cosmeticPending = '';

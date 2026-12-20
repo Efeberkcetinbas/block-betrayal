@@ -10,6 +10,7 @@
  */
 import type { Phase, PrivateState, PublicPlayer, PublicRoomState } from '../types';
 import type { GameEngine } from './GameEngine';
+import { DEFAULT_KILL_FX, killFxOfLook, publicLook } from '../cosmetics/kill';
 
 /** FREEZE is deliberately excluded: positions are locked but not yet public. */
 /** Rounds of history sent with every public state (traffic). */
@@ -38,7 +39,8 @@ export const StateSerializer = {
         position: m.position ? [m.position[0], m.position[1]] : null,
         lobbyReady: m.lobbyReady,
         eliminatedRound: m.eliminatedRound,
-        ...(m.look ? { look: m.look } : {}),
+        // The kill effect slot is never public: an effect seen on a victim must not identify its owner.
+        ...(m.look ? { look: publicLook(m.look) } : {}),
       }));
 
     const outcome = cur?.outcome ?? null;
@@ -73,7 +75,10 @@ export const StateSerializer = {
       destruction: outcome && DESTRUCTION_VISIBLE.includes(engine.phase) ? structuredClone(outcome.destruction) : null,
       gameOver: engine.phase === 'GAME_OVER' && engine.gameOver ? structuredClone(engine.gameOver) : null,
       matchId: engine.matchId,
-      brawls: FINAL_PHASES.includes(engine.phase) ? engine.brawls.map((b) => b.state()) : [],
+      brawls: FINAL_PHASES.includes(engine.phase) ? engine.brawls.map((b) => engine.publicBrawl(b)) : [],
+      // All at once from the match start (never while people join / change looks in the lobby, which could
+      // tie an effect to one player).
+      killFx: engine.phase === 'LOBBY' ? [] : [...new Set([...engine.members.values()].filter((m) => m.inMatch).map((m) => killFxOfLook(m.look)))].filter((x) => x !== DEFAULT_KILL_FX).sort(),
     };
   },
 
@@ -88,6 +93,7 @@ export const StateSerializer = {
       role: participates ? (isDestroyer ? 'destroyer' : 'runner') : null,
       attackType: isDestroyer ? cur!.attackType : null,
       target: isDestroyer && cur!.target ? structuredClone(cur!.target) : null,
+      killFx: m?.look ? killFxOfLook(m.look) : null,
     };
   },
 };

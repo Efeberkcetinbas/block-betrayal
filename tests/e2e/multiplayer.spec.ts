@@ -153,3 +153,44 @@ test.describe('real online multiplayer (independent browser contexts)', () => {
     for (const p of [...players, late]) await p.close();
   });
 });
+
+test.describe('victory ceremony (two real browsers)', () => {
+  test('both browsers watch the winner ceremony before the results; Skip is local; the rematch waits for the server window', async ({ browser }) => {
+    test.setTimeout(240_000);
+    const a = await newPlayer(browser, 'Alice');
+    const b = await newPlayer(browser, 'Bob');
+    const code = await createRoom(a);
+    await joinByCode(b, code);
+    await a.page.getByTestId('start-match').click();
+    await Promise.all([waitMovement(a), waitMovement(b)]);
+    await Promise.all([a, b].map(recordTestIds));
+    const runner = (await isDestroyer(a)) ? b : a;
+    // The runner walks off the platform → the destroyer wins the 2-player match (no draw).
+    await holdKeys(runner, ['KeyW'], 4500);
+    await Promise.all([a, b].map((p) => expect(p.page.getByTestId('ceremony')).toBeVisible({ timeout: 60_000 })));
+    for (const p of [a, b]) {
+      await expect(p.page.getByTestId('ceremony-banner')).toBeVisible();
+      await expect(p.page.getByTestId('game-over')).toHaveCount(0); // results wait for the ceremony
+    }
+    const ms = Number(await a.page.getByTestId('ceremony').getAttribute('data-ms'));
+    expect(ms).toBeGreaterThanOrEqual(4300);
+    // Alice (host) skips locally: her results open, Bob keeps watching.
+    await a.page.getByTestId('ceremony-skip').click();
+    await expect(a.page.getByTestId('game-over')).toBeVisible();
+    const bT = Number(await b.page.getByTestId('ceremony').getAttribute('data-t'));
+    if (bT < ms - 600) await expect(b.page.getByTestId('ceremony')).toBeVisible();
+    // The host's rematch is held until the server's ceremony window is over (it can't cut Bob's).
+    const again = a.page.getByTestId('play-again');
+    await expect(again).toBeEnabled({ timeout: ms + 3000 });
+    // Bob's results open by themselves at the end, never before his ceremony was shown.
+    await expect(b.page.getByTestId('game-over')).toBeVisible({ timeout: ms + 3000 });
+    const seen = await seenTestIds(b);
+    expect(seen.indexOf('ceremony')).toBeGreaterThanOrEqual(0);
+    expect(seen.indexOf('ceremony')).toBeLessThan(seen.indexOf('game-over'));
+    await again.click();
+    await Promise.all([a, b].map((p) => expect(p.page.getByTestId('ceremony')).toHaveCount(0)));
+    await a.close();
+    await b.close();
+  });
+});
+

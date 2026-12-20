@@ -1,18 +1,18 @@
-import { useMemo, useRef } from 'react';
-import { useFrame } from '@react-three/fiber';
-import { Html } from '@react-three/drei';
+import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { brawlVisualScale, type Loadout, type PublicPlayer } from '@bb/shared';
+import { brawlVisualScale, CEREMONY, DEFAULT_KILL_FX, type BrawlState, type KillEvent, type Loadout, type PublicPlayer, type PublicRoomState } from '@bb/shared';
 import { avatarGeometry, lookFromIds } from '../cosmetics/avatar';
 import { movement } from '../game/movement';
 import { serverNow, useGame } from '../store/game';
 import { useSettings } from '../store/settings';
 import { COLLAPSE_BREAK_AT } from './Board';
-import { cellToWorld } from './coords';
+import { cellToWorld, viewState } from './coords';
 import { effectRuntime } from './effects/DestructionEffects';
 import { pressFeedback } from '../game/showdownInput';
 import { personalFx } from './effects/personal/runtime';
 import { motionFor } from '../cosmetics/motion';
+import { NameTagDom } from './nameTag';
 
 /*
  * Characters: 5 draw calls each (+2 with wings): merged torso with vertex colours + 4 animated limbs,
@@ -157,17 +157,30 @@ function standingFn(holes: readonly string[], size: number) {
  * (others are not rendered and their positions are not even known); it follows the predicted state.
  * In every other phase avatars stand at their public positions.
  */
+/** The server's kill event for a falling player: the round's collapse, or their brawl / Final Showdown. */
+export function killEventFor(room: PublicRoomState, playerId: string, brawl?: BrawlState): KillEvent | null {
+  if (brawl) return brawl.kills?.find((k) => k.victimId === playerId) ?? null;
+  if (room.phase === 'DANGER' || room.phase === 'COLLAPSE' || room.phase === 'ROUND_RESULT') return room.destruction?.kills?.find((k) => k.victimId === playerId) ?? null;
+  return null;
+}
+
 const freshAnim = () => ({ facing: 0, turnVel: 0, stride: 0, amp: 0, speed: 0, lean: 0, bank: 0, lastSpeed: 0, fallStart: 0, lastPuff: 0, revealedRound: -1, frozenStride: 0, duelKey: '', dx: 0, dy: 0, presses: 0, jabAt: 0, panicAt: 0, vs: 1, fxKey: '', fxOn: false });
 
 export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPlayer; size: number; isMe: boolean; shadows: boolean }) {
   const refs = useRef<CharacterRefs>(emptyRefs());
   const group = useRef<THREE.Group>(null);
   const body = useRef<THREE.Group>(null);
-  const tag = useRef<HTMLDivElement>(null);
+  const tagAnchor = useRef<THREE.Object3D>(null);
+  const tagDom = useMemo(() => new NameTagDom(), []);
+  const tagTarget = useThree((s) => ((s.events.connected as Node | undefined) ?? s.gl.domElement.parentNode) as Node | null);
+  useLayoutEffect(() => {
+    tagDom.attach(tagTarget);
+    return () => tagDom.detach();
+  }, [tagDom, tagTarget]);
+  useLayoutEffect(() => tagDom.set({ name: player.name, isBot: player.isBot, isMe, connected: player.connected, color: player.color }), [tagDom, player.name, player.isBot, isMe, player.connected, player.color]);
   const blob = useRef<THREE.Mesh>(null);
   const anim = useRef(freshAnim());
-  // Per-match state is reset when a new match starts (the avatar stays mounted: re-keying it per match
-  // unmounted + remounted the name tag's DOM root in one commit, which React 19 + drei <Html> can reject).
+  // Per-match state is reset when a new match starts (the avatar stays mounted between matches).
   const seenMatch = useRef<number | null>(null);
   const seed = useMemo(() => Math.random() * 10, []);
   const lookKey = player.look?.join('|') ?? '';
@@ -332,18 +345,28 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
     // Personal elimination effect: only for SERVER-CONFIRMED eliminations (attack break, reveal of a fall,
     // brawl / showdown out) — never for my own local prediction during the secret movement. The effect draws
     // its own copy of the character; the normal avatar is hidden while it plays. Budget full → classic fall.
+    // Kill Effects: the effect comes from the SERVER's kill event for this victim (the killer's equipped effect,
+    // or the standard fall for edge falls, shrink, self-hits and brawl outs nobody decided). The victim's own
+    // equipped effect is never used for their own elimination.
     const confirmed = fallT >= 0 && !live && !(isMe && animPreview.active);
-    if (confirmed && look?.elimFx && personalFx.has(look.elimFx)) {
+    const kill = confirmed ? killEventFor(room, player.id, br) : null;
+    if (kill && kill.fx !== DEFAULT_KILL_FX && personalFx.has(kill.fx)) {
       const key = `${room.matchId}:${room.round}:${player.id}`;
       if (a.fxKey !== key) {
         a.fxKey = key;
         const [wx, , wz] = cellToWorld([px, py], size);
-        a.fxOn = personalFx.play({ key, id: look.elimFx, look, color: player.color, x: wx, z: wz, rotY: a.facing, startAt: performance.now() - Math.max(0, fallT) * 1000 });
+        a.fxOn = personalFx.play({ key, id: kill.fx, look, color: player.color, x: wx, z: wz, rotY: a.facing, startAt: performance.now() - Math.max(0, fallT) * 1000 });
       }
     } else if (fallT < 0) a.fxOn = false;
     if (fallT >= 0) pose = 'fall';
+    // Victory Ceremony: the winner stands facing the camera, then plays the equipped victory clip from its
+    // start at CEREMONY.clipStartMs (same timeline on every client; the server sends the clip length).
+    const cer = room.phase === 'GAME_OVER' && room.gameOver?.winnerId === player.id ? room.gameOver.ceremony : undefined;
+    const clipT = cer ? (elapsed - CEREMONY.clipStartMs) / 1000 : 0;
     const victory =
-      (room.phase === 'GAME_OVER' && room.gameOver?.winnerId === player.id) || (room.phase === 'FINAL_RESULT' && !!br?.result?.winnerId && br.result.winnerId === player.id && elapsed > 600);
+      (room.phase === 'GAME_OVER' && room.gameOver?.winnerId === player.id && (!cer || clipT >= 0)) || (room.phase === 'FINAL_RESULT' && !!br?.result?.winnerId && br.result.winnerId === player.id && elapsed > 600);
+    const camFace = Math.atan2(-viewState.forward.x, -viewState.forward.z);
+    if (cer && clipT < 0) a.facing += angleDiff(a.facing, camFace) * Math.min(1, dt * 8);
     // Brawl-only presentation scale so 3–10 characters fit on one block (hitboxes are untouched), eased back after.
     const vsTarget = br ? brawlVisualScale(br.fighters.length) : 1;
     a.vs += (vsTarget - a.vs) * Math.min(1, dt * 4);
@@ -391,8 +414,18 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
       scale = Math.max(0.45, 1 - ft * 0.35);
     }
     if (victory) {
-      y = reduced ? 0 : Math.abs(Math.sin(t * 5)) * 0.45;
-      a.facing += dt * 1.6;
+      const cheer = !look?.victory || look.victory === 'victory.cheer';
+      if (cer && !cheer) {
+        // A styled victory clip does its own body motion; keep the winner turned to the camera.
+        a.facing += angleDiff(a.facing, camFace) * Math.min(1, dt * 8);
+      } else if (cer) {
+        // Default "Cheer": jump for joy with one full turn per clip, starting and ending face-on.
+        y = reduced ? 0 : Math.abs(Math.sin(clipT * 5)) * 0.45;
+        a.facing = camFace + (reduced ? 0 : ((clipT % 3) / 3) * Math.PI * 2);
+      } else {
+        y = reduced ? 0 : Math.abs(Math.sin(t * 5)) * 0.45;
+        a.facing += dt * 1.6;
+      }
     }
     // Materialization at the reveal: pop + overshoot + a light column (once per round).
     let showK = 1;
@@ -413,9 +446,10 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
     g.rotation.set(rx, a.facing, rz);
     g.scale.setScalar(scale * a.vs);
     // Cosmetic motion style (walk / run / push / victory / emote): visual pose offsets only.
-    const emoting = !!emoteAt && now - emoteAt < 3000 && (room.phase === 'LOBBY' || room.phase === 'GAME_OVER');
+    // No emotes over the ceremony (the server refuses them then, this also covers stale ones).
+    const emoting = !!emoteAt && now - emoteAt < 3000 && (room.phase === 'LOBBY' || (room.phase === 'GAME_OVER' && !(room.gameOver?.ceremony && elapsed < room.gameOver.ceremony.ms)));
     const mAnim = emoting ? 'emote' : victory ? 'victory' : pose === 'push' ? 'push' : pose !== 'move' ? 'idle' : a.amp > 0.9 ? 'run' : a.amp > 0.05 ? 'walk' : 'idle';
-    const styled = fallT >= 0 ? {} : motionFor(look).apply({ anim: mAnim, t, stride: a.stride, amp: a.amp, el: emoting ? (now - emoteAt) / 1000 : elapsed / 1000, k: duelJab, wx, wz });
+    const styled = fallT >= 0 ? {} : motionFor(look).apply({ anim: mAnim, t: victory && cer ? clipT : t, stride: a.stride, amp: a.amp, el: emoting ? (now - emoteAt) / 1000 : victory && cer ? clipT : elapsed / 1000, k: duelJab, wx, wz });
     if (body.current) {
       body.current.rotation.set((fallT >= 0 ? 0 : a.lean) + (styled.pitch ?? 0), styled.yaw ?? 0, (fallT >= 0 ? 0 : a.bank) + (styled.roll ?? 0));
       body.current.position.set(0, styled.y ?? 0, 0);
@@ -443,9 +477,13 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
     g.visible = y > -14 && !goneEarly && !(a.fxOn && fallT >= 0);
     // Crowded brawls (5+): only my own name tag above the block — the HUD lists every fighter.
     const crowded = !!br && br.fighters.length > 4 && !isMe;
-    if (tag.current) tag.current.style.opacity = fallT > 0.25 || !g.visible || crowded ? '0' : String(showK);
+    tagDom.tag.style.opacity = fallT > 0.25 || !g.visible || crowded ? '0' : String(showK);
     animateLimbs(refs.current, a.stride, a.amp, t, emoting ? 'move' : pose, pose === 'fall' ? 1 : pose === 'push' ? duelJab : panicK);
     styled.limbs?.(refs.current);
+  });
+  // Name tag after the avatar has moved this frame (registered second → runs second).
+  useFrame((state) => {
+    if (tagAnchor.current) tagDom.update(tagAnchor.current, state.camera, state.size.width, state.size.height);
   });
 
   return (
@@ -455,12 +493,7 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
       <group ref={body}>
         <CharacterModel color={player.color} look={look} refs={refs} shadows={shadows} />
       </group>
-      <Html position={[0, 1.62, 0]} center zIndexRange={[30, 0]} style={{ pointerEvents: 'none' }}>
-        <div ref={tag} className={`nametag${isMe ? ' me' : ''}${player.connected ? '' : ' dc'}`} style={{ borderColor: player.color }}>
-          {player.isBot && <span className="tag-bot">BOT</span>}
-          {player.name.replace(/^BOT /, '')}
-        </div>
-      </Html>
+      <object3D ref={tagAnchor} position={[0, 1.62, 0]} />
     </group>
     </>
   );

@@ -1,7 +1,7 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { C2S } from '@bb/shared';
 import { useT } from '../i18n';
-import { useGame } from '../store/game';
+import { serverNow, useGame } from '../store/game';
 import { EmoteButton } from './royale/EmoteButton';
 import { Btn } from './common';
 import { MatchRewards } from './royale/MatchRewards';
@@ -21,15 +21,25 @@ export function GameOver() {
   const request = useGame((s) => s.request);
   const go = room.gameOver;
   const host = room.hostId === playerId;
+  // After a local Skip the results can open before the server's ceremony window ends: the rematch (and emotes)
+  // wait for it, so an early rematch never cuts another player's ceremony.
+  const ceremonyEnd = go?.ceremony && room.phaseEndsAt ? room.phaseEndsAt - room.phaseDuration + go.ceremony.ms : 0;
+  const [, force] = useState(0);
+  const waitMs = Math.max(0, ceremonyEnd - serverNow());
+  useEffect(() => {
+    if (waitMs <= 0) return;
+    const id = setTimeout(() => force((x) => x + 1), Math.min(250, waitMs + 10));
+    return () => clearTimeout(id);
+  });
   // Quick rematch: the host can press Enter (R) on the results screen.
   useEffect(() => {
     if (!host) return;
     const onKey = (e: KeyboardEvent) => {
-      if ((e.key === 'Enter' || e.key === 'r' || e.key === 'R') && !(e.target instanceof HTMLInputElement)) void request(C2S.playAgain, {});
+      if ((e.key === 'Enter' || e.key === 'r' || e.key === 'R') && !(e.target instanceof HTMLInputElement) && serverNow() >= ceremonyEnd) void request(C2S.playAgain, {});
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [host, request]);
+  }, [host, request, ceremonyEnd]);
   if (!go) return null;
   const winner = room.players.find((p) => p.id === go.winnerId) ?? go.rankings.find((r) => r.playerId === go.winnerId);
   const isHost = room.hostId === playerId;
@@ -131,11 +141,11 @@ export function GameOver() {
         <div className="actions" style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 18, flexWrap: 'wrap' }}>
           {isHost ? (
             <>
-              <EmoteButton />
-              <Btn variant="orange" size="big" onClick={() => request(C2S.playAgain, {})} data-testid="play-again">
-                ↻ {pt.rematch}
+              {waitMs <= 0 && <EmoteButton />}
+              <Btn variant="orange" size="big" disabled={waitMs > 0} onClick={() => request(C2S.playAgain, {})} data-testid="play-again">
+                ↻ {waitMs > 0 ? pt.ceremony.rematchIn(Math.ceil(waitMs / 1000)) : pt.rematch}
               </Btn>
-              <Btn variant="blue" onClick={() => request(C2S.toLobby, {})} data-testid="to-lobby">
+              <Btn variant="blue" disabled={waitMs > 0} onClick={() => request(C2S.toLobby, {})} data-testid="to-lobby">
                 {t.returnLobby}
               </Btn>
             </>

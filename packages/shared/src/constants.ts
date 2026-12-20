@@ -67,3 +67,6 @@ export const PLAYER_COLORS = [
 export const BOT_NAMES = [
   'Kaya', 'Nova', 'Pixel', 'Tuna', 'Zeyna', 'Bolt', 'Mira', 'Atlas', 'Duman', 'Echo',
 ] as const;
+
+/** Milliseconds into COLLAPSE when the blocks break and the victims fall (client COLLAPSE_BREAK_AT = 0.32 s). */
+export const COLLAPSE_BREAK_MS = 320;

@@ -100,9 +100,19 @@ in public state), `rooms.test.ts` (10 clients), `rounds.test.ts` (attack shapes,
 - **Ownership is not verified** (no accounts / database): a player can wear any built item by editing the local
   demo save. Cosmetics have no gameplay effect (same hitbox, speed, physics; motion styles are render offsets).
 - Secret phase: other players' avatars, trails, motion styles, sounds and personal effects are not rendered during
-  `MOVEMENT` / `FREEZE` (the existing rule); personal elimination effects play only for server-confirmed eliminations.
+  `MOVEMENT` / `FREEZE` (the existing rule); kill effects play only for server-confirmed eliminations.
+- **Kill Effects** (`docs/PERSONAL-EFFECTS.md`): the server decides victim, reason, killer, effect id, seed and
+  break time; clients never choose. The public look **omits the `elimFx` slot** (a player's own kill effect is only
+  in their private state), public attack kills carry no `killerId`, and `destruction.kills` is public only from
+  `DANGER` together with the targets. `room.killFx` (preload) is an unordered set, outside the lobby only.
+  Accepted, documented limitation: someone who knows a friend's kill effect can infer that round's destroyer when
+  it plays at the break (after `REVEAL`). A destroyer caught by their own attack makes every victim of that attack
+  fall with the standard effect, so the missing effect isn't a tell.
 - `player:emote {}`: lobby / game over only, 2.5 s rate limit, the server uses the emote of the validated look;
-  `emotes` is serialized only in those phases.
+  `emotes` is serialized only in those phases; refused with `CEREMONY_RUNNING` during the victory ceremony.
+- **Victory ceremony**: `gameOver.ceremony = {victory, ms}` (absent for a draw) and a server-side window
+  (`ceremonyUntil`, ≤ 5.7 s) during which the host's `game:playAgain` / `game:toLobby` return `CEREMONY_RUNNING`.
+  It is plain server time: the server never waits for any client animation; a local Skip only affects that client.
 - Rewards: the server adds `gameOver.matchKey` and per-attack victims (`destroyerHistory[].eliminated`) to the
   game-over payload only (public after the match anyway). The client applies rewards once per key; this is a
   local demo economy, not a secure one.

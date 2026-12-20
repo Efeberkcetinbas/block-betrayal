@@ -202,6 +202,11 @@ export function ItemShop() {
               <b>{item.name}</b> <RarityTag item={item} />
             </div>
             {item.desc && <p>{lang === 'tr' ? item.desc.tr : item.desc.en}</p>}
+            {item.slot === 'elimFx' && (
+              <p className="kill-note" data-testid="kill-note">
+                🎯 {t.killNote}
+              </p>
+            )}
             {item.collection && <p className="coll">{t.collection}: {t.collections[item.collection] ?? item.collection}</p>}
             <div className="detail-actions">
               <button className="btn small ghost" onClick={() => useUi.getState().play(animForSlot(item.slot))} data-testid="shop-preview">

@@ -4,6 +4,7 @@ import { audio } from '../../audio/AudioManager';
 import { useRewards, type Celebration } from '../../store/rewards';
 import { useSettings } from '../../store/settings';
 import { usePT } from './progressText';
+import { useCeremonyActive } from '../VictoryCeremony';
 import { RARITY_COLOR, itemIcon, useRT } from './text';
 
 /**
@@ -12,8 +13,10 @@ import { RARITY_COLOR, itemIcon, useRT } from './text';
  */
 export function Celebrations() {
   const queue = useRewards((s) => s.queue);
+  const ceremony = useCeremonyActive();
   const cur = queue[0];
-  if (!cur) return null;
+  // Reward banners wait for the Victory Ceremony (the winner has the screen first).
+  if (!cur || ceremony) return null;
   return <One key={cur.id} c={cur} more={queue.length - 1} />;
 }
 

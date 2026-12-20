@@ -71,6 +71,7 @@ export function AvatarStudio() {
         <h3>
           {t.slots[slot]} <small>{items.length}</small>
         </h3>
+        {slot === 'elimFx' && <p className="kill-note">🎯 {t.killNote}</p>}
         <div className="item-grid" data-testid="item-grid">
           {!REQUIRED_SLOTS.includes(slot) && (
             <button className={`item-tile none${draft[slot] === null ? ' sel st-equipped' : ''}`} onClick={() => tryOn(slot, null)} data-testid="item-none">

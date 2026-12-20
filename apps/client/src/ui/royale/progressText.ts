@@ -97,6 +97,7 @@ const en = {
     resetConfirm: 'Reset coins, items, progress and stats of this browser? This cannot be undone.',
   },
   lobby: { share: 'Share invite', shared: 'Invite shared!' },
+  ceremony: { winner: 'WINNER', skip: 'Skip', rematchIn: (s: number) => `Rematch in ${s}s` },
 };
 export type ProgressDict = typeof en;
 
@@ -196,6 +197,7 @@ const tr: ProgressDict = {
     resetConfirm: 'Bu tarayıcıdaki coin, ürün, ilerleme ve istatistikler sıfırlansın mı? Geri alınamaz.',
   },
   lobby: { share: 'Daveti paylaş', shared: 'Davet paylaşıldı!' },
+  ceremony: { winner: 'ŞAMPİYON', skip: 'Geç', rematchIn: (s: number) => `Rövanş ${s} sn sonra` },
 };
 
 export const usePT = (): ProgressDict => (useSettings((s) => s.lang) === 'tr' ? tr : en);

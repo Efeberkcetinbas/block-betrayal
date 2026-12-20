@@ -275,8 +275,11 @@ describe('free real-time movement (server-authoritative)', () => {
     const { destroyer } = await toMovement(cs);
     const runner = cs.find((c) => c !== destroyer)!;
     await setTargets(destroyer, [cellOf(runner.me.position!)]);
-    await runner.waitPhase('GAME_OVER', undefined, 8000);
+    const over = await runner.waitPhase('GAME_OVER', undefined, 8000);
     expect(await cs[1].emit(C2S.playAgain, {})).toEqual({ ok: false, error: 'NOT_HOST' });
+    // The winner's victory ceremony is protected: an instant rematch can't cut it for the others.
+    expect(await cs[0].emit(C2S.playAgain, {})).toEqual({ ok: false, error: 'CEREMONY_RUNNING' });
+    await sleep(over.gameOver!.ceremony!.ms + 100);
     expect((await cs[0].emit(C2S.playAgain, {})).ok).toBe(true);
     const s = await cs[1].waitPhase('COUNTDOWN');
     expect(s.holes).toEqual([]);

@@ -18,7 +18,7 @@ from sale, cannot be equipped and are rejected by the server.
 | Costumes (full models) | 24 |
 | Walk, run, push styles | 12 · 4 · 8 |
 | Trails | 17 |
-| Personal elimination effects | 80 + classic fall |
+| Kill Effects (`elimFx`, play on the rivals you eliminate) | 80 + classic fall |
 | Victory animations, emotes | 12 · 12 |
 | Titles, banners | 20 · 11 |
 

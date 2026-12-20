@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { MAP_IDS, type Loadout } from '@bb/shared';
+import { DEFAULT_LOADOUT, MAP_IDS, type Loadout } from '@bb/shared';
 import { useUi } from '../store/ui';
 import { useProfile } from '../store/profile';
 import { animateLimbs, CharacterModel, type CharacterRefs, type Pose } from './Characters';
@@ -51,8 +51,14 @@ function StudioCamera() {
     const cam = camera as THREE.OrthographicCamera;
     cam.position.set(3.4, 2.6, 11);
     cam.lookAt(0, 0.42, 0);
-    const f = framingFor(useUi.getState().screen, size.width, size.height);
-    const key = `${f.zoom.toFixed(1)}|${f.fx}|${f.fy}|${size.width}|${size.height}`;
+    const ui = useUi.getState();
+    const f = framingFor(ui.screen, size.width, size.height);
+    // Kill Effect preview: a wider, higher view so the target's whole effect (UFO beams, portals…) fits.
+    if (ui.anim === 'elim' && ui.screen !== 'home' && ui.screen !== 'profile') {
+      f.zoom *= 0.7;
+      cam.lookAt(0, 0.95, 0);
+    }
+    const key = `${f.zoom.toFixed(1)}|${f.fx}|${f.fy}|${size.width}|${size.height}|${ui.anim === 'elim'}`;
     if (key !== last.current) {
       last.current = key;
       cam.zoom = f.zoom;
@@ -101,11 +107,23 @@ function emitPreviewTrail(look: Loadout, rot: number, dt: number) {
   }
 }
 
+/** Kill Effect preview: the "training target" the effect is played on (your avatar is the attacker). */
+const TARGET_LOOK: Loadout = { ...DEFAULT_LOADOUT, skin: 'skin.sky', top: 'top.hoodie' };
+const TARGET_X = 0.52;
+const ATTACKER_X = -0.42;
+const KILL_HIT_AT = 0.6;
+const targetRingGeo = new THREE.TorusGeometry(0.3, 0.03, 6, 28).rotateX(Math.PI / 2);
+const targetRingMat = new THREE.MeshBasicMaterial({ color: '#ff4f62', transparent: true, opacity: 0.85 });
+
 function StudioAvatar({ look }: { look: Loadout }) {
   const refs = useRef<CharacterRefs>({ torso: null, legL: null, legR: null, armL: null, armR: null });
+  const tRefs = useRef<CharacterRefs>({ torso: null, legL: null, legR: null, armL: null, armR: null });
   const outer = useRef<THREE.Group>(null);
+  const atk = useRef<THREE.Group>(null);
   const body = useRef<THREE.Group>(null);
-  const st = useRef({ stride: 0, started: performance.now(), nonce: -1, rot: useUi.getState().rot, fxFired: false });
+  const target = useRef<THREE.Group>(null);
+  const tBody = useRef<THREE.Group>(null);
+  const st = useRef({ stride: 0, started: performance.now(), nonce: -1, rot: useUi.getState().rot, fxFired: false, hitAt: 0, x: 0, tShow: 0 });
   useFrame((_, dtRaw) => {
     const dt = Math.min(dtRaw, 0.05);
     const ui = useUi.getState();
@@ -149,25 +167,21 @@ function StudioAvatar({ look }: { look: Loadout }) {
         lean = 0.12;
         break;
       case 'elim': {
-        // Personal elimination effect preview (or the classic fall), then the avatar comes back.
-        let pend = false;
-        if (!s.fxFired) {
-          const r = personalFx.preview(look.elimFx, outer.current, look);
-          if (r === true) {
-            s.fxFired = true;
-            s.started = performance.now(); // the clip starts when the effect actually starts
-          } else if (r === 'pending') pend = true;
+        // Kill Effect preview: YOU (attacker) knock the target; the target is eliminated with YOUR equipped
+        // effect, then respawns. Replay = press the button again.
+        pose = el < KILL_HIT_AT ? 'push' : 'move';
+        k = el < KILL_HIT_AT ? Math.pow(Math.max(0, Math.sin((el / KILL_HIT_AT) * Math.PI)), 3) : 0;
+        lean = el < KILL_HIT_AT ? 0.12 : 0;
+        if (el >= KILL_HIT_AT && !s.fxFired && target.current) {
+          const r = personalFx.preview(look.elimFx, target.current, TARGET_LOOK);
+          if (r === 'pending') break; // effect code still downloading: wait, then hit
+          s.fxFired = true;
+          s.hitAt = performance.now();
+          if (r !== true) s.hitAt = -s.hitAt; // classic fall (standard)
         }
-        const dur = personalFx.previewDuration(look.elimFx);
-        if (pend) break; // effect code still downloading: keep idling
-        if (s.fxFired) visible = (performance.now() - s.started) / 1000 > dur + 0.25;
-        else {
-          pose = 'fall';
-          k = 1;
-          y = el < 1.4 ? -el * el * 2.5 : 0;
-          visible = el < 1.4 || el > 1.9;
-        }
-        if (el > dur + 0.6) ui.play('idle');
+        const dur = look.elimFx && personalFx.has(look.elimFx) ? personalFx.previewDuration(look.elimFx) : 1.4;
+        const since = s.fxFired ? (performance.now() - Math.abs(s.hitAt)) / 1000 : -1;
+        if (since > dur + 2.2) ui.play('idle'); // the target stays respawned for a moment
         break;
       }
       case 'victory':
@@ -185,7 +199,28 @@ function StudioAvatar({ look }: { look: Loadout }) {
       default:
         break;
     }
-    const styled = m.apply({ anim: ui.anim === 'trail' ? 'run' : ui.anim, t, stride: s.stride, amp, el, k, wx: 0, wz: 0 });
+    // Attacker / target layout for the Kill Effect preview (eases in and out).
+    const killing = ui.anim === 'elim';
+    s.x += ((killing ? ATTACKER_X : 0) - s.x) * Math.min(1, dt * 8);
+    if (atk.current) {
+      atk.current.position.x = s.x;
+      atk.current.rotation.y = (s.x / ATTACKER_X) * (Math.PI / 2); // turned toward the target
+    }
+    if (target.current && tBody.current) {
+      const since = s.fxFired ? (performance.now() - Math.abs(s.hitAt)) / 1000 : -1;
+      const dur = look.elimFx && personalFx.has(look.elimFx) ? personalFx.previewDuration(look.elimFx) : 1.4;
+      const classic = s.hitAt < 0;
+      // Visible before the hit; the effect draws its own copy; classic = a fall; respawn pop after the effect.
+      const gone = s.fxFired && since < dur + 0.25;
+      const respawn = s.fxFired && since >= dur + 0.25 ? Math.min(1, (since - dur - 0.25) / 0.3) : 1;
+      s.tShow += ((killing ? 1 : 0) - s.tShow) * Math.min(1, dt * 8);
+      target.current.visible = s.tShow > 0.02;
+      tBody.current.visible = !gone || (classic && since < 1.2);
+      tBody.current.position.y = classic && since >= 0 && since < 1.2 ? -since * since * 2.5 : 0;
+      tBody.current.scale.setScalar(s.tShow * (gone ? 1 : respawn < 1 ? 0.6 + 0.4 * respawn + Math.sin(respawn * Math.PI) * 0.12 : 1));
+      animateLimbs(tRefs.current, 0, 0, t, classic && since >= 0 && since < 1.2 ? 'fall' : el < KILL_HIT_AT + 0.1 && killing && el > KILL_HIT_AT - 0.2 ? 'panic' : 'move', 0.6);
+    }
+    const styled = m.apply({ anim: ui.anim === 'trail' ? 'run' : ui.anim === 'elim' ? 'push' : ui.anim, t, stride: s.stride, amp, el, k, wx: 0, wz: 0 });
     body.current.position.set(styled.x ?? 0, y + (styled.y ?? 0), styled.z ?? 0);
     body.current.rotation.set(lean + (styled.pitch ?? 0), styled.yaw ?? 0, styled.roll ?? 0);
     body.current.visible = visible;
@@ -194,8 +229,16 @@ function StudioAvatar({ look }: { look: Loadout }) {
   });
   return (
     <group ref={outer}>
-      <group ref={body}>
-        <CharacterModel color={'#ff7a1a'} look={look} refs={refs} shadows />
+      <group ref={atk}>
+        <group ref={body}>
+          <CharacterModel color={'#ff7a1a'} look={look} refs={refs} shadows />
+        </group>
+      </group>
+      <group ref={target} position={[TARGET_X, 0, 0]} rotation={[0, -Math.PI / 2, 0]} visible={false} data-testid="kill-target">
+        <mesh geometry={targetRingGeo} material={targetRingMat} position={[0, 0.02, 0]} />
+        <group ref={tBody}>
+          <CharacterModel color={'#9aa3b5'} look={TARGET_LOOK} refs={tRefs} shadows />
+        </group>
       </group>
     </group>
   );

@@ -119,7 +119,9 @@ describe('weighted destroyer selection', () => {
     e.startMatch('p0');
     for (let i = 0; i < 4000 && e.phase !== 'GAME_OVER'; i++) sched.run(100);
     expect([...e.roles.snapshot().values()].some((r) => r.total > 0)).toBe(true);
-    e.playAgain('p0');
+    expect(e.playAgain('p0')).toBe(e.gameOver?.ceremony ? 'CEREMONY_RUNNING' : null); // the victory ceremony runs first
+    if (e.gameOver?.ceremony) sched.run(e.gameOver.ceremony.ms);
+    if (e.phase === 'GAME_OVER') expect(e.playAgain('p0')).toBeNull();
     expect(e.roles.snapshot().size).toBe(0);
     for (const p of payloads) expect(p).not.toMatch(/"(weight|wait|streak|lastRound|roundsWithoutDestroyer)"/);
   });

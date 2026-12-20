@@ -8,6 +8,7 @@ import { lookFromIds } from '../cosmetics/avatar';
 import { useGame } from '../store/game';
 import { graphics, useSettings, type Quality } from '../store/settings';
 import { useShallow } from 'zustand/react/shallow';
+import { currentCeremony } from '../game/ceremony';
 import { movement } from '../game/movement';
 import { Board } from './Board';
 import { DestructionEffects, effectRuntime } from './effects/DestructionEffects';
@@ -235,12 +236,19 @@ function CameraRig({ framing, autoRotate, game = false }: { framing: Framing; au
       camera.position.copy(c.target).add(offset);
       intro.current.applied = introWanted;
     }
-    focus.current.set(fx, 0.5, fz);
-    const delta = focus.current.clone().sub(c.target).multiplyScalar(Math.min(1, dt * 4));
+    // Victory Ceremony: the winner centred and close enough for the whole clip (incl. jumps / throne / sparks),
+    // independent of board size and the player's zoom; portrait phones get the same framing. Reduced Motion:
+    // slower, gentler moves and no auto-rotation.
+    const cer = game ? currentCeremony() : null;
+    const cerOn = !!cer?.active;
+    c.autoRotate = autoRotate && !reducedMotion && !cerOn;
+    const ease = cerOn && reducedMotion ? 1.6 : 4;
+    focus.current.set(fx, cerOn ? 0.85 : 0.5, fz);
+    const delta = focus.current.clone().sub(c.target).multiplyScalar(Math.min(1, dt * ease));
     c.target.add(delta);
     camera.position.add(delta);
-    const targetZoom = fit * userZoom.current * zoomMul;
-    cam.zoom += (targetZoom - cam.zoom) * Math.min(1, dt * 6);
+    const targetZoom = cerOn ? Math.min(view.height / 5.2, view.width / 3.4) : fit * userZoom.current * zoomMul;
+    cam.zoom += (targetZoom - cam.zoom) * Math.min(1, dt * (cerOn && reducedMotion ? 2 : 6));
     cam.updateProjectionMatrix();
     c.update();
     const dir = c.target.clone().sub(camera.position);

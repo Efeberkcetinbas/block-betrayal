@@ -111,6 +111,7 @@ export function Locker() {
               <b>{item.name}</b> <RarityTag item={item} />
             </div>
             {item.desc && <p>{lang === 'tr' ? item.desc.tr : item.desc.en}</p>}
+            {item.slot === 'elimFx' && <p className="kill-note">🎯 {t.killNote}</p>}
             <div className="detail-actions">
               {loadout[item.slot] === item.id ? (
                 !REQUIRED_SLOTS.includes(item.slot) && (

@@ -56,7 +56,7 @@ test.describe('Party Royale', () => {
     await p.close();
   });
 
-  test('personal elimination effects play on real (server-confirmed) eliminations in a bot match', async ({ browser }) => {
+  test('kill effects play on real (server-confirmed) eliminations in a bot match (bots carry random kill effects)', async ({ browser }) => {
     test.setTimeout(150_000);
     const p = await newPlayer(browser, 'FxTester');
     // Demo save: own + equip the Black Hole effect (bots get random looks / effects from the server).
@@ -72,6 +72,35 @@ test.describe('Party Royale', () => {
     expect(save.cosmetics.loadout.elimFx).toBe('elimFx.black_hole');
     expect(errors).toEqual([]);
     await p.close();
+  });
+
+  test('Kill Effects in the shop: renamed category, rival-centred description, attacker + target preview that replays', async ({ browser }) => {
+    const p = await newPlayer(browser, 'KillShop');
+    const errors: string[] = [];
+    p.page.on('pageerror', (e) => errors.push(String(e)));
+    await p.page.getByTestId('btn-shop').click();
+    await expect(p.page.getByTestId('cat-effects')).toContainText('Kill Effects');
+    await p.page.getByTestId('cat-effects').click();
+    await p.page.locator('[data-testid="shop-grid"] [data-id="elimFx.black_hole"]').click();
+    await expect(p.page.getByTestId('shop-detail')).toContainText('Rivals you eliminate are pulled into a black hole.');
+    await expect(p.page.getByTestId('kill-note')).toBeVisible();
+    const played = () => p.page.evaluate(() => (window as unknown as { __bbPersonalFx: { played: number } }).__bbPersonalFx.played); // preview manager count (in-game totals are separate)
+    const n0 = await played();
+    await p.page.getByTestId('shop-preview').click();
+    await expect.poll(played, { timeout: 20_000 }).toBe(n0 + 1); // played once on the target dummy
+    await p.page.waitForTimeout(600);
+    await p.page.getByTestId('shop-preview').click(); // replay
+    await expect.poll(played, { timeout: 20_000 }).toBe(n0 + 2);
+    expect(errors).toEqual([]);
+    await p.close();
+    // Turkish labels.
+    const tr = await newPlayer(browser, 'KillShopTR', {}, 'tr');
+    await tr.page.getByTestId('btn-shop').click();
+    await expect(tr.page.getByTestId('cat-effects')).toContainText('Rakip Yok Etme Efektleri');
+    await tr.page.getByTestId('cat-effects').click();
+    await tr.page.locator('[data-testid="shop-grid"] [data-id="elimFx.black_hole"]').click();
+    await expect(tr.page.getByTestId('shop-detail')).toContainText('Elediğin rakipler kara deliğe çekilir.');
+    await tr.close();
   });
 
   test('Item Shop: buy with demo coins (confirm), balance drops, equip, cannot buy twice, survives reload; Locker shows it', async ({ browser }) => {

@@ -1,22 +1,50 @@
-# Personal Elimination Effect Engine (Party Royale P4 / P6)
+# Kill Effects — "Rakip Yok Etme Efektleri" (Party Royale P4 / P6, reworked in the Kill Effects fix)
 
-A player's equipped **elimination effect** (`elimFx` slot) plays when that player is eliminated. It is a
-separate system from the 11 **block destruction effects** (`three/effects/`), which are unchanged: a block can
-break with Thunder while three players on it vanish with three different personal effects.
+A player's equipped **Kill Effect** (slot id still `elimFx`, item ids unchanged) plays on the **rivals that
+player eliminates** — never on the player who owns it. It is a separate system from the 11 **block destruction
+effects** (`three/effects/`), which are unchanged: a block can break with Thunder while the victims on it play
+the attacker's kill effect.
 
-## When it plays (matches)
+Before this fix the effect was taken from the *victim's* own look and played when the owner died, so a buyer
+mostly saw their purchase on their own defeat. Now the server attributes every elimination.
 
-Only on **server-confirmed** eliminations, in `PlayerAvatar` (`three/Characters.tsx`):
+## Who did it (server, `GameEngine`)
 
-| Elimination | Moment |
-| --- | --- |
-| Destroyer attack / sudden-death shrink | at the server break (`COLLAPSE` + `COLLAPSE_BREAK_AT`), from the public `destruction` |
-| Stepped off during the secret movement | at `REVEAL` (`reveal.fellDuringMove`) — never during `MOVEMENT` |
-| Block Brawl / Final Showdown | when the public brawl state marks the fighter out / the duel is lost |
+Every server-confirmed elimination carries a `KillEvent { victimId, reason, fx, seed, at?, killerId? }`:
 
-The local player's own *predicted* fall during the secret movement keeps the classic fall (it is not
-server-confirmed yet); the personal effect plays when the reveal confirms it. Each elimination plays once
-(key = match : round : player). The effect never changes timing, results or what anyone learns.
+| Elimination | Effect | Why |
+| --- | --- | --- |
+| Destroyer attack (block destroyed under the victim) | the **destroyer's** kill effect, same one on every victim of that attack | the victim would still have stood with only the shrink applied (`isSupported`) |
+| Destroyer hit their own block (self-elimination) | **standard fall for every victim of that attack** | otherwise the one victim without an effect would point at the destroyer |
+| Sudden-death shrink / hard limit | standard fall | nobody did it |
+| Stepped off an edge during the secret movement | standard fall | nobody did it |
+| Final Showdown (2) — duel lost | the **winner's** kill effect on the loser | the winner is public |
+| Block Brawl 3+ — final DUEL stage | the duel winner's kill effect | the push / time-out is directly attributable |
+| Block Brawl 3+ — ring stage (push, weakest, tie-break, time-out), random draw, forfeit | standard fall | not reliably attributable — never credited to a random player |
+
+The victim's own equipped effect is never used. Clients only play what the server sent: `room.destruction.kills`
+(public from `DANGER`, together with the targets) and `brawl.kills`; every client sees the same effect with the
+same seed at the same break time (`COLLAPSE` + `COLLAPSE_BREAK_MS`).
+
+## Hidden destroyer
+
+- The public look of every player **no longer contains the `elimFx` slot** (`publicLook`); a player's own kill
+  effect is only in their private state (`killFx`).
+- Attack kills in public state never contain `killerId`. The kill effect appears at the break — after `REVEAL`,
+  together with the destruction itself — so it can't reveal the destroyer earlier than the game already does.
+- `room.killFx` (for preloading the lazy chunks) is an unordered, sorted set of the non-default kill effects of
+  everyone in the match, only outside the lobby; it is not mapped to players.
+- Accepted limitation (chosen by the project owner): a player who knows which effect a friend owns can infer
+  that round's destroyer when the effect plays at the break. No data maps an effect to a player.
+- `gameOver.kills` (after the match, when the destroyers are public) is the full attribution log
+  (`round, victimId, killerId, reason, fx`).
+
+## Where it plays (client)
+
+`PlayerAvatar` (`three/Characters.tsx`, `killEventFor(room, id, brawl)`): at the server break for attacks, at
+`REVEAL` for edge falls (classic fall), when the brawl marks the fighter out. Each elimination plays once
+(key = match : round : player). The effect never changes timing, results, stats or balance. If the effect's chunk
+is not loaded yet or the quality budget is full, the classic fall plays for that victim.
 
 ## Engine (`three/effects/personal/`)
 
@@ -58,8 +86,22 @@ rendering, contact sheets) and looked at; this is not a real-GPU performance mea
 The catalog's `ready` flag (`BUILT`) still gates selling, equipping and server validation: an effect that is
 not built would not be sold, not equippable and rejected by the server (covered by tests that toggle `ready`).
 
+## Shop / Avatar Studio / Locker preview
+
+The preview shows **your character as the attacker** and a target dummy in another look (red ring): your
+character pushes, the kill effect plays on the target, the target respawns and the preview can be replayed.
+The Shop, Studio and Locker show the note "Plays on the rivals YOU eliminate — not on you" (TR: "SENİN
+elediğin rakiplerde oynar — sende değil"). Chunks are still lazy-loaded.
+
 ## Tests
 
-`apps/client/src/cosmetics/personalfx.test.ts`: every built effect runs start to finish and releases its
-objects; catalog ↔ implementations match; budget; no replay; no material created while playing; reduced
-modes. `tests/e2e/royale.spec.ts`: effects play on real eliminations in a bot match (production build).
+- `apps/client/src/cosmetics/personalfx.test.ts`: every built effect runs start to finish and releases its
+  objects; catalog ↔ implementations match; budget; no replay; no material created while playing; reduced modes.
+- `packages/shared/src/killfx.test.ts`: helpers, all 81 descriptions rival-centred, brawl attribution rules,
+  engine kill events, ceremony timings, ceremony gating.
+- `tests/integration/killfx.test.ts` (real sockets): one attack → all victims get the destroyer's effect,
+  identical on every client, no `killerId`; self-hit → standard for everyone; edge fall → standard; draw.
+- `tests/integration/cosmetics.test.ts` (10 real clients, distinct kill effects): public looks have no kill
+  effect, `gameOver.kills` uses the killer's effect and never the victim's own.
+- `tests/e2e/lab.spec.ts`: attack / self-hit / edge / stress scenarios and all 80 effects in the real scene;
+  `tests/e2e/royale.spec.ts`: shop preview with target + replay, TR/EN labels, kill effects in a bot match.

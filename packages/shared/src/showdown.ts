@@ -245,7 +245,12 @@ export class Brawl {
   tiebreak: { ids: string[]; until: number; atTimeout: boolean } | null = null;
   duel: Duel | null = null;
   result: { winnerId: string | null; reason: BrawlEndReason } | null = null;
-  readonly eliminations: { id: string; reason: BrawlOutReason; at: number }[] = [];
+  /**
+   * Knock-outs in order. `by` = the player who decided it: only the winner of a two-player DUEL stage
+   * (push-off or more presses). Ring-stage outs (group pressure, weakest of an interval, tie-breaks), server
+   * draws and forfeits belong to nobody.
+   */
+  readonly eliminations: { id: string; reason: BrawlOutReason; at: number; by?: string }[] = [];
   /** Bumped whenever something visible changes (the server only broadcasts then). */
   rev = 0;
   private committedWindow = -1;
@@ -319,12 +324,12 @@ export class Brawl {
     return this.duel?.leadToWin ?? SHOWDOWN.leadToWin;
   }
 
-  private eliminate(f: Fighter, reason: BrawlOutReason, now: number) {
+  private eliminate(f: Fighter, reason: BrawlOutReason, now: number, by?: string) {
     if (f.out) return;
     this.rev++;
     f.out = { reason, at: now };
     f.progress = Math.max(f.progress, 1.15);
-    this.eliminations.push({ id: f.id, reason, at: now });
+    this.eliminations.push({ id: f.id, reason, at: now, ...(by ? { by } : {}) });
   }
 
   private enterDuel(now: number) {
@@ -427,7 +432,7 @@ export class Brawl {
     const d = this.duel!;
     if (d.evaluate(now)) this.rev++;
     if (d.result?.reason === 'push') {
-      this.eliminate(this.fighter(d.result.loserId!)!, 'push', now);
+      this.eliminate(this.fighter(d.result.loserId!)!, 'push', now, d.result.winnerId ?? undefined);
       this.result = { winnerId: d.result.winnerId, reason: 'push' };
       return;
     }
@@ -446,7 +451,8 @@ export class Brawl {
   }
 
   private decide(winner: Fighter, loser: Fighter, reason: BrawlEndReason, now: number) {
-    this.eliminate(loser, reason === 'random' ? 'random' : 'time', now);
+    // Duel stage only: the winner decided it unless it was a server draw.
+    this.eliminate(loser, reason === 'random' ? 'random' : 'time', now, reason === 'random' ? undefined : winner.id);
     this.result = { winnerId: winner.id, reason };
   }
 

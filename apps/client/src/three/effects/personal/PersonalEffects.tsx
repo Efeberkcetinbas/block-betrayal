@@ -6,7 +6,7 @@ import { useGame } from '../../../store/game';
 import { PersonalEffectManager } from './PersonalEffectManager';
 import { personalFx } from './runtime';
 
-/** Mounts the personal elimination effect engine in a scene (game or studio). */
+/** Mounts the Kill Effect engine (personal effect manager) in a scene (game or studio). */
 export function PersonalEffects({ quality, shadows }: { quality: Quality; shadows: boolean }) {
   const { gl, scene, camera } = useThree();
   const manager = useMemo(() => new PersonalEffectManager(quality, shadows), [quality, shadows]);
@@ -22,8 +22,9 @@ export function PersonalEffects({ quality, shadows }: { quality: Quality; shadow
   }, [manager, gl, scene, camera]);
   const matchKey = useGame((s) => s.room?.matchId ?? -1);
   useEffect(() => manager.reset(), [manager, matchKey]);
-  // Preload the effect chunks of everybody's equipped effect (looks are fixed for the whole match).
-  const fxKey = useGame((s) => (s.room?.players ?? []).map((p) => p.look?.find((id) => id.startsWith('elimFx.')) ?? '').join('|'));
+  // Preload the chunks of the kill effects in this match (the server sends them as an unordered set from the
+  // match start — public looks don't carry the kill effect) plus kill events already announced.
+  const fxKey = useGame((s) => [...(s.room?.killFx ?? []), ...(s.room?.destruction?.kills ?? []).map((k) => k.fx), ...(s.room?.brawls ?? []).flatMap((b) => (b.kills ?? []).map((k) => k.fx))].sort().join('|'));
   useEffect(() => {
     if (fxKey) void personalFx.ensure(fxKey.split('|'));
   }, [fxKey]);

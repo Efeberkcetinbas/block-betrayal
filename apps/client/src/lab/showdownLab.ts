@@ -1,6 +1,7 @@
 import { Brawl, C2S, SHOWDOWN, type AckResult, type MapId, type PublicRoomState } from '@bb/shared';
 import { useGame } from '../store/game';
 import type { Transport } from '../net/transport';
+import { labBrawlKills } from './royaleLab';
 
 /**
  * Polish Lab — Block Brawl / Final Showdown preview on the REAL shared model (`Brawl`, 2–10 fighters), locally:
@@ -64,7 +65,7 @@ export function startShowdownLab(base: PublicRoomState, o: ShowdownLabOptions) {
       ...room,
       ...(phase ? { phase, phaseDuration: duration ?? 0, phaseEndsAt: duration ? now + duration : null } : {}),
       serverNow: now,
-      brawls: [b.state()],
+      brawls: [{ ...b.state(), kills: labBrawlKills(b.eliminations, room.players, b.id) }],
       aliveCount: n - out.size,
       players: room.players.map((p) => ({ ...p, position: pos.get(p.id) ?? p.position, alive: !out.has(p.id) })),
     };

@@ -1,6 +1,38 @@
 # Test report
 
-Run date: 2026-12-14 · Node 22 · Linux container (2 CPU cores, no GPU) · Chromium (Playwright, SwiftShader software WebGL).
+Run date: 2026-12-20 (Kill Effects & Victory Ceremony) · earlier sections 2026-12-14/15 · Node 22 · Linux container (2 CPU cores, no GPU) · Chromium (Playwright, SwiftShader software WebGL).
+
+## Kill Effects & Victory Ceremony fix
+
+Run date: 2026-12-20 · same machine (2 CPU cores, no GPU, SwiftShader). Bot / scripted browser tests are not player tests;
+software-rendered numbers are not GPU performance.
+
+| Step | Command | Result |
+| --- | --- | --- |
+| Typecheck | `npm run typecheck` | ✅ exit 0 |
+| Unit + integration | `npm test` (Vitest) | ✅ **317 / 317** (28 files; 305 before + 12 new) |
+| Production build | `npm run build` + `scripts/check-no-lab.mjs` | ✅, no Polish Lab code in the production bundle; `index` 585 KB (571 KB before) |
+| E2E full run | `npm run test:e2e` (34 tests, 3 opt-in profile tests skipped by design) | **30 / 31** on the final full run (23 min). The one failure was the two-phone mobile test: the 1st round's secret phase ran out while the test was tapping (the attack type changed between two reads; untouched code, timing under load) → `mobile.spec.ts` rerun 2/2 ✅. An earlier full run found 2 real problems, both fixed and rerun: the Lab's "all 12 ceremonies" loop stopped itself after the first one (shared stop flag), and the name-tag page error below |
+
+New coverage:
+- **Kill attribution (engine + real sockets):** the destroyer's effect on every victim of one attack, identical on every client with the
+  same seed and break time, no `killerId` in public attack kills; the victim's own effect never used (10 clients with 10 different
+  kill effects); self-hit → standard fall for all victims of that attack; edge fall / shrink → standard; Final Showdown → the
+  winner's effect on the loser; 3+ Block Brawl → winner's effect only for DUEL-stage eliminations, ring stage / random draw /
+  forfeit → standard; public looks never contain the kill effect; `gameOver.kills` log.
+- **Ceremony:** shared timings for all 12 victories (4.3–5.3 s, cap 5.7 s); the server refuses the host's rematch / lobby and emotes
+  with `CEREMONY_RUNNING` until the window ends, then the rematch works; a draw has no ceremony; **two real browsers**: both see the
+  ceremony before the results, a local Skip opens only that player's results, the other keeps watching, the rematch is held until
+  the server window ends.
+- **Polish Lab e2e:** all 12 victories played as full ceremonies → results (results never before the end, banner seen, no errors),
+  kill scenarios attack / self-hit / edge / stress, all 80 kill effects on 3 victims each in the real game scene.
+- **Shop e2e:** "Kill Effects" / "Rakip Yok Etme Efektleri" category, rival-centred EN/TR descriptions, attacker + target preview that
+  plays and replays; existing demo saves keep owned / equipped kill effects and presets (no migration needed: ids unchanged).
+
+Bug found and fixed during this run: when the **local player was eliminated**, React 19 could fail to unmount that player's
+name tag (drei `<Html>` renders each tag through its own React root; the deferred unmount removed a node that was already gone →
+`removeChild` page error). Found by the new Lab self-hit scenario. Name tags are now plain DOM positioned by the avatar's frame
+loop (same markup, classes, centring and depth order), which removes the separate roots altogether.
 
 ## Party Royale demo P2–P9 (cosmetics, shop, 80 effects, progression)
 

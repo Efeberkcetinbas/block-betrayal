@@ -11,6 +11,7 @@ import { PlayerRow } from './Lobby';
 import { SettingsModal } from './Modals';
 import { Overlays } from './Overlays';
 import { GameOver } from './GameOver';
+import { VictoryCeremony, useCeremonyActive } from './VictoryCeremony';
 import { Announcer } from './Announcer';
 import { TouchControls } from './TouchControls';
 import { ShowdownHUD } from './ShowdownHUD';
@@ -270,9 +271,11 @@ export function GameHUD() {
   const connClass = mode === 'practice' ? '' : status === 'connected' ? '' : status === 'reconnecting' || status === 'connecting' ? 'warn' : 'bad';
   const moving = participating && room.phase === 'MOVEMENT';
   const finalPhase = room.phase === 'FINAL_COUNTDOWN' || room.phase === 'FINAL_DUEL' || room.phase === 'FINAL_RESULT';
+  // Victory Ceremony: the winner gets the screen (no side panels) until the results open.
+  const ceremony = useCeremonyActive();
 
   return (
-    <div className="ui" data-testid="game-hud">
+    <div className={`ui${ceremony ? ' in-ceremony' : ''}`} data-testid="game-hud">
       {finalPhase ? <ShowdownHUD /> : <Timer />}
       <div className="hud-tl">
         <div className="info-pill panel" data-testid="alive-count">
@@ -343,7 +346,7 @@ export function GameHUD() {
       <Announcer />
       {moving && <HintBar destroyer={useGame.getState().priv?.role === 'destroyer'} />}
       {room.aliveCount === 2 && room.round > 0 && room.phase !== 'GAME_OVER' && <div className="final-vignette" />}
-      {room.phase === 'GAME_OVER' && <GameOver />}
+      {room.phase === 'GAME_OVER' && (ceremony ? <VictoryCeremony /> : <GameOver />)}
       {settings && <SettingsModal onClose={() => setSettings(false)} />}
     </div>
   );

@@ -11,6 +11,7 @@ import {
   MAP_IDS,
   type Phase,
   type PublicRoomState,
+  ceremonyMs,
 } from '@bb/shared';
 import { useGame } from '../store/game';
 import { useSettings, type Quality } from '../store/settings';
@@ -28,6 +29,16 @@ import { startShowdownLab, stopShowdownLab, type ShowdownLabOptions } from './sh
 import { labLook, lookForLab, RoyaleLabPanel, stopRoyaleLab } from './royaleLab';
 import { runEdgeLab, simulateRoles, startTargetingLab, stopLabTools } from './labTools';
 import { TouchControls } from '../ui/TouchControls';
+import { VictoryCeremony, useCeremonyActive } from '../ui/VictoryCeremony';
+import { GameOver } from '../ui/GameOver';
+
+/** GAME_OVER in the Lab: the Victory Ceremony, then the real results screen (as in a match). */
+function LabResults() {
+  const phase = useGame((s) => s.room?.phase);
+  const cer = useCeremonyActive();
+  if (phase !== 'GAME_OVER') return null;
+  return cer ? <VictoryCeremony /> : <GameOver />;
+}
 import { ATTACK_TYPES, attackSize, pickPlacement, type AttackType } from '@bb/shared';
 
 /**
@@ -189,6 +200,10 @@ const MUSIC: MusicState[] = ['menu', 'lobby', 'matchStart', 'round', 'finalCount
 
 export function PolishLab() {
   const [effect, setEffect] = useState<DestructionEffectId>('classic');
+  // Kill Effect tests break the blocks with the selected destruction effect (the two are independent).
+  useEffect(() => {
+    labLook.blockFx = effect;
+  }, [effect]);
   const [layout, setLayout] = useState<Layout>('single');
   const [mapId, setMapId] = useState<MapId>('grass');
   const [loop, setLoop] = useState(false);
@@ -360,10 +375,15 @@ export function PolishLab() {
     step(() => setPhase(baseRoom(mapId, players), 'ROLE_ASSIGNMENT', 0), 0);
   };
 
-  const playVictory = (draw = false) => {
+  /** GAME_OVER with "You" as the winner: the full Victory Ceremony (optionally with another victory animation). */
+  const playVictory = (draw = false, victory?: string) => {
     clearTimers();
     effectRuntime.manager?.reset();
-    const room = baseRoom(mapId, players);
+    const base = baseRoom(mapId, players);
+    const meLook = base.players[0].look ?? [];
+    const look = victory ? [...meLook.filter((x) => !x.startsWith('victory.')), victory] : meLook;
+    const vic = look.find((x) => x.startsWith('victory.')) ?? 'victory.cheer';
+    const room = { ...base, players: base.players.map((p, i) => (i === 0 ? { ...p, look } : p)) };
     const rankings = room.players.map((p, i) => ({
       playerId: p.id,
       name: p.name,
@@ -389,8 +409,10 @@ export function PolishLab() {
       })),
       aliveCount: draw ? 0 : 1,
       gameOver: {
+        matchKey: `lab-${labLook.run}-${Date.now()}`,
         winnerId: draw ? null : 'me',
         draw,
+        ...(draw ? {} : { ceremony: { victory: vic, ms: ceremonyMs(vic) } }),
         rounds: 6,
         durationMs: 151000,
         rankings,
@@ -465,6 +487,7 @@ export function PolishLab() {
       <div className="ui">
         {hasRoom && <Overlays />}
         {hasRoom && <ShowdownHUD />}
+        {hasRoom && <LabResults />}
         {touchPreview && (
           <div className="lab-touch">
             <TouchControls sprint />
@@ -697,7 +720,7 @@ export function PolishLab() {
             labLook.run++;
             setPhase(baseRoom(mapId, players), 'ROLE_ASSIGNMENT', 0);
           }}
-          victory={() => playVictory()}
+          victory={(v, draw) => playVictory(!!draw, v)}
           brawl={(n, local) => {
             labLook.run++;
             playShowdown({ fighters: n, local });
