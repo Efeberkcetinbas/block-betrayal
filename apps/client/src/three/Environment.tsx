@@ -1,4 +1,10 @@
 import { useEffect, useMemo, useRef } from 'react';
+
+/** Frees GPU objects built in a useMemo when the component unmounts or rebuilds them (P14: menu ↔ match leak). */
+function useDispose(...xs: ({ dispose(): void } | null | undefined)[]) {
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => () => xs.forEach((x) => x?.dispose()), xs);
+}
 import { useFrame, useThree } from '@react-three/fiber';
 import { Stars } from '@react-three/drei';
 import * as THREE from 'three';
@@ -54,6 +60,7 @@ function Sky({ world }: { world: WorldDef }) {
       }),
     [world],
   );
+  useDispose(mat);
   return (
     <mesh material={mat} renderOrder={-10}>
       <sphereGeometry args={[90, 24, 16]} />
@@ -89,6 +96,7 @@ function LavaSea({ world }: { world: WorldDef }) {
   useFrame((_, dt) => {
     mat.uniforms.t.value += dt;
   });
+  useDispose(mat);
   return (
     <>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, world.sea.y, 0]} material={mat}>
@@ -117,6 +125,7 @@ function GridSea({ world }: { world: WorldDef }) {
   useFrame((_, dt) => {
     mat.uniforms.t.value += dt;
   });
+  useDispose(mat);
   return (
     <>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, world.sea.y, 0]} material={mat}>
@@ -231,6 +240,7 @@ function Dunes({ world }: { world: WorldDef }) {
       }),
     [],
   );
+  useDispose(geo);
   return (
     <group position={[0, world.sea.y, 0]}>
       <mesh geometry={geo}>
@@ -296,5 +306,6 @@ function Particles({ world, extent, scale }: { world: WorldDef; extent: number; 
     data.g.attributes.position.needsUpdate = true;
     if (kind === 'stars') mat.opacity = 0.6 + Math.sin(t * 2) * 0.3;
   });
+  useDispose(data.g, mat);
   return <points ref={ref} geometry={data.g} material={mat} raycast={() => null} />;
 }

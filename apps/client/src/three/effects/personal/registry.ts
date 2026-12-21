@@ -1,3 +1,4 @@
+import { reportError } from '../../../diag';
 import type { PersonalFxDef } from './PersonalEffectManager';
 
 /**
@@ -106,19 +107,34 @@ const pending = new Map<Chunk, Promise<void>>();
 export const isPersonalFx = (id: string | null | undefined) => !!id && id.startsWith('elimFx.') && id.slice(7) in CHUNK_OF;
 export const fxLoaded = (id: string | null | undefined) => !!id && !!PERSONAL_FX[id];
 
-/** Loads the chunks holding these effects (no-op for loaded / unknown ids). */
+/** Chunks that failed to load are retried at most every RETRY_MS (not every frame). */
+const failedAt = new Map<Chunk, number>();
+const RETRY_MS = 15_000;
+
+/**
+ * Loads the chunks holding these effects (no-op for loaded / unknown ids). Never rejects: a chunk that can't be
+ * loaded (offline, blocked) is recorded once and retried later; meanwhile the standard fall plays (P14.14).
+ */
 export function ensureFx(ids: readonly (string | null | undefined)[]): Promise<void> {
   const chunks = new Set<Chunk>();
   for (const id of ids) if (isPersonalFx(id) && !fxLoaded(id)) chunks.add(CHUNK_OF[id!.slice(7)]);
+  const now = Date.now();
   return Promise.all(
     [...chunks].map((c) => {
       let p = pending.get(c);
       if (!p) {
-        p = LOADERS[c]().then((defs) => {
-          for (const d of defs) PERSONAL_FX[d.id] = d;
-        });
+        if (now - (failedAt.get(c) ?? -Infinity) < RETRY_MS) return Promise.resolve();
+        p = LOADERS[c]()
+          .then((defs) => {
+            for (const d of defs) PERSONAL_FX[d.id] = d;
+            failedAt.delete(c);
+          })
+          .catch((e) => {
+            pending.delete(c);
+            failedAt.set(c, Date.now());
+            reportError(`kill effect chunk "${c}" failed to load (standard fall used)`, e, { once: true, level: 'warn' });
+          });
         pending.set(c, p);
-        p.catch(() => pending.delete(c)); // retry later (offline hiccup)
       }
       return p;
     }),

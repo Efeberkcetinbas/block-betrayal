@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { brawlVisualScale, CEREMONY, DEFAULT_KILL_FX, type BrawlState, type KillEvent, type Loadout, type PublicPlayer, type PublicRoomState } from '@bb/shared';
-import { avatarGeometry, lookFromIds } from '../cosmetics/avatar';
+import { avatarGeometry, lookFromIds, releaseAvatar, retainAvatar } from '../cosmetics/avatar';
 import { movement } from '../game/movement';
 import { serverNow, useGame } from '../store/game';
 import { useSettings } from '../store/settings';
@@ -45,6 +45,10 @@ const emptyRefs = (): CharacterRefs => ({ torso: null, legL: null, legR: null, a
  */
 export function CharacterModel({ color, look, refs, shadows, auraKey }: { color: string; look?: Loadout | null; refs?: React.MutableRefObject<CharacterRefs>; shadows?: boolean; auraKey?: string }) {
   const geo = avatarGeometry(look ?? null, color);
+  useLayoutEffect(() => {
+    retainAvatar(geo.key);
+    return () => releaseAvatar(geo.key);
+  }, [geo.key]);
   const aura = look?.costume ? COSTUMES[look.costume.slice(look.costume.indexOf('.') + 1)]?.handAura : undefined;
   const set = (k: keyof CharacterRefs) => (el: THREE.Object3D | null) => {
     if (refs) (refs.current as unknown as Record<string, THREE.Object3D | null>)[k] = el;

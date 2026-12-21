@@ -900,3 +900,15 @@ button.player-card:hover { filter: brightness(1.08); transform: translateY(-1px)
 /* Polish Lab: phone-sized 3D view for the victory camera test (dev only) */
 body.lab-phone .scene { position: fixed !important; left: auto !important; right: 12px !important; top: 12px !important; width: 390px !important; height: 844px !important; max-height: calc(100vh - 24px); outline: 3px solid #ffd23f; border-radius: 18px; overflow: hidden; }
 .kill-note { font-size: 12px; font-weight: 800; color: #ffd76a; background: rgba(255, 210, 63, 0.12); border-radius: 8px; padding: 6px 8px; margin: 6px 0; }
+
+/* P14.14: recovery screens (3D scene error / lost WebGL context / whole-app error) */
+.scene-fallback, .app-fallback {
+  position: fixed; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+  background: radial-gradient(circle at 50% 40%, #2b3a6b, #11152a); color: #fff; font-weight: 800; text-align: center; padding: 24px;
+}
+.app-fallback { z-index: 9999; }
+.app-fallback h1 { font-size: 34px; margin: 0; }
+.scene-lost {
+  position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 60; padding: 12px 18px; border-radius: 12px;
+  background: rgba(17, 21, 42, 0.88); color: #fff; font-weight: 800; pointer-events: none;
+}

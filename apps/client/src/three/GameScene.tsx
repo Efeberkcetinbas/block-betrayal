@@ -9,6 +9,9 @@ import { useGame } from '../store/game';
 import { graphics, useSettings, type Quality } from '../store/settings';
 import { useShallow } from 'zustand/react/shallow';
 import { currentCeremony } from '../game/ceremony';
+import { ErrorBoundary } from '../ui/ErrorBoundary';
+import { reportError } from '../diag';
+import { useT } from '../i18n';
 import { movement } from '../game/movement';
 import { Board } from './Board';
 import { DestructionEffects, effectRuntime } from './effects/DestructionEffects';
@@ -458,24 +461,72 @@ export function GameScene({ mode }: { mode: SceneMode }) {
   // Only the graphics fields: volume sliders etc. must not re-render the whole 3D tree.
   const s = useSettings(useShallow((st) => ({ quality: st.quality, shadows: st.shadows, particles: st.particles })));
   const g = graphics(s);
+  const t = useT();
+  // P14.14: a lost WebGL context (driver reset, mobile tab eviction) or a render error in the 3D tree no longer
+  // leaves a black page: the scene is rebuilt (new renderer + resources) while the DOM UI and the network
+  // connection keep running; both are recorded (diag).
+  const [epoch, setEpoch] = useState(0);
+  const [lost, setLost] = useState(false);
   return (
-    <Canvas
-      className="scene"
-      shadows={g.shadows}
-      dpr={[1, g.dpr]}
-      gl={{ antialias: g.antialias, powerPreference: 'high-performance' }}
-      flat={false}
-      key={`${g.antialias}`}
-    >
-      <OrthographicCamera makeDefault near={0.1} far={200} zoom={40} position={[10, 20, 17]} />
-      <FpsProbe />
-      <Suspense fallback={null}>
-        {mode === 'menu' && <MenuContent shadows={g.shadows} />}
-        {mode === 'studio' && <StudioContent shadows={g.shadows} />}
-        {mode === 'lobby' && <LobbyContent shadows={g.shadows} />}
-        {mode === 'game' && <GameContent shadows={g.shadows} particleScale={g.particleScale} quality={s.quality} />}
-      </Suspense>
-    </Canvas>
+    <>
+      <ErrorBoundary
+        name="3D scene"
+        fallback={(retry) => (
+          <div className="scene-fallback" data-testid="scene-error">
+            <p>{t.sceneError}</p>
+            <button
+              className="btn btn-blue"
+              onClick={() => {
+                setEpoch((n) => n + 1);
+                retry();
+              }}
+            >
+              {t.sceneRetry}
+            </button>
+          </div>
+        )}
+      >
+        <Canvas
+          className="scene"
+          shadows={g.shadows}
+          dpr={[1, g.dpr]}
+          gl={{ antialias: g.antialias, powerPreference: 'high-performance' }}
+          flat={false}
+          key={`${g.antialias}-${epoch}`}
+          onCreated={({ gl }) => {
+            const c = gl.domElement;
+            c.addEventListener('webglcontextlost', (e) => {
+              e.preventDefault(); // allow the browser to restore it
+              // A canvas we replaced ourselves (restore / retry / antialias change) loses its context on purpose
+              // when its renderer is disposed: only a canvas still on the page is a real loss.
+              setTimeout(() => {
+                if (!c.isConnected) return;
+                reportError('webgl', 'context lost', { level: 'warn' });
+                setLost(true);
+              }, 50);
+            });
+            c.addEventListener('webglcontextrestored', () => {
+              setLost(false);
+              setEpoch((n) => n + 1); // rebuild every GPU resource on a fresh renderer
+            });
+          }}
+        >
+          <OrthographicCamera makeDefault near={0.1} far={200} zoom={40} position={[10, 20, 17]} />
+          <FpsProbe />
+          <Suspense fallback={null}>
+            {mode === 'menu' && <MenuContent shadows={g.shadows} />}
+            {mode === 'studio' && <StudioContent shadows={g.shadows} />}
+            {mode === 'lobby' && <LobbyContent shadows={g.shadows} />}
+            {mode === 'game' && <GameContent shadows={g.shadows} particleScale={g.particleScale} quality={s.quality} />}
+          </Suspense>
+        </Canvas>
+      </ErrorBoundary>
+      {lost && (
+        <div className="scene-lost" data-testid="scene-lost">
+          {t.sceneLost}
+        </div>
+      )}
+    </>
   );
 }
 

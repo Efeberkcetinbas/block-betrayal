@@ -19,7 +19,7 @@ export function B(w: number, h: number, d: number, x: number, y: number, z: numb
   const g = new THREE.BoxGeometry(w, h, d);
   if (rx || ry || rz) g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz)));
   g.translate(x, y, z);
-  return paint(g.toNonIndexed(), color);
+  return paint(flat(g), color);
 }
 
 /** Cylinder (low poly) centred at (x,y,z), axis Y unless rotated. */
@@ -27,7 +27,7 @@ export function C(rTop: number, rBot: number, h: number, x: number, y: number, z
   const g = new THREE.CylinderGeometry(rTop, rBot, h, seg);
   if (rx || ry || rz) g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz)));
   g.translate(x, y, z);
-  return paint(g.toNonIndexed(), color);
+  return paint(flat(g), color);
 }
 
 /** Torus (rings, halos) centred at (x,y,z), lying flat unless rotated. */
@@ -35,14 +35,14 @@ export function T(r: number, tube: number, x: number, y: number, z: number, colo
   const g = new THREE.TorusGeometry(r, tube, 6, seg);
   g.applyMatrix4(new THREE.Matrix4().makeRotationX(rx));
   g.translate(x, y, z);
-  return paint(g.toNonIndexed(), color);
+  return paint(flat(g), color);
 }
 
 /** Sphere-ish (icosahedron) — bubbles, pom-poms, noses. */
 export function S(r: number, x: number, y: number, z: number, color: THREE.ColorRepresentation, detail = 1): Part {
   const g = new THREE.IcosahedronGeometry(r, detail);
   g.translate(x, y, z);
-  return paint(g.toNonIndexed(), color);
+  return paint(flat(g), color);
 }
 
 /** Stepped voxel cone (party / wizard hats): `steps` boxes shrinking upward. */
@@ -53,6 +53,13 @@ export function stepCone(base: number, height: number, steps: number, x: number,
     const w = base * (1 - i / steps) + 0.02;
     out.push(B(w, h, w, x + lean * i * h, y + h * (i + 0.5), z, typeof color === 'function' ? color(i) : color));
   }
+  return out;
+}
+
+/** Non-indexed copy for flat voxel shading; the indexed source is freed right away. */
+function flat(g: THREE.BufferGeometry) {
+  const out = g.toNonIndexed();
+  g.dispose();
   return out;
 }
 

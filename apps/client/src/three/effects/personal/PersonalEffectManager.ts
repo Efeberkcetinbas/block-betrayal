@@ -1,3 +1,4 @@
+import { reportError } from '../../../diag';
 import * as THREE from 'three';
 import type { Loadout } from '@bb/shared';
 import type { Quality } from '../../../store/settings';
@@ -134,8 +135,8 @@ export class PersonalEffectManager {
     this.root.add(g);
     try {
       gl.compile(scene, camera);
-    } catch {
-      /* optimisation only */
+    } catch (e) {
+      reportError('kill effect warm-up compile failed (effects still work, may hitch once)', e, { once: true, level: 'warn' });
     }
     pools.forEach((p, i) => (p.visible = was[i]));
     this.root.remove(g);

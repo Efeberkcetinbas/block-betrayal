@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { CATALOG, DEFAULT_LOADOUT, equip, randomLoadout, type Slot } from '@bb/shared';
-import { avatarCacheStats, avatarGeometry, lookFromIds } from './avatar';
+import { avatarCacheStats, avatarGeometry, lookFromIds, releaseAvatar, retainAvatar } from './avatar';
 import { BACKS, FACES, GLASSES, HAIR, HATS, MASKS, SHOES, TOPS, BOTTOMS, WINGS } from './parts';
 import { COSTUMES } from './costumes';
 
@@ -58,5 +58,34 @@ describe('modular avatar geometry', () => {
     const classic = avatarGeometry(null, '#ff0000');
     expect(classic.key).toBe('classic|#ff0000');
     expect(classic.torso).toBeInstanceOf(THREE.BufferGeometry);
+  });
+});
+
+describe('P14.14 avatar geometry lifetime and fallback', () => {
+  it('looks still worn are never freed; unused looks beyond the idle pool are disposed (menu ↔ match leak)', () => {
+    const looks = Array.from({ length: 30 }, (_, i) => ({ ...DEFAULT_LOADOUT, skin: CATALOG.filter((x) => x.slot === 'skin')[i % 10].id, hairColor: CATALOG.filter((x) => x.slot === 'hairColor')[i % 12].id, hair: CATALOG.filter((x) => x.slot === 'hair')[(i * 7) % 12].id }));
+    const worn = avatarGeometry(looks[0], '#123456');
+    retainAvatar(worn.key);
+    const disposed: string[] = [];
+    const geos = looks.slice(1).map((l, i) => avatarGeometry(l, `#00${String(i).padStart(2, '0')}00`));
+    for (const g of geos) {
+      g.torso.addEventListener('dispose', () => disposed.push(g.key));
+      retainAvatar(g.key);
+    }
+    for (const g of geos) releaseAvatar(g.key); // a match ends: 29 looks no longer worn
+    expect(disposed.length).toBeGreaterThanOrEqual(29 - 6);
+    expect(disposed).not.toContain(worn.key);
+    expect(avatarGeometry(looks[0], '#123456')).toBe(worn); // still cached, same GPU geometry
+    releaseAvatar(worn.key);
+  });
+
+  it('a look that fails to build falls back to the default character and is recorded, never throws', () => {
+    const broken = 'costume.__broken_test';
+    (COSTUMES as Record<string, unknown>)['__broken_test'] = { torso: () => { throw new Error('broken part'); } };
+    const failed0 = avatarCacheStats.failed;
+    const g = avatarGeometry({ ...DEFAULT_LOADOUT, costume: broken }, '#ff00ff');
+    expect(g.torso).toBeInstanceOf(THREE.BufferGeometry);
+    expect(avatarCacheStats.failed).toBe(failed0 + 1);
+    delete (COSTUMES as Record<string, unknown>)['__broken_test'];
   });
 });

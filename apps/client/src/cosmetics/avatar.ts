@@ -112,7 +112,35 @@ export function lookKey(look: Loadout | null | undefined, color: string) {
 
 const cache = new Map<string, AvatarGeometry>();
 const MAX_CACHED = 96;
-export const avatarCacheStats = { built: 0, disposed: 0, size: () => cache.size };
+/** Looks no longer worn by any mounted character that stay cached (re-opening the Studio, the next match …). */
+const IDLE_KEEP = 6;
+const inUse = new Map<string, number>();
+const disposeGeo = (g: AvatarGeometry) => {
+  for (const x of [g.torso, g.legL, g.legR, g.armL, g.armR, g.wingL, g.wingR]) x?.dispose();
+  avatarCacheStats.disposed++;
+};
+/**
+ * Reference counting by mounted characters (P14: bots bring new looks every match; the plain LRU kept up to 96
+ * looks × 7 geometries on the GPU). Unused looks beyond IDLE_KEEP are freed, oldest first; looks in use never are.
+ */
+export function retainAvatar(key: string) {
+  inUse.set(key, (inUse.get(key) ?? 0) + 1);
+}
+export function releaseAvatar(key: string) {
+  const n = (inUse.get(key) ?? 1) - 1;
+  if (n > 0) inUse.set(key, n);
+  else inUse.delete(key);
+  let idle = 0;
+  for (const k of cache.keys()) if (!inUse.has(k)) idle++;
+  for (const [k, g] of cache) {
+    if (idle <= IDLE_KEEP) break;
+    if (inUse.has(k)) continue;
+    cache.delete(k);
+    disposeGeo(g);
+    idle--;
+  }
+}
+export const avatarCacheStats = { built: 0, disposed: 0, failed: 0, size: () => cache.size, inUse: () => inUse.size };
 
 export function avatarGeometry(look: Loadout | null | undefined, color: string): AvatarGeometry {
   const key = lookKey(look, color);
@@ -124,7 +152,30 @@ export function avatarGeometry(look: Loadout | null | undefined, color: string):
   }
   let g: AvatarGeometry;
   if (!look) g = { key, ...classic(color) };
-  else {
+  else
+    try {
+      g = buildLook(key, look, color);
+    } catch (e) {
+      // A cosmetic that can't be built (unknown id from a newer client, a broken part) must not take the scene
+      // down: show the default character and log it (P14.14).
+      avatarCacheStats.failed++;
+      console.warn('[bb] avatar look failed to build, using the default character', key, e);
+      g = { key, ...classic(color) };
+    }
+  avatarCacheStats.built++;
+  cache.set(key, g);
+  while (cache.size > MAX_CACHED) {
+    const [oldKey, old] = cache.entries().next().value as [string, AvatarGeometry];
+    if (inUse.has(oldKey) && cache.size <= MAX_CACHED * 2) break;
+    cache.delete(oldKey);
+    disposeGeo(old);
+  }
+  return g;
+}
+
+function buildLook(key: string, look: Loadout, color: string): AvatarGeometry {
+  let g: AvatarGeometry;
+  {
     const cos = look.costume ? COSTUMES[k(look.costume)] : undefined;
     const skin = cos?.skin ?? dataColor(look.skin, 'color', '#f1c27d');
     const wing = look.wings ? WINGS[k(look.wings)] : undefined;
@@ -138,14 +189,6 @@ export function avatarGeometry(look: Loadout | null | undefined, color: string):
       wingL: wing ? merge(wing(-1)) : null,
       wingR: wing ? merge(wing(1)) : null,
     };
-  }
-  avatarCacheStats.built++;
-  cache.set(key, g);
-  while (cache.size > MAX_CACHED) {
-    const [oldKey, old] = cache.entries().next().value as [string, AvatarGeometry];
-    cache.delete(oldKey);
-    for (const x of [old.torso, old.legL, old.legR, old.armL, old.armR, old.wingL, old.wingR]) x?.dispose();
-    avatarCacheStats.disposed++;
   }
   return g;
 }
