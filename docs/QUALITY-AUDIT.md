@@ -103,3 +103,24 @@ scenarios vary by what the camera shows at that moment (2-player match framed cl
 2. C3, H1, H4, H5, H6 (what players look at most) → characters, animations, kill effects, victory, brawl.
 3. H2, H3, H8, M1–M4 (UI / mobile / camera).
 4. H7, M6 (network payload, shader warm-up) → performance.
+
+## Outcome after P14 (see [ULTIMATE-QUALITY-UPDATE.md](ULTIMATE-QUALITY-UPDATE.md))
+
+| # | Status | How it was checked |
+| --- | --- | --- |
+| C1 | Fixed (P14.14): 6 shop ↔ match cycles 35 → 125 geometries before, 32 → 41 after | bench `shopSwitch`, `stability.spec` leak test |
+| C2 | Fixed (P14.14): context-loss overlay + restore, app / scene error boundaries, errors in `__bbErrors` | `stability.spec` (forced context loss, thrown render) |
+| C3 | Improved (P14.6): bigger visual ring, less lean, top-down closer camera, edge bars, own ring, compact list | Lab brawls 2 / 6 / 10 screenshots, `brawlVisual.test` (layout = server position at the edge); no player test |
+| H1 | Fixed (P14.5): staged props for crown / throne / fireworks / confetti / trophy / badge, also in Studio / Shop | victory gallery, `victoryRig.test` |
+| H2, H3 | Fixed (P14.7): landscape side-by-side and portrait layouts | `layout.spec` at 7 sizes (emulated viewports) |
+| H4 | Fixed (P14.1): 24 costumes reworked, all 25 distinct shape fingerprints | costume gallery, `costumes.test` |
+| H5 | Fixed (P14.3): story beats; every victim readable ≥ 0.28 s | kill gallery vs baseline frames, `personalfx.test` |
+| H6 | Fixed (P14.2): foot slip ratio 1.0 at every speed | `gait.test` |
+| H7 | Fixed (P14.12): 6058 → 4113 B/msg (−32 %) | `measure-server`, `lookDelta` tests |
+| H8 | Fixed (P14.7): board ~1.25× larger at 1280×720 | audit screenshots |
+| M1, M2, M3, M4, M7, M8 | Fixed (P14.7, P14.14, P14.10, P14.7, P14.14, P14.2) | screenshots / tests above |
+| M5 | **Not done** (look-alike kill-effect pairs remain) | — |
+| M6 | **Not done** (shader programs still grow per new world / effect; bounded) | bench `matches10` programs 20 → 39 |
+| M9 | **Not done** (menu lighting unchanged) | — |
+| L1 | **Not done** | — |
+| L2 | Partly (P14.16): Lab costume gallery + camera rotation; block-effect gallery still manual | Lab |
