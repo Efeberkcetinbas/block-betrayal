@@ -15,6 +15,8 @@ import {
   type PublicRoomState,
 } from '@bb/shared';
 import { data } from '../data';
+import { COSTUMES } from '../cosmetics/costumes';
+import { viewState } from '../three/coords';
 import { useGame } from '../store/game';
 import { useProfile } from '../store/profile';
 import { perfCounters } from '../three/perf';
@@ -28,10 +30,12 @@ import { currentCeremony, skipCeremony } from '../game/ceremony';
  * one by one, Final Showdown / Block Brawl with kill effects, the 12 victory ceremonies end to end, a phone
  * frame for the victory camera. Everything is local; nothing talks to the server.
  */
-export type LookMode = 'default' | 'random';
+export type LookMode = 'default' | 'random' | 'costumes';
 /** Kill scenarios (the same rules the server applies). `stress` is NOT a real-game case: different effects at once. */
 export type KillScenario = 'attack' | 'self' | 'edge' | 'stress';
-export const labLook = { mode: 'random' as LookMode, fx: PERSONAL_FX_IDS[0], seed: 1, run: 1, lastVictims: 0, blockFx: 'classic' as DestructionEffectId };
+export const labLook = { mode: 'random' as LookMode, fx: PERSONAL_FX_IDS[0], seed: 1, run: 1, lastVictims: 0, blockFx: 'classic' as DestructionEffectId, costumeAt: 0 };
+/** P14.16 costume gallery: every costume, 10 at a time on the Lab's dummies (and you). */
+const COSTUME_IDS = Object.keys(COSTUMES).map((k) => `costume.${k}`);
 
 function rng(seed: number) {
   let s = seed >>> 0 || 1;
@@ -42,6 +46,7 @@ function rng(seed: number) {
 }
 /** Lab player looks: "You" (index 0, the attacker) wears your saved look with the selected kill effect. */
 export function lookForLab(i: number): string[] {
+  if (labLook.mode === 'costumes') return loadoutIds(equip(equip({ ...DEFAULT_LOADOUT }, 'costume', COSTUME_IDS[(labLook.costumeAt + i) % COSTUME_IDS.length]), 'elimFx', labLook.fx));
   if (i === 0) return loadoutIds(equip({ ...useProfile.getState().loadout }, 'elimFx', labLook.fx));
   const base: Loadout = labLook.mode === 'default' ? { ...DEFAULT_LOADOUT } : randomLoadout(rng(labLook.seed * 31 + i));
   return loadoutIds(base);
@@ -306,7 +311,7 @@ export function RoyaleLabPanel({ makeRoom, reload, victory, brawl }: { makeRoom:
 
       <label>Dummy looks (targets; "You" = attacker with your saved look)</label>
       <div className="lab-grid">
-        {(['default', 'random'] as LookMode[]).map((m) => (
+        {(['default', 'random', 'costumes'] as LookMode[]).map((m) => (
           <button key={m} className={mode === m ? 'on' : ''} onClick={() => apply(m)} data-testid={`lab-look-${m}`}>
             {m}
           </button>
@@ -320,6 +325,33 @@ export function RoyaleLabPanel({ makeRoom, reload, victory, brawl }: { makeRoom:
           reroll looks
         </button>
       </div>
+      {mode === 'costumes' && (
+        <div className="lab-row" data-testid="lab-costume-gallery">
+          <button
+            onClick={() => {
+              labLook.costumeAt = (labLook.costumeAt + COSTUME_IDS.length - 10) % COSTUME_IDS.length;
+              reload();
+            }}
+          >
+            ◀ prev 10
+          </button>
+          <span className="hint">
+            costumes {labLook.costumeAt + 1}–{labLook.costumeAt + 10} / {COSTUME_IDS.length}
+          </span>
+          <button
+            onClick={() => {
+              labLook.costumeAt = (labLook.costumeAt + 10) % COSTUME_IDS.length;
+              reload();
+            }}
+            data-testid="lab-costume-next"
+          >
+            next 10 ▶
+          </button>
+          <button onClick={() => (viewState.rotateRequest += 1)} data-testid="lab-cam-rotate">
+            camera 90° ⟳
+          </button>
+        </div>
+      )}
 
       <label>
         Kill Effect (yours, on the targets) {idx + 1}/{PERSONAL_FX_IDS.length}
