@@ -321,6 +321,15 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
         if (!reduced) px += Math.sin(t * 40) * 0.02;
       }
     }
+    // P14.9 reaction: survivors right next to the break flinch for a moment (arms up). Uses only public data
+    // (targets are public from DANGER; positions are public outside the secret phase).
+    if (!doomed && room.phase === 'COLLAPSE' && room.destruction && pose === 'move') {
+      const tf = elapsed / 1000 - COLLAPSE_BREAK_AT;
+      if (tf >= 0 && tf < 0.55 && room.destruction.targets.some((c) => Math.hypot(c[0] - px, c[1] - py) < 1.6)) {
+        pose = 'panic';
+        panicK = 0.32 * (1 - tf / 0.55);
+      }
+    }
     // ───── Block Brawl / Final Showdown: face the rival(s), push, get dragged, panic at the edge, fall / celebrate.
     // Everything follows the public server state (positions, presses, out, result); nothing is decided here.
     const finalPhase = room.phase === 'FINAL_COUNTDOWN' || room.phase === 'FINAL_DUEL' || room.phase === 'FINAL_RESULT';
