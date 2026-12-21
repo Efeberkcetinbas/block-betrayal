@@ -230,3 +230,14 @@ export function delayed(delay: number, fn: () => void) {
     audio.synth = orig;
   }
 }
+
+/** Plays a sound recipe with all step volumes scaled by `gain` (P14.8 loudness levelling). */
+export function withGain(gain: number, fn: () => void) {
+  const orig = audio.synth;
+  audio.synth = ((steps: readonly SynthStep[], g?: number) => orig.call(audio, steps, (g ?? 1) * gain)) as typeof audio.synth;
+  try {
+    fn();
+  } finally {
+    audio.synth = orig;
+  }
+}

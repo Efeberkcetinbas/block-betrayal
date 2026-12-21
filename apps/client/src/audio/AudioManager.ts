@@ -1,3 +1,4 @@
+import { LAB_ENABLED } from '../lab/flag';
 /**
  * Audio engine. Every sound and every note of music is synthesized at runtime with the Web Audio
  * API — 100 % original, no external assets, nothing to license. The AudioContext is only created /
@@ -87,9 +88,24 @@ export type SynthStep =
   | { noise: number; dur: number; at?: number; slide?: number; q?: number; vol?: number; filter?: BiquadFilterType; attack?: number };
 
 const MAX_VOICES = 48;
+/** Soft clipper curve: linear below ±0.8, smooth tanh-like knee up to ±0.98 (never hard digital clipping). */
+const SOFT_CLIP = (() => {
+  const n = 2048;
+  const c = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = (i / (n - 1)) * 2 - 1;
+    const a = Math.abs(x);
+    c[i] = Math.sign(x) * (a <= 0.8 ? a : 0.8 + 0.18 * Math.tanh((a - 0.8) / 0.18));
+  }
+  return c;
+})();
 
 class AudioManager {
-  private ctx: AudioContext | null = null;
+  private ctx: BaseAudioContext | null = null;
+  /** True while rendering an offline measurement (sounds may be scheduled on a non-running context). */
+  private offline = false;
+  /** Measurement only: render without the soft clipper (before / after comparison). */
+  private noClipper = false;
   private master!: GainNode;
   private limiter!: DynamicsCompressorNode;
   private buses = {} as Record<Bus, GainNode>;
@@ -133,12 +149,52 @@ class AudioManager {
     return this.ctx?.state === 'running';
   }
 
+  /**
+   * Technical measurement (P14.8, Lab / test builds only — not reachable in production): renders what `trigger`
+   * plays through the real mixing graph (buses, reverb, limiter, clipper) into an OfflineAudioContext and returns
+   * the samples. Uses default volumes (all 1). Live audio is untouched.
+   */
+  async renderOffline(seconds: number, trigger: () => void, sampleRate = 48000, opts: { clipper?: boolean } = {}): Promise<Float32Array[]> {
+    if (!LAB_ENABLED) throw new Error('offline audio measurement is only available in Lab / test builds');
+    this.noClipper = opts.clipper === false;
+    const prev = { ctx: this.ctx, limiter: this.limiter, master: this.master, buses: this.buses, musicDuck: this.musicDuck, reverb: this.reverb, reverbIn: this.reverbIn, noise: this.noise, voices: this.voices };
+    const ctx = new OfflineAudioContext(2, Math.ceil(seconds * sampleRate), sampleRate);
+    this.ctx = ctx;
+    this.buses = {} as Record<Bus, GainNode>;
+    this.voices = 0;
+    this.offline = true;
+    try {
+      this.build(ctx);
+      this.buses.music.gain.value = 0.38;
+      this.buses.ambience.gain.value = 0.5;
+      this.buses.ui.gain.value = 0.9;
+      trigger();
+    } finally {
+      this.offline = false;
+      this.noClipper = false;
+      Object.assign(this, prev);
+    }
+    const buf = await ctx.startRendering();
+    return [buf.getChannelData(0), buf.getChannelData(1)];
+  }
+
   private init() {
     if (!this.ctx) {
       const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AC) return;
       const ctx = new AC();
       this.ctx = ctx;
+      this.build(ctx);
+      this.applyVolumes();
+      if (this.world) this.startAmbient(this.world);
+      if (this.wanted !== 'off') this.setMusicState(this.wanted, true);
+    }
+    if (this.ctx.state === 'suspended') void (this.ctx as AudioContext).resume();
+  }
+
+  /** Mixing graph: buses → master → limiter → safety clipper → output (also used for offline measurements). */
+  private build(ctx: BaseAudioContext) {
+    {
       this.limiter = ctx.createDynamicsCompressor();
       this.limiter.threshold.value = -10;
       this.limiter.knee.value = 8;
@@ -146,10 +202,24 @@ class AudioManager {
       this.limiter.attack.value = 0.003;
       this.limiter.release.value = 0.2;
       this.master = ctx.createGain();
-      this.master.connect(this.limiter).connect(ctx.destination);
+      // P14.8: a gentle soft clipper after the limiter. DynamicsCompressor is not a brick wall: its 3 ms attack
+      // lets fast transients through, which measured above 0 dBFS when many sounds stack (see docs/perf/audio).
+      const clip = ctx.createWaveShaper();
+      clip.curve = SOFT_CLIP;
+      clip.oversample = '2x';
+      if (this.noClipper) this.master.connect(this.limiter).connect(ctx.destination);
+      else this.master.connect(this.limiter).connect(clip).connect(ctx.destination);
       for (const b of ['music', 'ambience', 'ui', 'character', 'destruction', 'announcer'] as Bus[]) {
         const g = ctx.createGain();
-        g.connect(this.master);
+        if (b === 'character') {
+          // P14.8: kill-effect / character sounds measured with most of their energy above 5 kHz (glass, shatter,
+          // static noise; spectral centroid ~13 kHz). A gentle high shelf takes the edge off without dulling them.
+          const shelf = ctx.createBiquadFilter();
+          shelf.type = 'highshelf';
+          shelf.frequency.value = 7000;
+          shelf.gain.value = -5;
+          g.connect(shelf).connect(this.master);
+        } else g.connect(this.master);
         this.buses[b] = g;
       }
       this.musicDuck = ctx.createGain();
@@ -170,11 +240,7 @@ class AudioManager {
       this.noise = ctx.createBuffer(1, nlen, ctx.sampleRate);
       const d = this.noise.getChannelData(0);
       for (let i = 0; i < nlen; i++) d[i] = Math.random() * 2 - 1;
-      this.applyVolumes();
-      if (this.world) this.startAmbient(this.world);
-      if (this.wanted !== 'off') this.setMusicState(this.wanted, true);
     }
-    if (this.ctx.state === 'suspended') void this.ctx.resume();
   }
 
   private applyVolumes() {
@@ -276,7 +342,7 @@ class AudioManager {
   }
 
   play(name: Sfx) {
-    if (!this.ctx || this.ctx.state !== 'running') return;
+    if (!this.ctx || (this.ctx.state !== 'running' && !this.offline)) return;
     const ui = (f: number, d: number, o: ToneOpts = {}) => this.tone(f, d, { bus: 'ui', ...o });
     const an = (f: number, d: number, o: ToneOpts = {}) => this.tone(f, d, { bus: 'announcer', priority: 3, ...o });
     switch (name) {
@@ -405,7 +471,7 @@ class AudioManager {
    * lightning crack, meteor thud and glass shatter never share an explosion sample.
    */
   effect(id: DestructionEffectId, stage: EffectStage, at = 0, blocks = 1) {
-    if (!this.ctx || this.ctx.state !== 'running') return;
+    if (!this.ctx || (this.ctx.state !== 'running' && !this.offline)) return;
     this.stats.effectSounds++;
     const v = Math.min(1.35, 0.85 + 0.12 * blocks);
     const T = (f: number, d: number, o: ToneOpts = {}) => this.tone(f, d, { bus: 'destruction', priority: stage === 'impact' ? 3 : 2, ...o, vol: (o.vol ?? 0.2) * v, at: at + (o.at ?? 0) });

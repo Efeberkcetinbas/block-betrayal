@@ -1,5 +1,16 @@
 import { reportError } from '../../../diag';
 import type { PersonalFxDef } from './PersonalEffectManager';
+import { KILL_SOUND_TRIM_DB } from './soundTrim';
+import { withGain } from './kit';
+
+/** Applies the measured loudness trim to an effect's sound (P14.8); everything else is the effect itself. */
+function levelled(d: PersonalFxDef): PersonalFxDef {
+  const db = KILL_SOUND_TRIM_DB[d.id.slice(7)] ?? 0;
+  if (!db) return d;
+  const g = Math.pow(10, db / 20);
+  const sound = d.sound;
+  return { ...d, sound: (ctx) => withGain(g, () => sound(ctx)) };
+}
 
 /**
  * Personal effect registry with LAZY loading: the effect code lives in 5 chunks that are downloaded only
@@ -126,7 +137,7 @@ export function ensureFx(ids: readonly (string | null | undefined)[]): Promise<v
         if (now - (failedAt.get(c) ?? -Infinity) < RETRY_MS) return Promise.resolve();
         p = LOADERS[c]()
           .then((defs) => {
-            for (const d of defs) PERSONAL_FX[d.id] = d;
+            for (const d of defs) PERSONAL_FX[d.id] = levelled(d);
             failedAt.delete(c);
           })
           .catch((e) => {

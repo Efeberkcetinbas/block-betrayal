@@ -1,0 +1,2344 @@
+{
+  "after": {
+    "stats": {
+      "sfx": {
+        "countdown": {
+          "peakDb": -26.91,
+          "rmsDb": -40.54,
+          "clipped": 0,
+          "centroidHz": 622,
+          "hf5k": 0,
+          "tailS": 0.07
+        },
+        "tick": {
+          "peakDb": -28.51,
+          "rmsDb": -38.92,
+          "clipped": 0,
+          "centroidHz": 1380,
+          "hf5k": 0.052,
+          "tailS": 0.07
+        },
+        "go": {
+          "peakDb": -18.15,
+          "rmsDb": -32.38,
+          "clipped": 0,
+          "centroidHz": 1609,
+          "hf5k": 0.023,
+          "tailS": 0.28
+        },
+        "select": {
+          "peakDb": -33.96,
+          "rmsDb": -44.22,
+          "clipped": 0,
+          "centroidHz": 1560,
+          "hf5k": 0.048,
+          "tailS": 0.05
+        },
+        "deny": {
+          "peakDb": -23.62,
+          "rmsDb": -40.54,
+          "clipped": 0,
+          "centroidHz": 606,
+          "hf5k": 0.018,
+          "tailS": 0.17
+        },
+        "confirm": {
+          "peakDb": -19.81,
+          "rmsDb": -33.18,
+          "clipped": 0,
+          "centroidHz": 1435,
+          "hf5k": 0.051,
+          "tailS": 0.19
+        },
+        "step": {
+          "peakDb": -31.26,
+          "rmsDb": -47.71,
+          "clipped": 0,
+          "centroidHz": 462,
+          "hf5k": 0,
+          "tailS": 0.04
+        },
+        "fall": {
+          "peakDb": -20.21,
+          "rmsDb": -31.89,
+          "clipped": 0,
+          "centroidHz": 617,
+          "hf5k": 0,
+          "tailS": 0.82
+        },
+        "victory": {
+          "peakDb": -9.05,
+          "rmsDb": -28.78,
+          "clipped": 0,
+          "centroidHz": 1232,
+          "hf5k": 0.036,
+          "tailS": 1.74
+        },
+        "eliminated": {
+          "peakDb": -14.89,
+          "rmsDb": -30.19,
+          "clipped": 0,
+          "centroidHz": 136,
+          "hf5k": 0,
+          "tailS": 1.05
+        },
+        "gameover": {
+          "peakDb": -17.14,
+          "rmsDb": -32.51,
+          "clipped": 0,
+          "centroidHz": 512,
+          "hf5k": 0,
+          "tailS": 0.83
+        },
+        "role": {
+          "peakDb": -18.36,
+          "rmsDb": -31.29,
+          "clipped": 0,
+          "centroidHz": 655,
+          "hf5k": 0,
+          "tailS": 0.68
+        },
+        "click": {
+          "peakDb": -27.92,
+          "rmsDb": -41.53,
+          "clipped": 0,
+          "centroidHz": 902,
+          "hf5k": 0,
+          "tailS": 0.06
+        },
+        "hover": {
+          "peakDb": -41.22,
+          "rmsDb": -53.9,
+          "clipped": 0,
+          "centroidHz": 1320,
+          "hf5k": 0,
+          "tailS": 0.03
+        },
+        "copy": {
+          "peakDb": -21.05,
+          "rmsDb": -37.55,
+          "clipped": 0,
+          "centroidHz": 1366,
+          "hf5k": 0.002,
+          "tailS": 0.14
+        },
+        "target": {
+          "peakDb": -25.4,
+          "rmsDb": -40.56,
+          "clipped": 0,
+          "centroidHz": 1763,
+          "hf5k": 0.056,
+          "tailS": 0.12
+        },
+        "targetMove": {
+          "peakDb": -33.74,
+          "rmsDb": -47.79,
+          "clipped": 0,
+          "centroidHz": 1217,
+          "hf5k": 0.002,
+          "tailS": 0.04
+        },
+        "freeze": {
+          "peakDb": -16.05,
+          "rmsDb": -32.03,
+          "clipped": 0,
+          "centroidHz": 10621,
+          "hf5k": 0.719,
+          "tailS": 0.42
+        },
+        "reveal": {
+          "peakDb": -21.93,
+          "rmsDb": -36.18,
+          "clipped": 0,
+          "centroidHz": 907,
+          "hf5k": 0,
+          "tailS": 0.41
+        },
+        "materialize": {
+          "peakDb": -22.1,
+          "rmsDb": -36.49,
+          "clipped": 0,
+          "centroidHz": 907,
+          "hf5k": 0,
+          "tailS": 0.41
+        },
+        "multiElim": {
+          "peakDb": -11.43,
+          "rmsDb": -26.7,
+          "clipped": 0,
+          "centroidHz": 101,
+          "hf5k": 0,
+          "tailS": 0.86
+        },
+        "finalRound": {
+          "peakDb": -10.13,
+          "rmsDb": -25.36,
+          "clipped": 0,
+          "centroidHz": 98,
+          "hf5k": 0,
+          "tailS": 1.37
+        },
+        "suddenDeath": {
+          "peakDb": -14.08,
+          "rmsDb": -25.59,
+          "clipped": 0,
+          "centroidHz": 66,
+          "hf5k": 0,
+          "tailS": 1.12
+        },
+        "sprint": {
+          "peakDb": -35.78,
+          "rmsDb": -50.97,
+          "clipped": 0,
+          "centroidHz": 1813,
+          "hf5k": 0.043,
+          "tailS": 0.16
+        },
+        "sprintEmpty": {
+          "peakDb": -23.08,
+          "rmsDb": -39.2,
+          "clipped": 0,
+          "centroidHz": 256,
+          "hf5k": 0,
+          "tailS": 0.16
+        },
+        "final3": {
+          "peakDb": -23.33,
+          "rmsDb": -38.2,
+          "clipped": 0,
+          "centroidHz": 1362,
+          "hf5k": 0.034,
+          "tailS": 0.08
+        },
+        "roundStart": {
+          "peakDb": -17.7,
+          "rmsDb": -32.44,
+          "clipped": 0,
+          "centroidHz": 1612,
+          "hf5k": 0.023,
+          "tailS": 0.29
+        },
+        "survived": {
+          "peakDb": -19.3,
+          "rmsDb": -35.18,
+          "clipped": 0,
+          "centroidHz": 1023,
+          "hf5k": 0.001,
+          "tailS": 0.29
+        },
+        "moment": {
+          "peakDb": -22.36,
+          "rmsDb": -35.53,
+          "clipped": 0,
+          "centroidHz": 2093,
+          "hf5k": 0,
+          "tailS": 0.31
+        },
+        "winner": {
+          "peakDb": -9.05,
+          "rmsDb": -28.78,
+          "clipped": 0,
+          "centroidHz": 1232,
+          "hf5k": 0.036,
+          "tailS": 1.74
+        },
+        "draw": {
+          "peakDb": -18.17,
+          "rmsDb": -34.74,
+          "clipped": 0,
+          "centroidHz": 456,
+          "hf5k": 0,
+          "tailS": 0.63
+        },
+        "showdown": {
+          "peakDb": -17.81,
+          "rmsDb": -30.42,
+          "clipped": 0,
+          "centroidHz": 936,
+          "hf5k": 0.03,
+          "tailS": 1.32
+        },
+        "fight": {
+          "peakDb": -16.99,
+          "rmsDb": -30.47,
+          "clipped": 0,
+          "centroidHz": 1982,
+          "hf5k": 0.08,
+          "tailS": 0.3
+        },
+        "push": {
+          "peakDb": -35.61,
+          "rmsDb": -44.59,
+          "clipped": 0,
+          "centroidHz": 302,
+          "hf5k": 0.004,
+          "tailS": 0.05
+        },
+        "shove": {
+          "peakDb": -26.39,
+          "rmsDb": -39.7,
+          "clipped": 0,
+          "centroidHz": 138,
+          "hf5k": 0.001,
+          "tailS": 0.1
+        },
+        "edgePanic": {
+          "peakDb": -22.04,
+          "rmsDb": -36.81,
+          "clipped": 0,
+          "centroidHz": 1564,
+          "hf5k": 0.048,
+          "tailS": 0.16
+        }
+      },
+      "destruction": {
+        "classic": {
+          "peakDb": -2.61,
+          "rmsDb": -22.83,
+          "clipped": 0,
+          "centroidHz": 140,
+          "hf5k": 0,
+          "tailS": 2.43
+        },
+        "thunder": {
+          "peakDb": -1.24,
+          "rmsDb": -22.82,
+          "clipped": 0,
+          "centroidHz": 59,
+          "hf5k": 0,
+          "tailS": 2.48
+        },
+        "meteor": {
+          "peakDb": -2.09,
+          "rmsDb": -20.97,
+          "clipped": 0,
+          "centroidHz": 73,
+          "hf5k": 0,
+          "tailS": 2.93
+        },
+        "blackhole": {
+          "peakDb": -2.13,
+          "rmsDb": -18.63,
+          "clipped": 0,
+          "centroidHz": 39,
+          "hf5k": 0,
+          "tailS": 2.68
+        },
+        "frozen": {
+          "peakDb": -2.5,
+          "rmsDb": -28.32,
+          "clipped": 0,
+          "centroidHz": 10375,
+          "hf5k": 0.823,
+          "tailS": 3.13
+        },
+        "laser": {
+          "peakDb": -1.96,
+          "rmsDb": -24.62,
+          "clipped": 0,
+          "centroidHz": 330,
+          "hf5k": 0.001,
+          "tailS": 2.24
+        },
+        "glitch": {
+          "peakDb": -2.47,
+          "rmsDb": -28.59,
+          "clipped": 0,
+          "centroidHz": 6110,
+          "hf5k": 0.375,
+          "tailS": 2
+        },
+        "collapse": {
+          "peakDb": -3.45,
+          "rmsDb": -21.92,
+          "clipped": 0,
+          "centroidHz": 80,
+          "hf5k": 0,
+          "tailS": 3.02
+        },
+        "portal": {
+          "peakDb": -2.31,
+          "rmsDb": -26.67,
+          "clipped": 0,
+          "centroidHz": 420,
+          "hf5k": 0.001,
+          "tailS": 3.16
+        },
+        "lava": {
+          "peakDb": -4.12,
+          "rmsDb": -24.11,
+          "clipped": 0,
+          "centroidHz": 102,
+          "hf5k": 0,
+          "tailS": 3.43
+        },
+        "energy": {
+          "peakDb": -2.94,
+          "rmsDb": -26.06,
+          "clipped": 0,
+          "centroidHz": 1323,
+          "hf5k": 0.04,
+          "tailS": 2.88
+        }
+      },
+      "kill": {
+        "elimFx.fire_soul": {
+          "peakDb": -11.3,
+          "rmsDb": -32.98,
+          "clipped": 0,
+          "centroidHz": 9520,
+          "hf5k": 0.62,
+          "tailS": 1.45
+        },
+        "elimFx.ice_shatter": {
+          "peakDb": -2.78,
+          "rmsDb": -32.99,
+          "clipped": 0,
+          "centroidHz": 10748,
+          "hf5k": 0.819,
+          "tailS": 1.31
+        },
+        "elimFx.tornado": {
+          "peakDb": -14.27,
+          "rmsDb": -32.83,
+          "clipped": 0,
+          "centroidHz": 642,
+          "hf5k": 0.005,
+          "tailS": 1.31
+        },
+        "elimFx.black_hole": {
+          "peakDb": -15.66,
+          "rmsDb": -33.41,
+          "clipped": 0,
+          "centroidHz": 298,
+          "hf5k": 0.004,
+          "tailS": 1.64
+        },
+        "elimFx.alien_abduction": {
+          "peakDb": -17.27,
+          "rmsDb": -33.05,
+          "clipped": 0,
+          "centroidHz": 644,
+          "hf5k": 0,
+          "tailS": 2.17
+        },
+        "elimFx.supernova": {
+          "peakDb": -9.56,
+          "rmsDb": -32.55,
+          "clipped": 0,
+          "centroidHz": 2578,
+          "hf5k": 0.136,
+          "tailS": 1.25
+        },
+        "elimFx.banana_slip": {
+          "peakDb": -14.86,
+          "rmsDb": -33.11,
+          "clipped": 0,
+          "centroidHz": 1424,
+          "hf5k": 0,
+          "tailS": 1.66
+        },
+        "elimFx.chicken_escape": {
+          "peakDb": -9.81,
+          "rmsDb": -33.84,
+          "clipped": 0,
+          "centroidHz": 1654,
+          "hf5k": 0.042,
+          "tailS": 1.7
+        },
+        "elimFx.rubber_duck": {
+          "peakDb": -14.59,
+          "rmsDb": -33.64,
+          "clipped": 0,
+          "centroidHz": 1697,
+          "hf5k": 0.04,
+          "tailS": 1.5
+        },
+        "elimFx.pixel_death": {
+          "peakDb": -19.55,
+          "rmsDb": -34.11,
+          "clipped": 0,
+          "centroidHz": 291,
+          "hf5k": 0.004,
+          "tailS": 0.98
+        },
+        "elimFx.glitch_delete": {
+          "peakDb": -15.12,
+          "rmsDb": -34.1,
+          "clipped": 0,
+          "centroidHz": 202,
+          "hf5k": 0.005,
+          "tailS": 1.74
+        },
+        "elimFx.error_404": {
+          "peakDb": -17.1,
+          "rmsDb": -33.21,
+          "clipped": 0,
+          "centroidHz": 322,
+          "hf5k": 0.005,
+          "tailS": 1.26
+        },
+        "elimFx.butterfly_escape": {
+          "peakDb": -20.84,
+          "rmsDb": -33.67,
+          "clipped": 0,
+          "centroidHz": 1566,
+          "hf5k": 0,
+          "tailS": 0.97
+        },
+        "elimFx.ghost_soul": {
+          "peakDb": -19.72,
+          "rmsDb": -33.09,
+          "clipped": 0,
+          "centroidHz": 516,
+          "hf5k": 0,
+          "tailS": 1.36
+        },
+        "elimFx.flower_bloom": {
+          "peakDb": -18.58,
+          "rmsDb": -33.58,
+          "clipped": 0,
+          "centroidHz": 1355,
+          "hf5k": 0.001,
+          "tailS": 1.03
+        },
+        "elimFx.golden_statue": {
+          "peakDb": -17.11,
+          "rmsDb": -32.24,
+          "clipped": 0,
+          "centroidHz": 111,
+          "hf5k": 0,
+          "tailS": 1.81
+        },
+        "elimFx.jackpot": {
+          "peakDb": -10.7,
+          "rmsDb": -32.95,
+          "clipped": 0,
+          "centroidHz": 10828,
+          "hf5k": 0.842,
+          "tailS": 1.74
+        },
+        "elimFx.money_shower": {
+          "peakDb": -13.36,
+          "rmsDb": -33.79,
+          "clipped": 0,
+          "centroidHz": 3175,
+          "hf5k": 0.006,
+          "tailS": 1.62
+        },
+        "elimFx.comic_boom": {
+          "peakDb": -18.29,
+          "rmsDb": -33.09,
+          "clipped": 0,
+          "centroidHz": 346,
+          "hf5k": 0,
+          "tailS": 0.74
+        },
+        "elimFx.bubble_prison": {
+          "peakDb": -1.82,
+          "rmsDb": -35.4,
+          "clipped": 0,
+          "centroidHz": 9996,
+          "hf5k": 0.728,
+          "tailS": 2.41
+        },
+        "elimFx.confetti_party": {
+          "peakDb": -2.82,
+          "rmsDb": -33.77,
+          "clipped": 0,
+          "centroidHz": 3368,
+          "hf5k": 0.121,
+          "tailS": 1.78
+        },
+        "elimFx.time_rewind": {
+          "peakDb": -14.8,
+          "rmsDb": -33.83,
+          "clipped": 0,
+          "centroidHz": 1107,
+          "hf5k": 0.026,
+          "tailS": 1.29
+        },
+        "elimFx.gravity_reverse": {
+          "peakDb": -20.76,
+          "rmsDb": -32.98,
+          "clipped": 0,
+          "centroidHz": 314,
+          "hf5k": 0,
+          "tailS": 1.07
+        },
+        "elimFx.origami_fold": {
+          "peakDb": -7.43,
+          "rmsDb": -33.49,
+          "clipped": 0,
+          "centroidHz": 1851,
+          "hf5k": 0.046,
+          "tailS": 1.2
+        },
+        "elimFx.thunder_body": {
+          "peakDb": -3.59,
+          "rmsDb": -33.81,
+          "clipped": 0,
+          "centroidHz": 10946,
+          "hf5k": 0.74,
+          "tailS": 0.97
+        },
+        "elimFx.lava_melt": {
+          "peakDb": -18.67,
+          "rmsDb": -33.32,
+          "clipped": 0,
+          "centroidHz": 229,
+          "hf5k": 0.001,
+          "tailS": 1.36
+        },
+        "elimFx.water_splash": {
+          "peakDb": -10.55,
+          "rmsDb": -33.25,
+          "clipped": 0,
+          "centroidHz": 2083,
+          "hf5k": 0.053,
+          "tailS": 1.18
+        },
+        "elimFx.sandstorm": {
+          "peakDb": -12.13,
+          "rmsDb": -32.66,
+          "clipped": 0,
+          "centroidHz": 3848,
+          "hf5k": 0.234,
+          "tailS": 1.25
+        },
+        "elimFx.poison_cloud": {
+          "peakDb": -16.52,
+          "rmsDb": -33.59,
+          "clipped": 0,
+          "centroidHz": 301,
+          "hf5k": 0.001,
+          "tailS": 1.14
+        },
+        "elimFx.crystal_break": {
+          "peakDb": -7.21,
+          "rmsDb": -32.43,
+          "clipped": 0,
+          "centroidHz": 12115,
+          "hf5k": 0.904,
+          "tailS": 1.51
+        },
+        "elimFx.earthquake": {
+          "peakDb": -16.8,
+          "rmsDb": -33.35,
+          "clipped": 0,
+          "centroidHz": 119,
+          "hf5k": 0.001,
+          "tailS": 1
+        },
+        "elimFx.galaxy_dust": {
+          "peakDb": -16.57,
+          "rmsDb": -33.05,
+          "clipped": 0,
+          "centroidHz": 605,
+          "hf5k": 0.025,
+          "tailS": 1.46
+        },
+        "elimFx.meteor_ride": {
+          "peakDb": -14.04,
+          "rmsDb": -33.23,
+          "clipped": 0,
+          "centroidHz": 2138,
+          "hf5k": 0.045,
+          "tailS": 1.38
+        },
+        "elimFx.star_explosion": {
+          "peakDb": -17.47,
+          "rmsDb": -34.51,
+          "clipped": 0,
+          "centroidHz": 983,
+          "hf5k": 0.02,
+          "tailS": 1.41
+        },
+        "elimFx.wormhole": {
+          "peakDb": -15.36,
+          "rmsDb": -33.88,
+          "clipped": 0,
+          "centroidHz": 2093,
+          "hf5k": 0.062,
+          "tailS": 1.26
+        },
+        "elimFx.moon_gravity": {
+          "peakDb": -18.79,
+          "rmsDb": -33.48,
+          "clipped": 0,
+          "centroidHz": 392,
+          "hf5k": 0,
+          "tailS": 2.11
+        },
+        "elimFx.solar_flare": {
+          "peakDb": -17.07,
+          "rmsDb": -34.07,
+          "clipped": 0,
+          "centroidHz": 177,
+          "hf5k": 0,
+          "tailS": 1.06
+        },
+        "elimFx.cosmic_portal": {
+          "peakDb": -15.95,
+          "rmsDb": -32.9,
+          "clipped": 0,
+          "centroidHz": 221,
+          "hf5k": 0,
+          "tailS": 1.46
+        },
+        "elimFx.toilet_flush": {
+          "peakDb": -13.88,
+          "rmsDb": -33.09,
+          "clipped": 0,
+          "centroidHz": 1288,
+          "hf5k": 0.016,
+          "tailS": 1.41
+        },
+        "elimFx.popcorn_explosion": {
+          "peakDb": -11.72,
+          "rmsDb": -34.74,
+          "clipped": 0,
+          "centroidHz": 2867,
+          "hf5k": 0.046,
+          "tailS": 1.18
+        },
+        "elimFx.rocket_launch": {
+          "peakDb": -13.78,
+          "rmsDb": -33.45,
+          "clipped": 0,
+          "centroidHz": 873,
+          "hf5k": 0.015,
+          "tailS": 1.62
+        },
+        "elimFx.pizza_slice": {
+          "peakDb": -15.12,
+          "rmsDb": -34.39,
+          "clipped": 0,
+          "centroidHz": 390,
+          "hf5k": 0.006,
+          "tailS": 1.36
+        },
+        "elimFx.balloon_pop": {
+          "peakDb": -2.77,
+          "rmsDb": -34.73,
+          "clipped": 0,
+          "centroidHz": 3997,
+          "hf5k": 0.351,
+          "tailS": 1.52
+        },
+        "elimFx.clown_box": {
+          "peakDb": -18.29,
+          "rmsDb": -33.38,
+          "clipped": 0,
+          "centroidHz": 747,
+          "hf5k": 0.013,
+          "tailS": 1.53
+        },
+        "elimFx.ragdoll_spin": {
+          "peakDb": -20.71,
+          "rmsDb": -33.32,
+          "clipped": 0,
+          "centroidHz": 1135,
+          "hf5k": 0,
+          "tailS": 1.06
+        },
+        "elimFx.matrix_dissolve": {
+          "peakDb": -19.75,
+          "rmsDb": -36.19,
+          "clipped": 0,
+          "centroidHz": 1664,
+          "hf5k": 0.041,
+          "tailS": 1.32
+        },
+        "elimFx.blue_screen": {
+          "peakDb": -16.94,
+          "rmsDb": -33.31,
+          "clipped": 0,
+          "centroidHz": 513,
+          "hf5k": 0.007,
+          "tailS": 1.53
+        },
+        "elimFx.hologram_fade": {
+          "peakDb": -11.15,
+          "rmsDb": -33.83,
+          "clipped": 0,
+          "centroidHz": 1010,
+          "hf5k": 0,
+          "tailS": 1.95
+        },
+        "elimFx.system_shutdown": {
+          "peakDb": -3.13,
+          "rmsDb": -34.92,
+          "clipped": 0,
+          "centroidHz": 13332,
+          "hf5k": 0.977,
+          "tailS": 1.25
+        },
+        "elimFx.digital_virus": {
+          "peakDb": -15.03,
+          "rmsDb": -33.77,
+          "clipped": 0,
+          "centroidHz": 1116,
+          "hf5k": 0.008,
+          "tailS": 1.51
+        },
+        "elimFx.data_corruption": {
+          "peakDb": -15.54,
+          "rmsDb": -33.97,
+          "clipped": 0,
+          "centroidHz": 174,
+          "hf5k": 0.002,
+          "tailS": 1.65
+        },
+        "elimFx.bit_explosion": {
+          "peakDb": -20.28,
+          "rmsDb": -35.11,
+          "clipped": 0,
+          "centroidHz": 150,
+          "hf5k": 0.002,
+          "tailS": 0.85
+        },
+        "elimFx.dark_portal": {
+          "peakDb": -16.24,
+          "rmsDb": -32.76,
+          "clipped": 0,
+          "centroidHz": 159,
+          "hf5k": 0.002,
+          "tailS": 1.68
+        },
+        "elimFx.magic_dust": {
+          "peakDb": -20.93,
+          "rmsDb": -34.18,
+          "clipped": 0,
+          "centroidHz": 1761,
+          "hf5k": 0,
+          "tailS": 0.78
+        },
+        "elimFx.phoenix_flame": {
+          "peakDb": -17.68,
+          "rmsDb": -33.6,
+          "clipped": 0,
+          "centroidHz": 1590,
+          "hf5k": 0,
+          "tailS": 1.5
+        },
+        "elimFx.dragon_spirit": {
+          "peakDb": -15.01,
+          "rmsDb": -33.27,
+          "clipped": 0,
+          "centroidHz": 535,
+          "hf5k": 0.01,
+          "tailS": 1.87
+        },
+        "elimFx.shadow_clone": {
+          "peakDb": -8.28,
+          "rmsDb": -33.76,
+          "clipped": 0,
+          "centroidHz": 288,
+          "hf5k": 0,
+          "tailS": 1.46
+        },
+        "elimFx.rainbow_burst": {
+          "peakDb": -18.11,
+          "rmsDb": -34.27,
+          "clipped": 0,
+          "centroidHz": 1026,
+          "hf5k": 0.001,
+          "tailS": 0.88
+        },
+        "elimFx.fairy_wings": {
+          "peakDb": -16.22,
+          "rmsDb": -36.65,
+          "clipped": 0,
+          "centroidHz": 3136,
+          "hf5k": 0,
+          "tailS": 2
+        },
+        "elimFx.diamond_rain": {
+          "peakDb": -6.74,
+          "rmsDb": -32.84,
+          "clipped": 0,
+          "centroidHz": 12556,
+          "hf5k": 0.969,
+          "tailS": 1.51
+        },
+        "elimFx.royal_crown": {
+          "peakDb": -14.63,
+          "rmsDb": -33.75,
+          "clipped": 0,
+          "centroidHz": 810,
+          "hf5k": 0,
+          "tailS": 1.34
+        },
+        "elimFx.golden_wings": {
+          "peakDb": -16.91,
+          "rmsDb": -33.04,
+          "clipped": 0,
+          "centroidHz": 1047,
+          "hf5k": 0,
+          "tailS": 1.13
+        },
+        "elimFx.treasure_chest": {
+          "peakDb": -7.82,
+          "rmsDb": -33.46,
+          "clipped": 0,
+          "centroidHz": 2155,
+          "hf5k": 0.07,
+          "tailS": 1.8
+        },
+        "elimFx.ruby_shatter": {
+          "peakDb": -7.04,
+          "rmsDb": -32.29,
+          "clipped": 0,
+          "centroidHz": 10324,
+          "hf5k": 0.743,
+          "tailS": 1.42
+        },
+        "elimFx.platinum_burst": {
+          "peakDb": -4.07,
+          "rmsDb": -32.93,
+          "clipped": 0,
+          "centroidHz": 10306,
+          "hf5k": 0.728,
+          "tailS": 1.35
+        },
+        "elimFx.royal_ascension": {
+          "peakDb": -14.16,
+          "rmsDb": -33.49,
+          "clipped": 0,
+          "centroidHz": 1620,
+          "hf5k": 0.031,
+          "tailS": 1.53
+        },
+        "elimFx.spring_launch": {
+          "peakDb": -16.14,
+          "rmsDb": -33.15,
+          "clipped": 0,
+          "centroidHz": 347,
+          "hf5k": 0,
+          "tailS": 1.42
+        },
+        "elimFx.paper_plane": {
+          "peakDb": -7.66,
+          "rmsDb": -33.95,
+          "clipped": 0,
+          "centroidHz": 2260,
+          "hf5k": 0.074,
+          "tailS": 1.5
+        },
+        "elimFx.squeaky_toy": {
+          "peakDb": -15.32,
+          "rmsDb": -34.75,
+          "clipped": 0,
+          "centroidHz": 1831,
+          "hf5k": 0.035,
+          "tailS": 1.08
+        },
+        "elimFx.ink_splash": {
+          "peakDb": -12.73,
+          "rmsDb": -32.76,
+          "clipped": 0,
+          "centroidHz": 232,
+          "hf5k": 0.003,
+          "tailS": 1.02
+        },
+        "elimFx.toy_blocks": {
+          "peakDb": -17.5,
+          "rmsDb": -34.47,
+          "clipped": 0,
+          "centroidHz": 607,
+          "hf5k": 0.009,
+          "tailS": 1.29
+        },
+        "elimFx.paint_explosion": {
+          "peakDb": -8.95,
+          "rmsDb": -32.6,
+          "clipped": 0,
+          "centroidHz": 1329,
+          "hf5k": 0.03,
+          "tailS": 1.25
+        },
+        "elimFx.cardboard_cutout": {
+          "peakDb": -12.55,
+          "rmsDb": -34.46,
+          "clipped": 0,
+          "centroidHz": 338,
+          "hf5k": 0.005,
+          "tailS": 1.51
+        },
+        "elimFx.mirror_break": {
+          "peakDb": -6.21,
+          "rmsDb": -31.35,
+          "clipped": 0,
+          "centroidHz": 10786,
+          "hf5k": 0.861,
+          "tailS": 1.41
+        },
+        "elimFx.shadow_hands": {
+          "peakDb": -20.16,
+          "rmsDb": -33.31,
+          "clipped": 0,
+          "centroidHz": 100,
+          "hf5k": 0,
+          "tailS": 1.27
+        },
+        "elimFx.invisible_fade": {
+          "peakDb": -13.76,
+          "rmsDb": -33.56,
+          "clipped": 0,
+          "centroidHz": 5472,
+          "hf5k": 0.376,
+          "tailS": 1.34
+        },
+        "elimFx.puppet_strings": {
+          "peakDb": -16.98,
+          "rmsDb": -33.6,
+          "clipped": 0,
+          "centroidHz": 438,
+          "hf5k": 0,
+          "tailS": 1.93
+        },
+        "elimFx.dimension_rift": {
+          "peakDb": -17.28,
+          "rmsDb": -33.83,
+          "clipped": 0,
+          "centroidHz": 1711,
+          "hf5k": 0.045,
+          "tailS": 1.06
+        },
+        "elimFx.smoke_clone": {
+          "peakDb": -11.3,
+          "rmsDb": -33.68,
+          "clipped": 0,
+          "centroidHz": 1657,
+          "hf5k": 0.034,
+          "tailS": 1.52
+        },
+        "elimFx.chess_pieces": {
+          "peakDb": -12.88,
+          "rmsDb": -35.06,
+          "clipped": 0,
+          "centroidHz": 894,
+          "hf5k": 0.015,
+          "tailS": 1.31
+        },
+        "elimFx.emerald_spirit": {
+          "peakDb": -14,
+          "rmsDb": -32.79,
+          "clipped": 0,
+          "centroidHz": 107,
+          "hf5k": 0,
+          "tailS": 2.24
+        }
+      },
+      "victory": {
+        "victory.cheer": {
+          "peakDb": -10.71,
+          "rmsDb": -29.15,
+          "clipped": 0,
+          "centroidHz": 1223,
+          "hf5k": 0.028,
+          "tailS": 0.91
+        },
+        "victory.victory_dance": {
+          "peakDb": -10.4,
+          "rmsDb": -27.34,
+          "clipped": 0,
+          "centroidHz": 1068,
+          "hf5k": 0.018,
+          "tailS": 1.19
+        },
+        "victory.golden_crown": {
+          "peakDb": -11.84,
+          "rmsDb": -29.09,
+          "clipped": 0,
+          "centroidHz": 1940,
+          "hf5k": 0.002,
+          "tailS": 1.96
+        },
+        "victory.champion_pose": {
+          "peakDb": -14.95,
+          "rmsDb": -34.17,
+          "clipped": 0,
+          "centroidHz": 898,
+          "hf5k": 0.019,
+          "tailS": 2.28
+        },
+        "victory.confetti": {
+          "peakDb": -10.17,
+          "rmsDb": -30.14,
+          "clipped": 0,
+          "centroidHz": 1801,
+          "hf5k": 0.01,
+          "tailS": 2.56
+        },
+        "victory.robot_dance": {
+          "peakDb": -14.49,
+          "rmsDb": -34.25,
+          "clipped": 0,
+          "centroidHz": 844,
+          "hf5k": 0.016,
+          "tailS": 2.58
+        },
+        "victory.bow": {
+          "peakDb": -13.96,
+          "rmsDb": -29.97,
+          "clipped": 0,
+          "centroidHz": 330,
+          "hf5k": 0,
+          "tailS": 0.96
+        },
+        "victory.floating_throne": {
+          "peakDb": -12.96,
+          "rmsDb": -29.04,
+          "clipped": 0,
+          "centroidHz": 262,
+          "hf5k": 0,
+          "tailS": 2.51
+        },
+        "victory.fireworks": {
+          "peakDb": -13.62,
+          "rmsDb": -33.37,
+          "clipped": 0,
+          "centroidHz": 1052,
+          "hf5k": 0.039,
+          "tailS": 2.27
+        },
+        "victory.backflip": {
+          "peakDb": -13.75,
+          "rmsDb": -35.9,
+          "clipped": 0,
+          "centroidHz": 381,
+          "hf5k": 0,
+          "tailS": 2.72
+        },
+        "victory.royal_salute": {
+          "peakDb": -13.76,
+          "rmsDb": -31.88,
+          "clipped": 0,
+          "centroidHz": 1125,
+          "hf5k": 0.025,
+          "tailS": 0.91
+        },
+        "victory.level_twenty": {
+          "peakDb": -8.52,
+          "rmsDb": -30.96,
+          "clipped": 0,
+          "centroidHz": 1318,
+          "hf5k": 0,
+          "tailS": 2.89
+        },
+        "fanfare": {
+          "peakDb": -12.02,
+          "rmsDb": -28.48,
+          "clipped": 0,
+          "centroidHz": 810,
+          "hf5k": 0,
+          "tailS": 0.98
+        }
+      },
+      "stress": {
+        "collapse10": {
+          "peakDb": -4.32,
+          "rmsDb": -19.44,
+          "clipped": 0,
+          "centroidHz": 80,
+          "hf5k": 0,
+          "tailS": 2.16
+        },
+        "ceremony": {
+          "peakDb": -8.2,
+          "rmsDb": -27.01,
+          "clipped": 0,
+          "centroidHz": 1191,
+          "hf5k": 0.032,
+          "tailS": 2.27
+        },
+        "brawl10": {
+          "peakDb": -4.25,
+          "rmsDb": -21.77,
+          "clipped": 0,
+          "centroidHz": 165,
+          "hf5k": 0.003,
+          "tailS": 0.31
+        }
+      }
+    },
+    "voices": {
+      "played": 952,
+      "dropped": 13,
+      "effectSounds": 238
+    }
+  },
+  "before": {
+    "stats": {
+      "sfx": {
+        "countdown": {
+          "peakDb": -26.91,
+          "rmsDb": -40.37,
+          "clipped": 0,
+          "centroidHz": 622,
+          "hf5k": 0,
+          "tailS": 0.07
+        },
+        "tick": {
+          "peakDb": -28.51,
+          "rmsDb": -38.74,
+          "clipped": 0,
+          "centroidHz": 1380,
+          "hf5k": 0.052,
+          "tailS": 0.06
+        },
+        "go": {
+          "peakDb": -18.4,
+          "rmsDb": -32.38,
+          "clipped": 0,
+          "centroidHz": 1593,
+          "hf5k": 0.021,
+          "tailS": 0.28
+        },
+        "select": {
+          "peakDb": -33.96,
+          "rmsDb": -43.97,
+          "clipped": 0,
+          "centroidHz": 1560,
+          "hf5k": 0.048,
+          "tailS": 0.05
+        },
+        "deny": {
+          "peakDb": -23.62,
+          "rmsDb": -40.47,
+          "clipped": 0,
+          "centroidHz": 500,
+          "hf5k": 0.014,
+          "tailS": 0.17
+        },
+        "confirm": {
+          "peakDb": -19.81,
+          "rmsDb": -33.12,
+          "clipped": 0,
+          "centroidHz": 1435,
+          "hf5k": 0.051,
+          "tailS": 0.19
+        },
+        "step": {
+          "peakDb": -41.49,
+          "rmsDb": -51.88,
+          "clipped": 0,
+          "centroidHz": 443,
+          "hf5k": 0,
+          "tailS": 0.04
+        },
+        "fall": {
+          "peakDb": -20.21,
+          "rmsDb": -31.88,
+          "clipped": 0,
+          "centroidHz": 614,
+          "hf5k": 0,
+          "tailS": 0.82
+        },
+        "victory": {
+          "peakDb": -9.05,
+          "rmsDb": -28.78,
+          "clipped": 0,
+          "centroidHz": 1219,
+          "hf5k": 0.035,
+          "tailS": 1.74
+        },
+        "eliminated": {
+          "peakDb": -14.89,
+          "rmsDb": -30.18,
+          "clipped": 0,
+          "centroidHz": 136,
+          "hf5k": 0,
+          "tailS": 1.05
+        },
+        "gameover": {
+          "peakDb": -17.14,
+          "rmsDb": -32.49,
+          "clipped": 0,
+          "centroidHz": 512,
+          "hf5k": 0,
+          "tailS": 0.83
+        },
+        "role": {
+          "peakDb": -18.36,
+          "rmsDb": -31.27,
+          "clipped": 0,
+          "centroidHz": 655,
+          "hf5k": 0,
+          "tailS": 0.68
+        },
+        "click": {
+          "peakDb": -27.92,
+          "rmsDb": -41.32,
+          "clipped": 0,
+          "centroidHz": 922,
+          "hf5k": 0,
+          "tailS": 0.05
+        },
+        "hover": {
+          "peakDb": -41.22,
+          "rmsDb": -53.45,
+          "clipped": 0,
+          "centroidHz": 1320,
+          "hf5k": 0,
+          "tailS": 0.02
+        },
+        "copy": {
+          "peakDb": -21.05,
+          "rmsDb": -37.47,
+          "clipped": 0,
+          "centroidHz": 1366,
+          "hf5k": 0.002,
+          "tailS": 0.14
+        },
+        "target": {
+          "peakDb": -25.4,
+          "rmsDb": -40.46,
+          "clipped": 0,
+          "centroidHz": 1725,
+          "hf5k": 0.036,
+          "tailS": 0.12
+        },
+        "targetMove": {
+          "peakDb": -33.74,
+          "rmsDb": -47.5,
+          "clipped": 0,
+          "centroidHz": 1217,
+          "hf5k": 0.002,
+          "tailS": 0.04
+        },
+        "freeze": {
+          "peakDb": -16.41,
+          "rmsDb": -32.07,
+          "clipped": 0,
+          "centroidHz": 10626,
+          "hf5k": 0.714,
+          "tailS": 0.43
+        },
+        "reveal": {
+          "peakDb": -21.88,
+          "rmsDb": -36.41,
+          "clipped": 0,
+          "centroidHz": 908,
+          "hf5k": 0,
+          "tailS": 0.41
+        },
+        "materialize": {
+          "peakDb": -22.22,
+          "rmsDb": -36.28,
+          "clipped": 0,
+          "centroidHz": 909,
+          "hf5k": 0,
+          "tailS": 0.41
+        },
+        "multiElim": {
+          "peakDb": -11.43,
+          "rmsDb": -26.69,
+          "clipped": 0,
+          "centroidHz": 101,
+          "hf5k": 0,
+          "tailS": 0.86
+        },
+        "finalRound": {
+          "peakDb": -10.13,
+          "rmsDb": -25.36,
+          "clipped": 0,
+          "centroidHz": 98,
+          "hf5k": 0,
+          "tailS": 1.36
+        },
+        "suddenDeath": {
+          "peakDb": -14.08,
+          "rmsDb": -25.58,
+          "clipped": 0,
+          "centroidHz": 65,
+          "hf5k": 0,
+          "tailS": 1.12
+        },
+        "sprint": {
+          "peakDb": -37.19,
+          "rmsDb": -50.45,
+          "clipped": 0,
+          "centroidHz": 1808,
+          "hf5k": 0.036,
+          "tailS": 0.16
+        },
+        "sprintEmpty": {
+          "peakDb": -23.08,
+          "rmsDb": -39.13,
+          "clipped": 0,
+          "centroidHz": 255,
+          "hf5k": 0,
+          "tailS": 0.16
+        },
+        "final3": {
+          "peakDb": -23.33,
+          "rmsDb": -38.05,
+          "clipped": 0,
+          "centroidHz": 1324,
+          "hf5k": 0.032,
+          "tailS": 0.08
+        },
+        "roundStart": {
+          "peakDb": -17.74,
+          "rmsDb": -32.4,
+          "clipped": 0,
+          "centroidHz": 1597,
+          "hf5k": 0.021,
+          "tailS": 0.28
+        },
+        "survived": {
+          "peakDb": -19.3,
+          "rmsDb": -35.14,
+          "clipped": 0,
+          "centroidHz": 1023,
+          "hf5k": 0.001,
+          "tailS": 0.29
+        },
+        "moment": {
+          "peakDb": -22.36,
+          "rmsDb": -35.49,
+          "clipped": 0,
+          "centroidHz": 2093,
+          "hf5k": 0,
+          "tailS": 0.31
+        },
+        "winner": {
+          "peakDb": -9.05,
+          "rmsDb": -28.78,
+          "clipped": 0,
+          "centroidHz": 1219,
+          "hf5k": 0.035,
+          "tailS": 1.74
+        },
+        "draw": {
+          "peakDb": -18.17,
+          "rmsDb": -34.72,
+          "clipped": 0,
+          "centroidHz": 456,
+          "hf5k": 0,
+          "tailS": 0.63
+        },
+        "showdown": {
+          "peakDb": -16.18,
+          "rmsDb": -30.28,
+          "clipped": 0,
+          "centroidHz": 937,
+          "hf5k": 0.03,
+          "tailS": 1.31
+        },
+        "fight": {
+          "peakDb": -17.1,
+          "rmsDb": -30.48,
+          "clipped": 0,
+          "centroidHz": 1953,
+          "hf5k": 0.08,
+          "tailS": 0.3
+        },
+        "push": {
+          "peakDb": -35.59,
+          "rmsDb": -44.34,
+          "clipped": 0,
+          "centroidHz": 302,
+          "hf5k": 0.004,
+          "tailS": 0.04
+        },
+        "shove": {
+          "peakDb": -27.16,
+          "rmsDb": -39.6,
+          "clipped": 0,
+          "centroidHz": 135,
+          "hf5k": 0.001,
+          "tailS": 0.09
+        },
+        "edgePanic": {
+          "peakDb": -22.04,
+          "rmsDb": -36.74,
+          "clipped": 0,
+          "centroidHz": 1564,
+          "hf5k": 0.048,
+          "tailS": 0.15
+        }
+      },
+      "destruction": {
+        "classic": {
+          "peakDb": -2.45,
+          "rmsDb": -22.96,
+          "clipped": 0,
+          "centroidHz": 142,
+          "hf5k": 0,
+          "tailS": 2.44
+        },
+        "thunder": {
+          "peakDb": -0.84,
+          "rmsDb": -22.52,
+          "clipped": 0,
+          "centroidHz": 56,
+          "hf5k": 0,
+          "tailS": 2.46
+        },
+        "meteor": {
+          "peakDb": -2.33,
+          "rmsDb": -20.79,
+          "clipped": 0,
+          "centroidHz": 69,
+          "hf5k": 0,
+          "tailS": 2.86
+        },
+        "blackhole": {
+          "peakDb": -1.97,
+          "rmsDb": -18.65,
+          "clipped": 0,
+          "centroidHz": 39,
+          "hf5k": 0,
+          "tailS": 2.67
+        },
+        "frozen": {
+          "peakDb": -2.37,
+          "rmsDb": -28.09,
+          "clipped": 0,
+          "centroidHz": 7579,
+          "hf5k": 0.546,
+          "tailS": 3.07
+        },
+        "laser": {
+          "peakDb": -1.76,
+          "rmsDb": -24.56,
+          "clipped": 0,
+          "centroidHz": 611,
+          "hf5k": 0.003,
+          "tailS": 2.23
+        },
+        "glitch": {
+          "peakDb": -2.62,
+          "rmsDb": -28.7,
+          "clipped": 0,
+          "centroidHz": 6060,
+          "hf5k": 0.373,
+          "tailS": 2
+        },
+        "collapse": {
+          "peakDb": -2.78,
+          "rmsDb": -22.1,
+          "clipped": 0,
+          "centroidHz": 80,
+          "hf5k": 0,
+          "tailS": 2.95
+        },
+        "portal": {
+          "peakDb": -3.17,
+          "rmsDb": -26.29,
+          "clipped": 0,
+          "centroidHz": 386,
+          "hf5k": 0.001,
+          "tailS": 3.1
+        },
+        "lava": {
+          "peakDb": -4.17,
+          "rmsDb": -24.07,
+          "clipped": 0,
+          "centroidHz": 91,
+          "hf5k": 0,
+          "tailS": 3.49
+        },
+        "energy": {
+          "peakDb": -2.29,
+          "rmsDb": -26.13,
+          "clipped": 0,
+          "centroidHz": 1276,
+          "hf5k": 0.039,
+          "tailS": 2.74
+        }
+      },
+      "kill": {
+        "elimFx.fire_soul": {
+          "peakDb": -11.39,
+          "rmsDb": -32.75,
+          "clipped": 0,
+          "centroidHz": 9429,
+          "hf5k": 0.67,
+          "tailS": 1.41
+        },
+        "elimFx.ice_shatter": {
+          "peakDb": -6.89,
+          "rmsDb": -32.27,
+          "clipped": 0,
+          "centroidHz": 10751,
+          "hf5k": 0.812,
+          "tailS": 1.28
+        },
+        "elimFx.tornado": {
+          "peakDb": -14.12,
+          "rmsDb": -32.92,
+          "clipped": 0,
+          "centroidHz": 640,
+          "hf5k": 0.006,
+          "tailS": 1.27
+        },
+        "elimFx.black_hole": {
+          "peakDb": -17.46,
+          "rmsDb": -33.17,
+          "clipped": 0,
+          "centroidHz": 284,
+          "hf5k": 0.004,
+          "tailS": 1.63
+        },
+        "elimFx.alien_abduction": {
+          "peakDb": -17.22,
+          "rmsDb": -33.12,
+          "clipped": 0,
+          "centroidHz": 850,
+          "hf5k": 0,
+          "tailS": 2.2
+        },
+        "elimFx.supernova": {
+          "peakDb": -10.81,
+          "rmsDb": -32.7,
+          "clipped": 0,
+          "centroidHz": 2697,
+          "hf5k": 0.135,
+          "tailS": 1.23
+        },
+        "elimFx.banana_slip": {
+          "peakDb": -14.88,
+          "rmsDb": -33.05,
+          "clipped": 0,
+          "centroidHz": 1419,
+          "hf5k": 0,
+          "tailS": 1.63
+        },
+        "elimFx.chicken_escape": {
+          "peakDb": -12.07,
+          "rmsDb": -34.48,
+          "clipped": 0,
+          "centroidHz": 1747,
+          "hf5k": 0.046,
+          "tailS": 1.78
+        },
+        "elimFx.rubber_duck": {
+          "peakDb": -14.58,
+          "rmsDb": -33.72,
+          "clipped": 0,
+          "centroidHz": 1696,
+          "hf5k": 0.04,
+          "tailS": 1.52
+        },
+        "elimFx.pixel_death": {
+          "peakDb": -19.66,
+          "rmsDb": -33.46,
+          "clipped": 0,
+          "centroidHz": 290,
+          "hf5k": 0.004,
+          "tailS": 0.84
+        },
+        "elimFx.glitch_delete": {
+          "peakDb": -14.88,
+          "rmsDb": -33.77,
+          "clipped": 0,
+          "centroidHz": 172,
+          "hf5k": 0.003,
+          "tailS": 1.6
+        },
+        "elimFx.error_404": {
+          "peakDb": -16.3,
+          "rmsDb": -33.24,
+          "clipped": 0,
+          "centroidHz": 318,
+          "hf5k": 0.004,
+          "tailS": 1.28
+        },
+        "elimFx.butterfly_escape": {
+          "peakDb": -20.78,
+          "rmsDb": -33.44,
+          "clipped": 0,
+          "centroidHz": 2089,
+          "hf5k": 0,
+          "tailS": 0.93
+        },
+        "elimFx.ghost_soul": {
+          "peakDb": -19.75,
+          "rmsDb": -32.94,
+          "clipped": 0,
+          "centroidHz": 515,
+          "hf5k": 0,
+          "tailS": 1.31
+        },
+        "elimFx.flower_bloom": {
+          "peakDb": -18.58,
+          "rmsDb": -33.75,
+          "clipped": 0,
+          "centroidHz": 541,
+          "hf5k": 0,
+          "tailS": 1.08
+        },
+        "elimFx.golden_statue": {
+          "peakDb": -17.02,
+          "rmsDb": -32.06,
+          "clipped": 0,
+          "centroidHz": 111,
+          "hf5k": 0,
+          "tailS": 1.78
+        },
+        "elimFx.jackpot": {
+          "peakDb": -10.85,
+          "rmsDb": -32.94,
+          "clipped": 0,
+          "centroidHz": 10836,
+          "hf5k": 0.864,
+          "tailS": 1.72
+        },
+        "elimFx.money_shower": {
+          "peakDb": -11.67,
+          "rmsDb": -33.73,
+          "clipped": 0,
+          "centroidHz": 3176,
+          "hf5k": 0.006,
+          "tailS": 1.6
+        },
+        "elimFx.comic_boom": {
+          "peakDb": -18.46,
+          "rmsDb": -33.14,
+          "clipped": 0,
+          "centroidHz": 349,
+          "hf5k": 0,
+          "tailS": 0.74
+        },
+        "elimFx.bubble_prison": {
+          "peakDb": -1.68,
+          "rmsDb": -35.24,
+          "clipped": 0,
+          "centroidHz": 10913,
+          "hf5k": 0.777,
+          "tailS": 2.39
+        },
+        "elimFx.confetti_party": {
+          "peakDb": -4.51,
+          "rmsDb": -33.51,
+          "clipped": 0,
+          "centroidHz": 3660,
+          "hf5k": 0.172,
+          "tailS": 1.77
+        },
+        "elimFx.time_rewind": {
+          "peakDb": -17.65,
+          "rmsDb": -33.71,
+          "clipped": 0,
+          "centroidHz": 1104,
+          "hf5k": 0.027,
+          "tailS": 1.23
+        },
+        "elimFx.gravity_reverse": {
+          "peakDb": -20.53,
+          "rmsDb": -32.9,
+          "clipped": 0,
+          "centroidHz": 298,
+          "hf5k": 0,
+          "tailS": 1.08
+        },
+        "elimFx.origami_fold": {
+          "peakDb": -7.55,
+          "rmsDb": -33.73,
+          "clipped": 0,
+          "centroidHz": 1847,
+          "hf5k": 0.043,
+          "tailS": 1.19
+        },
+        "elimFx.thunder_body": {
+          "peakDb": -4.29,
+          "rmsDb": -33.2,
+          "clipped": 0,
+          "centroidHz": 9957,
+          "hf5k": 0.824,
+          "tailS": 0.97
+        },
+        "elimFx.lava_melt": {
+          "peakDb": -17.77,
+          "rmsDb": -33.24,
+          "clipped": 0,
+          "centroidHz": 231,
+          "hf5k": 0.001,
+          "tailS": 1.35
+        },
+        "elimFx.water_splash": {
+          "peakDb": -11.35,
+          "rmsDb": -33.29,
+          "clipped": 0,
+          "centroidHz": 1894,
+          "hf5k": 0.045,
+          "tailS": 1.17
+        },
+        "elimFx.sandstorm": {
+          "peakDb": -12.58,
+          "rmsDb": -32.07,
+          "clipped": 0,
+          "centroidHz": 4050,
+          "hf5k": 0.266,
+          "tailS": 1.12
+        },
+        "elimFx.poison_cloud": {
+          "peakDb": -16.34,
+          "rmsDb": -33.67,
+          "clipped": 0,
+          "centroidHz": 306,
+          "hf5k": 0.001,
+          "tailS": 1.21
+        },
+        "elimFx.crystal_break": {
+          "peakDb": -7.05,
+          "rmsDb": -32.5,
+          "clipped": 0,
+          "centroidHz": 11999,
+          "hf5k": 0.946,
+          "tailS": 1.56
+        },
+        "elimFx.earthquake": {
+          "peakDb": -15.73,
+          "rmsDb": -32.79,
+          "clipped": 0,
+          "centroidHz": 114,
+          "hf5k": 0.001,
+          "tailS": 1.04
+        },
+        "elimFx.galaxy_dust": {
+          "peakDb": -16.57,
+          "rmsDb": -32.96,
+          "clipped": 0,
+          "centroidHz": 611,
+          "hf5k": 0.025,
+          "tailS": 1.45
+        },
+        "elimFx.meteor_ride": {
+          "peakDb": -14.02,
+          "rmsDb": -33,
+          "clipped": 0,
+          "centroidHz": 2075,
+          "hf5k": 0.039,
+          "tailS": 1.38
+        },
+        "elimFx.star_explosion": {
+          "peakDb": -17.46,
+          "rmsDb": -33.99,
+          "clipped": 0,
+          "centroidHz": 987,
+          "hf5k": 0.02,
+          "tailS": 1.26
+        },
+        "elimFx.wormhole": {
+          "peakDb": -13.26,
+          "rmsDb": -33.72,
+          "clipped": 0,
+          "centroidHz": 2085,
+          "hf5k": 0.061,
+          "tailS": 1.25
+        },
+        "elimFx.moon_gravity": {
+          "peakDb": -18.82,
+          "rmsDb": -33.52,
+          "clipped": 0,
+          "centroidHz": 392,
+          "hf5k": 0,
+          "tailS": 2.13
+        },
+        "elimFx.solar_flare": {
+          "peakDb": -15.45,
+          "rmsDb": -33.5,
+          "clipped": 0,
+          "centroidHz": 148,
+          "hf5k": 0,
+          "tailS": 1.06
+        },
+        "elimFx.cosmic_portal": {
+          "peakDb": -15.98,
+          "rmsDb": -32.94,
+          "clipped": 0,
+          "centroidHz": 222,
+          "hf5k": 0,
+          "tailS": 1.46
+        },
+        "elimFx.toilet_flush": {
+          "peakDb": -11.91,
+          "rmsDb": -33.02,
+          "clipped": 0,
+          "centroidHz": 1350,
+          "hf5k": 0.021,
+          "tailS": 1.41
+        },
+        "elimFx.popcorn_explosion": {
+          "peakDb": -9.3,
+          "rmsDb": -34.68,
+          "clipped": 0,
+          "centroidHz": 2640,
+          "hf5k": 0.028,
+          "tailS": 1.19
+        },
+        "elimFx.rocket_launch": {
+          "peakDb": -11.94,
+          "rmsDb": -33.43,
+          "clipped": 0,
+          "centroidHz": 810,
+          "hf5k": 0.015,
+          "tailS": 1.61
+        },
+        "elimFx.pizza_slice": {
+          "peakDb": -15.18,
+          "rmsDb": -34.5,
+          "clipped": 0,
+          "centroidHz": 390,
+          "hf5k": 0.006,
+          "tailS": 1.4
+        },
+        "elimFx.balloon_pop": {
+          "peakDb": -3.55,
+          "rmsDb": -34.42,
+          "clipped": 0,
+          "centroidHz": 2795,
+          "hf5k": 0.254,
+          "tailS": 1.54
+        },
+        "elimFx.clown_box": {
+          "peakDb": -18.26,
+          "rmsDb": -33.54,
+          "clipped": 0,
+          "centroidHz": 629,
+          "hf5k": 0.01,
+          "tailS": 1.59
+        },
+        "elimFx.ragdoll_spin": {
+          "peakDb": -20.75,
+          "rmsDb": -33.34,
+          "clipped": 0,
+          "centroidHz": 1133,
+          "hf5k": 0,
+          "tailS": 1.07
+        },
+        "elimFx.matrix_dissolve": {
+          "peakDb": -19.78,
+          "rmsDb": -36.26,
+          "clipped": 0,
+          "centroidHz": 1665,
+          "hf5k": 0.041,
+          "tailS": 1.34
+        },
+        "elimFx.blue_screen": {
+          "peakDb": -16.95,
+          "rmsDb": -33.31,
+          "clipped": 0,
+          "centroidHz": 510,
+          "hf5k": 0.007,
+          "tailS": 1.52
+        },
+        "elimFx.hologram_fade": {
+          "peakDb": -11.47,
+          "rmsDb": -33.85,
+          "clipped": 0,
+          "centroidHz": 10676,
+          "hf5k": 0.809,
+          "tailS": 1.94
+        },
+        "elimFx.system_shutdown": {
+          "peakDb": -3.25,
+          "rmsDb": -34.74,
+          "clipped": 0,
+          "centroidHz": 13808,
+          "hf5k": 0.986,
+          "tailS": 1.28
+        },
+        "elimFx.digital_virus": {
+          "peakDb": -15.69,
+          "rmsDb": -33.78,
+          "clipped": 0,
+          "centroidHz": 847,
+          "hf5k": 0.012,
+          "tailS": 1.53
+        },
+        "elimFx.data_corruption": {
+          "peakDb": -14.64,
+          "rmsDb": -33.85,
+          "clipped": 0,
+          "centroidHz": 173,
+          "hf5k": 0.002,
+          "tailS": 1.63
+        },
+        "elimFx.bit_explosion": {
+          "peakDb": -20.23,
+          "rmsDb": -34.75,
+          "clipped": 0,
+          "centroidHz": 151,
+          "hf5k": 0.002,
+          "tailS": 0.78
+        },
+        "elimFx.dark_portal": {
+          "peakDb": -15.16,
+          "rmsDb": -33.03,
+          "clipped": 0,
+          "centroidHz": 169,
+          "hf5k": 0.002,
+          "tailS": 1.68
+        },
+        "elimFx.magic_dust": {
+          "peakDb": -20.93,
+          "rmsDb": -34.54,
+          "clipped": 0,
+          "centroidHz": 1761,
+          "hf5k": 0,
+          "tailS": 0.86
+        },
+        "elimFx.phoenix_flame": {
+          "peakDb": -17.78,
+          "rmsDb": -33.4,
+          "clipped": 0,
+          "centroidHz": 1591,
+          "hf5k": 0,
+          "tailS": 1.43
+        },
+        "elimFx.dragon_spirit": {
+          "peakDb": -15.18,
+          "rmsDb": -33.13,
+          "clipped": 0,
+          "centroidHz": 576,
+          "hf5k": 0.011,
+          "tailS": 1.85
+        },
+        "elimFx.shadow_clone": {
+          "peakDb": -9.35,
+          "rmsDb": -33.59,
+          "clipped": 0,
+          "centroidHz": 287,
+          "hf5k": 0,
+          "tailS": 1.41
+        },
+        "elimFx.rainbow_burst": {
+          "peakDb": -18.05,
+          "rmsDb": -33.77,
+          "clipped": 0,
+          "centroidHz": 1039,
+          "hf5k": 0.001,
+          "tailS": 0.79
+        },
+        "elimFx.fairy_wings": {
+          "peakDb": -16.23,
+          "rmsDb": -36.76,
+          "clipped": 0,
+          "centroidHz": 3136,
+          "hf5k": 0,
+          "tailS": 2.03
+        },
+        "elimFx.diamond_rain": {
+          "peakDb": -6.64,
+          "rmsDb": -33.05,
+          "clipped": 0,
+          "centroidHz": 13112,
+          "hf5k": 0.971,
+          "tailS": 1.5
+        },
+        "elimFx.royal_crown": {
+          "peakDb": -14.61,
+          "rmsDb": -33.85,
+          "clipped": 0,
+          "centroidHz": 810,
+          "hf5k": 0,
+          "tailS": 1.38
+        },
+        "elimFx.golden_wings": {
+          "peakDb": -15.15,
+          "rmsDb": -33.15,
+          "clipped": 0,
+          "centroidHz": 1048,
+          "hf5k": 0,
+          "tailS": 1.17
+        },
+        "elimFx.treasure_chest": {
+          "peakDb": -9.41,
+          "rmsDb": -33.62,
+          "clipped": 0,
+          "centroidHz": 2122,
+          "hf5k": 0.078,
+          "tailS": 1.79
+        },
+        "elimFx.ruby_shatter": {
+          "peakDb": -5.63,
+          "rmsDb": -32.39,
+          "clipped": 0,
+          "centroidHz": 10348,
+          "hf5k": 0.731,
+          "tailS": 1.42
+        },
+        "elimFx.platinum_burst": {
+          "peakDb": -2.32,
+          "rmsDb": -33.54,
+          "clipped": 0,
+          "centroidHz": 10415,
+          "hf5k": 0.726,
+          "tailS": 1.36
+        },
+        "elimFx.royal_ascension": {
+          "peakDb": -14.19,
+          "rmsDb": -33.51,
+          "clipped": 0,
+          "centroidHz": 1616,
+          "hf5k": 0.031,
+          "tailS": 1.55
+        },
+        "elimFx.spring_launch": {
+          "peakDb": -16.09,
+          "rmsDb": -33.2,
+          "clipped": 0,
+          "centroidHz": 351,
+          "hf5k": 0,
+          "tailS": 1.44
+        },
+        "elimFx.paper_plane": {
+          "peakDb": -8.97,
+          "rmsDb": -33.79,
+          "clipped": 0,
+          "centroidHz": 2471,
+          "hf5k": 0.087,
+          "tailS": 1.5
+        },
+        "elimFx.squeaky_toy": {
+          "peakDb": -15.34,
+          "rmsDb": -34.68,
+          "clipped": 0,
+          "centroidHz": 1828,
+          "hf5k": 0.035,
+          "tailS": 1.06
+        },
+        "elimFx.ink_splash": {
+          "peakDb": -11.86,
+          "rmsDb": -32.48,
+          "clipped": 0,
+          "centroidHz": 232,
+          "hf5k": 0.002,
+          "tailS": 0.99
+        },
+        "elimFx.toy_blocks": {
+          "peakDb": -17.49,
+          "rmsDb": -34.67,
+          "clipped": 0,
+          "centroidHz": 608,
+          "hf5k": 0.009,
+          "tailS": 1.36
+        },
+        "elimFx.paint_explosion": {
+          "peakDb": -9.96,
+          "rmsDb": -33.46,
+          "clipped": 0,
+          "centroidHz": 1371,
+          "hf5k": 0.038,
+          "tailS": 1.18
+        },
+        "elimFx.cardboard_cutout": {
+          "peakDb": -12.53,
+          "rmsDb": -34.28,
+          "clipped": 0,
+          "centroidHz": 338,
+          "hf5k": 0.005,
+          "tailS": 1.51
+        },
+        "elimFx.mirror_break": {
+          "peakDb": -6.47,
+          "rmsDb": -31.42,
+          "clipped": 0,
+          "centroidHz": 11032,
+          "hf5k": 0.874,
+          "tailS": 1.45
+        },
+        "elimFx.shadow_hands": {
+          "peakDb": -19.7,
+          "rmsDb": -33.01,
+          "clipped": 0,
+          "centroidHz": 100,
+          "hf5k": 0,
+          "tailS": 1.26
+        },
+        "elimFx.invisible_fade": {
+          "peakDb": -15.14,
+          "rmsDb": -33.54,
+          "clipped": 0,
+          "centroidHz": 5424,
+          "hf5k": 0.37,
+          "tailS": 1.34
+        },
+        "elimFx.puppet_strings": {
+          "peakDb": -17.01,
+          "rmsDb": -33.65,
+          "clipped": 0,
+          "centroidHz": 440,
+          "hf5k": 0,
+          "tailS": 1.94
+        },
+        "elimFx.dimension_rift": {
+          "peakDb": -17.74,
+          "rmsDb": -33.71,
+          "clipped": 0,
+          "centroidHz": 146,
+          "hf5k": 0,
+          "tailS": 1.03
+        },
+        "elimFx.smoke_clone": {
+          "peakDb": -10.62,
+          "rmsDb": -33.59,
+          "clipped": 0,
+          "centroidHz": 1525,
+          "hf5k": 0.037,
+          "tailS": 1.55
+        },
+        "elimFx.chess_pieces": {
+          "peakDb": -11.44,
+          "rmsDb": -35.15,
+          "clipped": 0,
+          "centroidHz": 884,
+          "hf5k": 0.014,
+          "tailS": 1.36
+        },
+        "elimFx.emerald_spirit": {
+          "peakDb": -14.28,
+          "rmsDb": -32.72,
+          "clipped": 0,
+          "centroidHz": 107,
+          "hf5k": 0,
+          "tailS": 2.23
+        }
+      },
+      "victory": {
+        "victory.cheer": {
+          "peakDb": -10.74,
+          "rmsDb": -28.93,
+          "clipped": 0,
+          "centroidHz": 1219,
+          "hf5k": 0.027,
+          "tailS": 0.87
+        },
+        "victory.victory_dance": {
+          "peakDb": -10.37,
+          "rmsDb": -27.4,
+          "clipped": 0,
+          "centroidHz": 1068,
+          "hf5k": 0.018,
+          "tailS": 1.2
+        },
+        "victory.golden_crown": {
+          "peakDb": -12.09,
+          "rmsDb": -28.97,
+          "clipped": 0,
+          "centroidHz": 1952,
+          "hf5k": 0.002,
+          "tailS": 1.91
+        },
+        "victory.champion_pose": {
+          "peakDb": -14.92,
+          "rmsDb": -34.27,
+          "clipped": 0,
+          "centroidHz": 903,
+          "hf5k": 0.019,
+          "tailS": 2.35
+        },
+        "victory.confetti": {
+          "peakDb": -10.2,
+          "rmsDb": -30.11,
+          "clipped": 0,
+          "centroidHz": 1801,
+          "hf5k": 0.01,
+          "tailS": 2.53
+        },
+        "victory.robot_dance": {
+          "peakDb": -14.52,
+          "rmsDb": -34.05,
+          "clipped": 0,
+          "centroidHz": 844,
+          "hf5k": 0.016,
+          "tailS": 2.48
+        },
+        "victory.bow": {
+          "peakDb": -14,
+          "rmsDb": -29.97,
+          "clipped": 0,
+          "centroidHz": 330,
+          "hf5k": 0,
+          "tailS": 0.97
+        },
+        "victory.floating_throne": {
+          "peakDb": -12.94,
+          "rmsDb": -29.1,
+          "clipped": 0,
+          "centroidHz": 262,
+          "hf5k": 0,
+          "tailS": 2.52
+        },
+        "victory.fireworks": {
+          "peakDb": -13.69,
+          "rmsDb": -33.28,
+          "clipped": 0,
+          "centroidHz": 1092,
+          "hf5k": 0.044,
+          "tailS": 2.28
+        },
+        "victory.backflip": {
+          "peakDb": -13.65,
+          "rmsDb": -35.98,
+          "clipped": 0,
+          "centroidHz": 381,
+          "hf5k": 0.001,
+          "tailS": 2.78
+        },
+        "victory.royal_salute": {
+          "peakDb": -13.75,
+          "rmsDb": -32.01,
+          "clipped": 0,
+          "centroidHz": 1114,
+          "hf5k": 0.025,
+          "tailS": 0.95
+        },
+        "victory.level_twenty": {
+          "peakDb": -8.5,
+          "rmsDb": -31.01,
+          "clipped": 0,
+          "centroidHz": 1318,
+          "hf5k": 0,
+          "tailS": 2.91
+        },
+        "fanfare": {
+          "peakDb": -12,
+          "rmsDb": -28.55,
+          "clipped": 0,
+          "centroidHz": 810,
+          "hf5k": 0,
+          "tailS": 1
+        }
+      },
+      "stress": {
+        "collapse10": {
+          "peakDb": -3.59,
+          "rmsDb": -19.51,
+          "clipped": 0,
+          "centroidHz": 83,
+          "hf5k": 0.001,
+          "tailS": 2.19
+        },
+        "ceremony": {
+          "peakDb": -8.11,
+          "rmsDb": -26.99,
+          "clipped": 0,
+          "centroidHz": 1196,
+          "hf5k": 0.033,
+          "tailS": 2.26
+        },
+        "brawl10": {
+          "peakDb": -4.27,
+          "rmsDb": -21.6,
+          "clipped": 0,
+          "centroidHz": 185,
+          "hf5k": 0.004,
+          "tailS": 0.3
+        }
+      }
+    },
+    "voices": {
+      "played": 1904,
+      "dropped": 26,
+      "effectSounds": 476
+    }
+  }
+}

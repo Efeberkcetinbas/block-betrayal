@@ -479,6 +479,10 @@ export function PolishLab() {
     return () => window.removeEventListener('keydown', down);
   }, []);
 
+  // P14.8: offline audio measurements for the e2e audio report (Lab builds only).
+  useEffect(() => {
+    (window as unknown as { __bbMeasureAudio?: (o?: { clipper?: boolean }) => Promise<unknown> }).__bbMeasureAudio = (o) => import('./audioMeasure').then((m) => m.measureAudio(o));
+  }, []);
   const st = effectRuntime.manager?.stats;
   const hasRoom = !!useGame((x) => x.room);
   return (
