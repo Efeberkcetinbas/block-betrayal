@@ -41,6 +41,9 @@ npm run measure:server       # server tick time + bytes per client
    - The client must not render other players during `MOVEMENT`/`FREEZE` (no model, shadow, name tag or sound).
    - Spectators and eliminated players get exactly the public state (no private role/target, no snapshots).
    Do not add fields to public state without checking `tests/integration/security.test.ts`.
+   Room broadcasts omit unchanged looks (`LookDelta`, flag `lookSame`; clients restore them with `LookCache`).
+   Any new path that puts a socket into a room channel must send it one FULL `engine.publicState()` first
+   (`tests/integration/lookDelta.test.ts`).
 3. **No secret-dependent shared sounds/visuals.** Role reveal uses the same sound for everyone.
 4. **One phase timer per room** (`GameEngine.setPhase`). The 20 Hz simulation tick exists only during `MOVEMENT`
    and never changes phases. Never add independent round timers. Single exception: the Block Brawl window timer

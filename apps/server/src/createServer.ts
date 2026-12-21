@@ -127,18 +127,18 @@ export function createGameServer(overrides: Partial<ServerConfig> = {}): GameSer
     if (engine.members.size >= engine.settings.maxPlayers) return fail('ROOM_FULL');
     leaveCurrent(socket);
     const s = players.create(engine.code, socket.id);
-    socket.join(roomChannel(engine.code));
     socket.join(playerChannel(s.playerId));
     const err = engine.addMember(s.playerId, name);
     if (err) {
-      socket.leave(roomChannel(engine.code));
       socket.leave(playerChannel(s.playerId));
       players.remove(s);
       rooms.cleanup(engine.code);
       return fail(err);
     }
     log.info('join', engine.code, `members=${engine.members.size}`);
-    // A full state (with every look) for the newcomer; room broadcasts only repeat looks that changed.
+    // The newcomer joins the room channel only now, so the first state it sees is this FULL one (every look);
+    // room broadcasts only repeat looks that changed (LookDelta).
+    socket.join(roomChannel(engine.code));
     socket.emit(S2C.roomState, engine.publicState());
     return ok({ playerId: s.playerId, token: s.token, code: engine.code });
   };
