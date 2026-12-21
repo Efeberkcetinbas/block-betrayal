@@ -31,6 +31,8 @@ export interface MotionOutput {
   roll?: number;
   /** Final limb adjustments after the base animation. */
   limbs?: (r: CharacterRefs) => void;
+  /** Pitch around this height above the feet instead of the feet (flips); the renderer keeps that point fixed. */
+  pivot?: number;
 }
 type Style = (i: MotionInput) => MotionOutput;
 export interface MotionStyle {
@@ -53,6 +55,24 @@ function spark(i: MotionInput, y: number, colors: string[], n = 6, every = 0.35,
     m.glow.spawn({ x: i.wx, y, z: i.wz, vx: Math.cos(a) * speed, vy: Math.random() * speed, vz: Math.sin(a) * speed, life: 0.7, size: 0.12, sizeEnd: 0.02, color: colors[k % colors.length], alpha: 1, alphaEnd: 0, gravity: 2 });
   }
 }
+
+const seg = (t: number, a: number, b: number) => Math.max(0, Math.min(1, (t - a) / (b - a)));
+/** Floating Throne: how high the throne (and the seated winner) hover at clip time c. Shared with the victory rig. */
+export function throneLift(c: number): number {
+  const r = seg(c, 1.35, 2.0);
+  return (1 - Math.pow(1 - r, 3)) * 0.4 + (c > 2 ? Math.sin((c - 2) * 2) * 0.06 : 0);
+}
+/** Robot dance key poses: armL x, y, z · armR x, y, z · torso yaw. */
+const ROBOT_POSES: number[][] = [
+  [-1.57, 0, -0.15, 0, 0, 0.06, 0],
+  [-1.57, 0, -0.15, -1.57, 0, 0.15, 0.35],
+  [0, 0, -1.57, -1.57, 0, 0.15, 0.35],
+  [0, 0, -1.57, 0, 0, 1.57, 0],
+  [-3.0, 0, -0.1, 0, 0, 1.57, -0.35],
+  [-3.0, 0, -0.1, -3.0, 0, 0.1, -0.35],
+  [-1.57, 0, -0.15, -3.0, 0, 0.1, 0],
+  [0, 0, -0.06, -1.57, 0, 0.15, 0.35],
+];
 
 // ───────── walking styles (anim = walk) ─────────
 const WALK: Record<string, Style> = {
@@ -268,36 +288,61 @@ const VICTORY: Record<string, Style> = {
     },
   }),
   golden_crown: (i) => {
-    spark(i, 1.9, ['#ffd23f', '#fff6b0'], 6, 0.3, 0.8);
+    // P14.5: looks up, raises both hands to guide the descending crown onto the head (rig), then a proud pose.
+    const c = i.el ?? i.t;
+    const look = seg(c, 0.1, 0.4);
+    const guide = seg(c, 0.55, 1.1) * (1 - seg(c, 1.3, 1.7));
+    const proud = seg(c, 1.4, 1.8);
     return {
-      pitch: -0.1,
+      pitch: -0.22 * look * (1 - proud) - 0.1 * proud,
       limbs: (r) => {
-        set(r.armL, -2.9, 0, -0.2);
-        set(r.armR, -2.9, 0, 0.2);
+        set(r.armL, -2.75 * guide + 0.3 * proud, 0, -0.32 * guide - 0.62 * proud);
+        set(r.armR, -2.75 * guide + 0.3 * proud, 0, 0.32 * guide + 0.62 * proud);
       },
     };
   },
-  champion_pose: () => ({
-    pitch: -0.12,
-    limbs: (r) => {
-      set(r.armL, -1.6, 0, -1.3);
-      set(r.armR, -1.6, 0, 1.3);
-      set(r.legL, 0, 0, -0.15);
-      set(r.legR, 0, 0, 0.15);
-    },
-  }),
-  confetti: (i) => {
-    spark(i, 1.6, ['#ff4f6d', '#ffd23f', '#3ddc84', '#3d8bff'], 10, 0.5, 2);
-    return { y: Math.max(0, S(i.t * 5)) * 0.35, limbs: (r) => (set(r.armL, -2.9, 0, -0.3), set(r.armR, -2.9, 0, 0.3)) };
+  champion_pose: (i) => {
+    // P14.5: raises the trophy (rig) high in the right hand, left hand on the hip, chest out, two victory pumps.
+    const c = i.el ?? i.t;
+    const up = 1 - Math.pow(1 - seg(c, 0.05, 0.4), 3);
+    const pump = [1.2, 2.1].reduce((m, at) => Math.max(m, Math.max(0, 1 - Math.abs(c - at) / 0.18)), 0);
+    return {
+      pitch: -0.12 * up,
+      yaw: Math.sin(c * 0.9) * 0.12,
+      y: pump * 0.06,
+      limbs: (r) => {
+        set(r.armR, -2.95 * up - pump * 0.18, 0, 0.12);
+        set(r.armL, 0.3 * up, 0, -0.62 * up);
+        set(r.legL, 0, 0, -0.12);
+        set(r.legR, 0, 0, 0.12);
+      },
+    };
   },
-  robot_dance: (i) => ({
-    yaw: q(S(i.t * 2), 0.5) * 0.4,
-    limbs: (r) => {
-      const a = q(S(i.t * 4), 0.5);
-      set(r.armL, -1.57, 0, -0.2 + a * 0.6);
-      set(r.armR, -1.57 * Math.abs(a), 0, 0.2);
-    },
-  }),
+  confetti: (i) => {
+    // P14.5: jumps for joy between the two confetti blasts (cannons in the rig); arms up.
+    const c = i.el ?? i.t;
+    return { y: Math.max(0, S(c * 5)) * 0.35, limbs: (r) => (set(r.armL, -2.9, 0, -0.3), set(r.armR, -2.9, 0, 0.3)) };
+  },
+  robot_dance: (i) => {
+    // P14.5: "the robot" — 8 key poses snapped on a 4 Hz beat (no easing between them), a tiny servo overshoot at
+    // each snap, stepping feet and a stiff quantized head/torso turn.
+    const c = i.el ?? i.t;
+    const beat = Math.floor(c * 4);
+    const p = ROBOT_POSES[((beat % 8) + 8) % 8];
+    const f = (c * 4) % 1;
+    const servo = f < 0.15 ? Math.sin((f / 0.15) * Math.PI) * 0.07 : 0;
+    return {
+      yaw: p[6],
+      pitch: servo * 0.4,
+      y: f < 0.12 ? 0.015 : 0,
+      limbs: (r) => {
+        set(r.armL, p[0] - servo, p[1], p[2]);
+        set(r.armR, p[3] - servo, p[4], p[5]);
+        set(r.legL, beat % 2 ? -0.28 : 0);
+        set(r.legR, beat % 2 ? 0 : -0.28);
+      },
+    };
+  },
   bow: (i) => ({
     pitch: Math.max(0, S(i.t * 2)) * 0.8,
     limbs: (r) => {
@@ -306,25 +351,54 @@ const VICTORY: Record<string, Style> = {
     },
   }),
   floating_throne: (i) => {
-    spark(i, 0.3, ['#b388ff', '#ffd23f'], 4, 0.25, 0.5);
+    // P14.5: summons the throne with raised arms while it builds itself (rig), sits down on it, and the throne
+    // rises with the seated winner and hovers. The rig uses the same throneLift(), so they stay together.
+    const c = i.el ?? i.t;
+    const summon = seg(c, 0, 0.3) * (1 - seg(c, 0.85, 1.0));
+    const sit = seg(c, 0.95, 1.35);
+    const s2 = sit * sit * (3 - 2 * sit);
     return {
-      y: 0.4 + S(i.t * 2) * 0.06,
+      y: 0.2 * s2 + throneLift(c),
+      pitch: -0.05 * s2,
       limbs: (r) => {
-        set(r.legL, -1.45);
-        set(r.legR, -1.45);
-        set(r.armL, -0.4, 0, -0.4);
-        set(r.armR, -0.4, 0, 0.4);
+        set(r.legL, -1.45 * s2);
+        set(r.legR, -1.45 * s2);
+        set(r.armL, -2.6 * summon - 0.45 * s2, 0, -0.5 * summon - 0.35 * s2);
+        set(r.armR, -2.6 * summon - 0.45 * s2, 0, 0.5 * summon + 0.35 * s2);
       },
     };
   },
   fireworks: (i) => {
-    spark(i, 2.6, i.t % 2 > 1 ? ['#ff4f6d', '#ffd23f'] : ['#3d8bff', '#b46bff'], 18, 0.6, 2.4);
-    return { limbs: (r) => (set(r.armL, -2.8, 0, -0.5), set(r.armR, -2.8, 0, 0.5)) };
+    // P14.5: points at the sky and cheers with a small hop at every burst (shells from the mortars in the rig).
+    const c = i.el ?? i.t;
+    const hop = [0.75, 1.3, 1.85, 2.4, 2.95, 3.5].reduce((m, at) => Math.max(m, Math.max(0, 1 - Math.abs(c - at) / 0.15)), 0);
+    return { pitch: -0.18, y: hop * 0.12, limbs: (r) => (set(r.armR, -2.7, 0, 0.35), set(r.armL, -2.0 - hop * 0.6, 0, -0.5)) };
   },
   backflip: (i) => {
-    const c = (i.t % 1.4) / 1.4;
-    const flip = c < 0.5 ? c / 0.5 : 0;
-    return { y: S(flip * Math.PI) * 0.7, pitch: -flip * Math.PI * 2, limbs: (r) => (set(r.legL, -flip * 1.2), set(r.legR, -flip * 1.2)) };
+    // P14.5: crouch → take-off → tucked flip around the body's centre (not the feet) → landing that absorbs the
+    // impact with arms forward for balance → arms-up pose. 2 flips per clip.
+    const c = (i.el ?? i.t) % 1.4;
+    const crouch = seg(c, 0, 0.22) * (1 - seg(c, 0.22, 0.3));
+    const fl = seg(c, 0.25, 0.85);
+    const flipping = c >= 0.25 && c < 0.85;
+    const land = seg(c, 0.85, 0.9) * (1 - seg(c, 0.95, 1.12));
+    const pose = seg(c, 1.0, 1.15);
+    const e = fl < 0.5 ? 2 * fl * fl : 1 - Math.pow(-2 * fl + 2, 2) / 2;
+    const th = flipping ? -e * Math.PI * 2 : 0.28 * (crouch + land);
+    const tuck = flipping ? Math.sin(fl * Math.PI) : 0;
+    return {
+      pitch: th,
+      // Rotates about the hips (pivot 0.7) instead of the feet; y is only the jump.
+      pivot: 0.7,
+      y: flipping ? Math.sin(fl * Math.PI) * 0.75 : -0.12 * (crouch + land),
+      limbs: (r) => {
+        set(r.legL, -1.3 * tuck - 0.45 * (crouch + land));
+        set(r.legR, -1.3 * tuck - 0.45 * (crouch + land));
+        const armX = flipping ? -2.6 + tuck * 0.8 : crouch > 0 ? 0.8 * crouch : land > 0 ? -1.3 * land : -2.8 * pose;
+        set(r.armL, armX, 0, -0.15 - 0.3 * pose);
+        set(r.armR, armX, 0, 0.15 + 0.3 * pose);
+      },
+    };
   },
   royal_salute: () => ({
     pitch: -0.05,
@@ -334,8 +408,9 @@ const VICTORY: Record<string, Style> = {
     },
   }),
   level_twenty: (i) => {
-    spark(i, 0.1, ['#fff3c4', '#ffd23f'], 8, 0.2, 0.4);
-    return { yaw: i.t * 2, limbs: (r) => (set(r.armL, -2.9, 0, -0.3), set(r.armR, -2.9, 0, 0.3)) };
+    // P14.5: turns slowly with both arms up while the gold "20" badge rises behind (rig) and rings climb.
+    const c = i.el ?? i.t;
+    return { yaw: Math.sin(c * 1.3) * 0.6, y: Math.abs(S(c * 3)) * 0.04, limbs: (r) => (set(r.armL, -2.9, 0, -0.3), set(r.armR, -2.9, 0, 0.3)) };
   },
 };
 

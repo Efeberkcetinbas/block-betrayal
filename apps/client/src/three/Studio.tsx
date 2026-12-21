@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { DEFAULT_LOADOUT, MAP_IDS, type Loadout } from '@bb/shared';
+import { DEFAULT_LOADOUT, MAP_IDS, victoryClipMs, type Loadout } from '@bb/shared';
 import { useUi } from '../store/ui';
 import { useProfile } from '../store/profile';
-import { animateLimbs, CharacterModel, type CharacterRefs, type Pose } from './Characters';
+import { animateLimbs, CharacterModel, pivotPitch, type CharacterRefs, type Pose } from './Characters';
 import { flashAura } from './handAura';
 import { Environment } from './Environment';
 import { legGaitFor, motionFor } from '../cosmetics/motion';
 import { gaitAmp, PoseBlend, strideRate } from './gait';
+import { VictoryRig } from './victoryRig';
 import { personalFx } from './effects/personal/runtime';
 import { PersonalEffects } from './effects/personal/PersonalEffects';
 import { PERSONAL_TRAILS, TRAIL_THEMES } from './effects/trails';
@@ -126,6 +127,8 @@ function StudioAvatar({ look }: { look: Loadout }) {
   const target = useRef<THREE.Group>(null);
   const tBody = useRef<THREE.Group>(null);
   const blend = useRef(new PoseBlend(0.18));
+  const rig = useMemo(() => new VictoryRig(), []);
+  useEffect(() => () => rig.dispose(), [rig]);
   const st = useRef({ stride: 0, started: performance.now(), nonce: -1, rot: useUi.getState().rot, fxFired: false, flashed: false, hitAt: 0, x: 0, tShow: 0 });
   useFrame((_, dtRaw) => {
     const dt = Math.min(dtRaw, 0.05);
@@ -196,8 +199,9 @@ function StudioAvatar({ look }: { look: Loadout }) {
       }
       case 'victory':
         pose = 'victory';
-        y = Math.max(0, Math.sin(t * 6)) * 0.12;
-        if (el > 3.2) ui.play('idle');
+        // The default cheer hops; styled victories move the body themselves. Full clip length, like the ceremony.
+        if (!look.victory || look.victory === 'victory.cheer') y = Math.max(0, Math.sin(t * 6)) * 0.12;
+        if (el > victoryClipMs(look.victory) / 1000 + 0.3) ui.play('idle');
         break;
       case 'emote':
         pose = 'dance';
@@ -233,15 +237,18 @@ function StudioAvatar({ look }: { look: Loadout }) {
     const styled = m.apply({ anim: ui.anim === 'trail' ? 'run' : ui.anim === 'elim' ? 'push' : ui.anim, t, stride: s.stride, amp, el, k, wx: 0, wz: 0 });
     body.current.position.set(styled.x ?? 0, y + (styled.y ?? 0), styled.z ?? 0);
     body.current.rotation.set(lean + (styled.pitch ?? 0), styled.yaw ?? 0, styled.roll ?? 0);
+    if (styled.pivot) pivotPitch(body.current, styled.pivot);
     body.current.visible = visible;
     animateLimbs(refs.current, s.stride, amp, t, pose, k);
     styled.limbs?.(refs.current);
     const r = refs.current;
     blend.current.apply([r.armL, r.armR, r.legL, r.legR, body.current], `${ui.anim}|${s.nonce}`, dt);
+    rig.update(ui.anim === 'victory' ? (look.victory ?? null) : null, el, r, body.current, { reduced: useSettings.getState().reducedMotion, flash: useSettings.getState().reducedFlashing ? 0.35 : 1 });
   });
   return (
     <group ref={outer}>
       <group ref={atk}>
+        <primitive object={rig.group} />
         <group ref={body}>
           <CharacterModel color={'#ff7a1a'} look={look} refs={refs} shadows auraKey="studio" />
         </group>

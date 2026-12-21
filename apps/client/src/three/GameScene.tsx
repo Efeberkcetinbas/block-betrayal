@@ -9,6 +9,7 @@ import { useGame } from '../store/game';
 import { graphics, useSettings, type Quality } from '../store/settings';
 import { useShallow } from 'zustand/react/shallow';
 import { currentCeremony } from '../game/ceremony';
+import { PROP_VICTORIES } from './victoryRig';
 import { ErrorBoundary } from '../ui/ErrorBoundary';
 import { reportError } from '../diag';
 import { useT } from '../i18n';
@@ -246,11 +247,14 @@ function CameraRig({ framing, autoRotate, game = false }: { framing: Framing; au
     const cerOn = !!cer?.active;
     c.autoRotate = autoRotate && !reducedMotion && !cerOn;
     const ease = cerOn && reducedMotion ? 1.6 : 4;
-    focus.current.set(fx, cerOn ? 0.85 : 0.5, fz);
+    focus.current.set(fx, cerOn ? 0.95 : 0.5, fz);
     const delta = focus.current.clone().sub(c.target).multiplyScalar(Math.min(1, dt * ease));
     c.target.add(delta);
     camera.position.add(delta);
-    const targetZoom = cerOn ? Math.min(view.height / 5.2, view.width / 3.4) : fit * userZoom.current * zoomMul;
+    // P14.5: closer ceremony framing (the winner ~40 % of the screen height, props still in frame) with a slow
+    // dolly-in over the clip; Reduced Motion keeps a fixed framing.
+    const dolly = cerOn && cer && !reducedMotion ? Math.min(1, cer.t / cer.ms) : 0;
+    const targetZoom = cerOn ? Math.min(view.height / 4.0, view.width / 3.0) * (1 + 0.07 * dolly) : fit * userZoom.current * zoomMul;
     cam.zoom += (targetZoom - cam.zoom) * Math.min(1, dt * (cerOn && reducedMotion ? 2 : 6));
     cam.updateProjectionMatrix();
     c.update();
@@ -315,7 +319,10 @@ function VictoryFx({ size }: { size: number }) {
       last.current = 0;
     }
     const reduced = useSettings.getState().reducedMotion;
-    const max = reduced ? 1 : 6;
+    // Victories with their own props (crown, throne, fireworks, cannons, trophy, badge) get one welcome burst so the
+    // generic confetti never drowns them (they used to look alike); the others keep the celebration bursts.
+    const own = PROP_VICTORIES.has(go.ceremony?.victory ?? '');
+    const max = reduced || own ? 1 : 6;
     const now = Date.now();
     if (count.current >= max || now - last.current < 700) return;
     const p = room.players.find((q) => q.id === go.winnerId)?.position;

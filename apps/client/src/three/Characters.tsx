@@ -13,6 +13,7 @@ import { pressFeedback } from '../game/showdownInput';
 import { personalFx } from './effects/personal/runtime';
 import { legGaitFor, motionFor } from '../cosmetics/motion';
 import { gaitAmp, PoseBlend, strideRate } from './gait';
+import { VictoryRig } from './victoryRig';
 import { NameTagDom } from './nameTag';
 import { COSTUMES } from '../cosmetics/costumes';
 import { avatarHook, flashAura, HandAura } from './handAura';
@@ -160,6 +161,12 @@ export function animateLimbs(r: CharacterRefs, stride: number, amp: number, t: n
 }
 
 const angleDiff = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
+/** Keeps the point `p` above the feet fixed while the body pitches (flips rotate about the hips, not the feet). */
+export function pivotPitch(body: THREE.Object3D, p: number) {
+  const th = body.rotation.x;
+  body.position.y += p - p * Math.cos(th);
+  body.position.z -= p * Math.sin(th);
+}
 
 /** Lab-only animation preview (the Polish Lab drives the local avatar without a server). */
 export const animPreview = { active: false, state: 'idle' as 'idle' | 'walk' | 'run' | 'sprint' | 'fall' };
@@ -211,6 +218,8 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
   const blob = useRef<THREE.Mesh>(null);
   const anim = useRef(freshAnim());
   const blend = useRef(new PoseBlend());
+  const rig = useMemo(() => new VictoryRig(), []);
+  useLayoutEffect(() => () => rig.dispose(), [rig]);
   // Per-match state is reset when a new match starts (the avatar stays mounted between matches).
   const seenMatch = useRef<number | null>(null);
   const seed = useMemo(() => Math.random() * 10, []);
@@ -517,7 +526,8 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
     if (body.current) {
       body.current.rotation.set((fallT >= 0 ? 0 : a.lean) + (styled.pitch ?? 0), styled.yaw ?? 0, (fallT >= 0 ? 0 : a.bank) + (styled.roll ?? 0));
       // The shove: the upper body lunges a few cm into the rival (inside the model; the position is the server's).
-      body.current.position.set(0, styled.y ?? 0, pose === 'push' && !reduced ? duelJab * 0.05 : 0);
+      body.current.position.set(styled.x ?? 0, styled.y ?? 0, (styled.z ?? 0) + (pose === 'push' && !reduced ? duelJab * 0.05 : 0));
+      if (styled.pivot) pivotPitch(body.current, styled.pivot);
     }
     // Sprint dust from the feet (local player only — others are invisible while moving).
     if (live && sprinting && a.speed > 2.5 && now - a.lastPuff > 90 && !reduced) {
@@ -542,12 +552,16 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
     g.visible = y > -14 && !goneEarly && !(a.fxOn && fallT >= 0);
     // Crowded brawls (5+): only my own name tag above the block — the HUD lists every fighter.
     const crowded = !!br && br.fighters.length > 4 && !isMe;
-    tagDom.tag.style.opacity = fallT > 0.25 || !g.visible || crowded ? '0' : String(showK);
+    // Ceremony: the banner names the winner; floating name tags would sit on the crown / props.
+    const ceremonyOn = room.phase === 'GAME_OVER' && !!room.gameOver?.ceremony && elapsed < room.gameOver.ceremony.ms;
+    tagDom.tag.style.opacity = fallT > 0.25 || !g.visible || crowded || ceremonyOn ? '0' : String(showK);
     animateLimbs(refs.current, a.stride, a.amp, t, emoting ? 'move' : pose, pose === 'fall' ? 1 : pose === 'push' ? duelJab : pose === 'move' ? a.brake : panicK);
     styled.limbs?.(refs.current);
     // Pose changes ease over ~0.16 s instead of snapping (fall starts faster so the drop still reads as sudden).
     const rr = refs.current;
     blend.current.apply([rr.armL, rr.armR, rr.legL, rr.legR, body.current], `${emoting ? 'emote' : pose}|${mAnim}`, dt, pose === 'fall' ? 0.1 : 0.16);
+    // Victory props (crown, throne, fireworks, cannons, trophy, badge) during the ceremony clip only.
+    rig.update(victory && cer && clipT >= 0 ? (look?.victory ?? null) : null, clipT, rr, body.current, { reduced, flash: useSettings.getState().reducedFlashing ? 0.35 : 1 });
   });
   // Name tag after the avatar has moved this frame (registered second → runs second).
   useFrame((state) => {
@@ -562,6 +576,7 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
         <CharacterModel color={player.color} look={look} refs={refs} shadows={shadows} auraKey={player.id} />
       </group>
       <object3D ref={tagAnchor} position={[0, 1.62, 0]} />
+      <primitive object={rig.group} />
     </group>
     </>
   );
