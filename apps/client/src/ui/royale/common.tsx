@@ -128,36 +128,67 @@ export function PreviewControls({ anims }: { anims: PreviewAnim[] }) {
         ))}
       </div>
       <div className="rot-row">
-        <button onClick={() => useUi.getState().rotate(-Math.PI / 4)} aria-label="rotate left">
+        <button onClick={() => useUi.getState().rotate(-Math.PI / 4)} aria-label="rotate left" title={t.dragHint}>
           ⟲
         </button>
-        <span>{t.dragHint}</span>
-        <button onClick={() => useUi.getState().rotate(Math.PI / 4)} aria-label="rotate right">
+        <button onClick={() => useUi.getState().zoomBy(1 / 1.18)} aria-label="zoom out" data-testid="preview-zoom-out">
+          －
+        </button>
+        <button onClick={() => useUi.getState().zoomBy(1.18)} aria-label="zoom in" data-testid="preview-zoom-in">
+          ＋
+        </button>
+        <button onClick={() => useUi.getState().rotate(Math.PI / 4)} aria-label="rotate right" title={t.dragHint}>
           ⟳
         </button>
       </div>
+      <span className="rot-hint">{t.dragHint}</span>
     </div>
   );
 }
 
-/** Transparent area over the 3D view: horizontal drag rotates the pedestal (mouse + touch). */
+/**
+ * Transparent area over the 3D view: horizontal drag rotates the pedestal (mouse + touch); the mouse wheel or a
+ * two-finger pinch zooms the preview (P14.7).
+ */
 export function DragRotate() {
   const last = useRef<number | null>(null);
+  const pts = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef<number | null>(null);
+  const spread = () => {
+    const [a, b] = [...pts.current.values()];
+    return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : null;
+  };
+  const end = (id: number) => {
+    pts.current.delete(id);
+    pinch.current = null;
+    last.current = null;
+  };
   return (
     <div
       className="drag-rotate"
       data-testid="drag-rotate"
+      onWheel={(e) => useUi.getState().zoomBy(Math.exp(-e.deltaY * 0.0012))}
       onPointerDown={(e) => {
-        last.current = e.clientX;
+        pts.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        last.current = pts.current.size === 1 ? e.clientX : null;
+        pinch.current = spread();
         (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
       }}
       onPointerMove={(e) => {
+        if (!pts.current.has(e.pointerId)) return;
+        pts.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (pts.current.size >= 2) {
+          const d = spread();
+          if (d && pinch.current) useUi.getState().zoomBy(d / pinch.current);
+          pinch.current = d;
+          return;
+        }
         if (last.current === null) return;
         useUi.getState().rotate((e.clientX - last.current) * 0.012);
         last.current = e.clientX;
       }}
-      onPointerUp={() => (last.current = null)}
-      onPointerCancel={() => (last.current = null)}
+      onPointerUp={(e) => end(e.pointerId)}
+      onPointerCancel={(e) => end(e.pointerId)}
     />
   );
 }

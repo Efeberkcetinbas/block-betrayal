@@ -84,7 +84,13 @@ function CameraRig({ framing, autoRotate, game = false }: { framing: Framing; au
     const w = bounds.maxX - bounds.minX + 1;
     const h = bounds.maxY - bounds.minY + 1;
     const span = Math.max(w, h) * 1.42 + 2.4;
-    return Math.max(14, Math.min(view.width / span, (view.height * 0.95) / span));
+    const old = Math.min(view.width / span, (view.height * 0.95) / span);
+    // P14.7: the board is seen at an angle, so its screen height is the diagonal × cos(elevation) plus the blocks
+    // and characters standing on it — the old square fit left a 7×7 board at about a quarter of a 16:9 screen.
+    // Worst-case diagonal (any camera azimuth); room left for the HUD at the top / sides.
+    const diag = Math.max(w, h) * 1.42;
+    const tight = Math.min((view.width * 0.86) / (diag + 1.6), (view.height * 0.8) / (diag * Math.cos(ELEVATION) + 2.6));
+    return Math.max(14, old, tight);
   }, [bounds, view.width, view.height]);
 
   useEffect(() => {
@@ -269,7 +275,8 @@ function CameraRig({ framing, autoRotate, game = false }: { framing: Framing; au
         camera.position.copy(c.target).add(off.setFromSpherical(sph));
       } else if (!crowdedRing) polarHome.current = null;
     }
-    focus.current.set(fx, cerOn ? 0.95 : crowdedRing ? 1.25 : brawlOn ? 0.85 : 0.5, fz);
+    // In a match the board sits a little low on screen: the top-centre timer and banners then rarely cover its far corner.
+    focus.current.set(fx, cerOn ? 0.95 : crowdedRing ? 1.25 : brawlOn ? 0.85 : game ? 0.85 : 0.5, fz);
     const delta = focus.current.clone().sub(c.target).multiplyScalar(Math.min(1, dt * ease));
     c.target.add(delta);
     camera.position.add(delta);

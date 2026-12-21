@@ -20,13 +20,16 @@ interface UiState {
   /** Pedestal rotation (radians), driven by drag / buttons. */
   rot: number;
   rotate(by: number): void;
+  /** Preview zoom (studio / shop / locker), 0.75 … 1.9; reset when the screen changes. */
+  zoom: number;
+  zoomBy(f: number): void;
   slot: Slot;
   setSlot(s: Slot): void;
 }
 
 export const useUi = create<UiState>((set) => ({
   screen: 'home',
-  go: (screen) => set({ screen, anim: 'idle' }),
+  go: (screen) => set({ screen, anim: 'idle', zoom: 1 }),
   preview: null,
   setPreview: (preview) => set({ preview }),
   anim: 'idle',
@@ -34,6 +37,8 @@ export const useUi = create<UiState>((set) => ({
   play: (anim) => set((s) => ({ anim, animNonce: s.animNonce + 1 })),
   rot: -0.35,
   rotate: (by) => set((s) => ({ rot: s.rot + by })),
+  zoom: 1,
+  zoomBy: (f) => set((s) => ({ zoom: Math.max(0.75, Math.min(1.9, s.zoom * f)) })),
   slot: 'costume',
   setSlot: (slot) => set({ slot }),
 }));

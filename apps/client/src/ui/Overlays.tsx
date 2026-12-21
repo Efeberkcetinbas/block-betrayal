@@ -40,7 +40,7 @@ function FinalSeconds() {
   const n = Math.ceil(remaining / 1000);
   if (n > 3 || n <= 0) return null;
   return (
-    <div className="center-overlay" style={{ placeItems: 'start center', paddingTop: '16vh' }}>
+    <div className="center-overlay" style={{ placeItems: 'start center', paddingTop: 'max(11vh, 66px)' }}>
       <div key={n} className="big-count small" data-testid="final-countdown">
         {n}
       </div>
@@ -50,7 +50,7 @@ function FinalSeconds() {
 
 function BigWord({ text, cls, testId }: { text: string; cls: string; testId: string }) {
   return (
-    <div className="center-overlay" style={{ placeItems: 'start center', paddingTop: '14vh' }}>
+    <div className="center-overlay" style={{ placeItems: 'start center', paddingTop: 'max(11vh, 66px)' }}>
       <div className={`big-count ${cls}`} data-testid={testId}>
         {text}
       </div>
@@ -87,7 +87,7 @@ export function Overlays() {
     <>
       {room.phase === 'COUNTDOWN' && <MatchCountdown />}
       {room.phase === 'ROLE_ASSIGNMENT' && (
-        <div className="center-overlay" style={{ placeItems: 'start center', paddingTop: '11vh' }}>
+        <div className="center-overlay" style={{ placeItems: 'start center', paddingTop: 'max(12vh, 66px)' }}>
           {room.suddenDeath && (
             <div className="sd-banner" data-testid="sd-banner">
               <h1>⚠ {t.suddenDeathTitle}</h1>

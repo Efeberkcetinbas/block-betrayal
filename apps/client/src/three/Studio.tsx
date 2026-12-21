@@ -28,11 +28,14 @@ const rimMat = new THREE.MeshBasicMaterial({ color: '#ffd23f', transparent: true
 export function framingFor(screen: string, w: number, h: number): { fx: number; fy: number; zoom: number } {
   const narrow = w <= 860 || h <= 560; // same breakpoints as the CSS (phones, also in landscape)
   if (screen === 'home' || screen === 'profile') {
-    if (narrow && w > h) return { fx: 0.8, fy: 0.55, zoom: Math.min(h / 4.6, w / 6) }; // phone landscape: beside the menu
+    if (narrow && w > h) return { fx: 0.83, fy: 0.55, zoom: Math.min(h / 4.4, w / 6.4) }; // phone landscape: beside the menu
     if (narrow) return { fx: 0.5, fy: 0.24, zoom: Math.min(h / 8.5, w / 3.4) };
-    if (screen === 'home') return { fx: 0.54, fy: 0.55, zoom: Math.min(h / 4.4, w / 5.2) };
+    if (screen === 'home') return { fx: 0.54, fy: 0.57, zoom: Math.min(h / 3.9, w / 4.7) }; // P14.7: bigger hero
     return { fx: 0.74, fy: 0.55, zoom: Math.min(h / 4.2, w / 5) };
   }
+  // P14.7: studio / shop / locker on phones — keep the avatar clear of the tabs, buttons and item panel.
+  if (narrow && w > h) return { fx: 0.26, fy: 0.5, zoom: Math.min(h / 3.3, w / 6.2) };
+  if (narrow) return { fx: 0.5, fy: 0.33, zoom: Math.min(h / 6.4, w / 2.9) };
   return { fx: 0.5, fy: 0.5, zoom: Math.min(h / 3.6, w / 2.6) };
 }
 
@@ -56,6 +59,7 @@ function StudioCamera() {
     cam.lookAt(0, 0.42, 0);
     const ui = useUi.getState();
     const f = framingFor(ui.screen, size.width, size.height);
+    if (ui.screen !== 'home' && ui.screen !== 'profile') f.zoom *= ui.zoom;
     // Kill Effect preview: a wider, higher view so the target's whole effect (UFO beams, portals…) fits.
     if (ui.anim === 'elim' && ui.screen !== 'home' && ui.screen !== 'profile') {
       f.zoom *= 0.7;

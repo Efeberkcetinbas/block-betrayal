@@ -87,6 +87,24 @@ export function GameOver() {
               </div>
             ))}
           </div>
+          <div>
+            <h3>{t.destroyerHistory}</h3>
+            <div className="hist">
+              {go.destroyerHistory.map((h) => {
+                const p = room.players.find((x) => x.id === h.playerId) ?? go.rankings.find((x) => x.playerId === h.playerId);
+                return (
+                  <div key={h.round} className="rank-row">
+                    <span className="place">{h.round}</span>
+                    <span className="chip" style={{ width: 14, height: 14, borderRadius: 4, background: p?.color ?? '#888', display: 'inline-block' }} />
+                    <span>💀 {h.name}</span>
+                    <span className="sm">
+                      {t.attacks[h.attackType]} · 🎯 {h.targets.map((c) => `(${c[0] + 1},${c[1] + 1})`).join(' ')} {h.autoTarget ? `· ${t.autoTarget}` : ''}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
           <div className="span2">
             <h3>{t.matchStats}</h3>
             <table className="stats" data-testid="match-stats">
@@ -119,26 +137,8 @@ export function GameOver() {
               </tbody>
             </table>
           </div>
-          <div>
-            <h3>{t.destroyerHistory}</h3>
-            <div className="hist">
-              {go.destroyerHistory.map((h) => {
-                const p = room.players.find((x) => x.id === h.playerId) ?? go.rankings.find((x) => x.playerId === h.playerId);
-                return (
-                  <div key={h.round} className="rank-row">
-                    <span className="place">{h.round}</span>
-                    <span className="chip" style={{ width: 14, height: 14, borderRadius: 4, background: p?.color ?? '#888', display: 'inline-block' }} />
-                    <span>💀 {h.name}</span>
-                    <span className="sm">
-                      {t.attacks[h.attackType]} · 🎯 {h.targets.map((c) => `(${c[0] + 1},${c[1] + 1})`).join(' ')} {h.autoTarget ? `· ${t.autoTarget}` : ''}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
         </div>
-        <div className="actions" style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 18, flexWrap: 'wrap' }}>
+        <div className="actions go-actions" style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 18, flexWrap: 'wrap' }}>
           {isHost ? (
             <>
               {waitMs <= 0 && <EmoteButton />}
