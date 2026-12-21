@@ -371,6 +371,26 @@ const key = (id: string | null | undefined) => (id ? id.slice(id.indexOf('.') + 
 const none: Style = () => ({});
 export const MOTION_TABLES = { walk: WALK, run: RUN, push: PUSH, victory: VICTORY, emote: EMOTE };
 
+/**
+ * How much of the base leg swing a walk / run style really uses (and its own phase multiplier), so the shared gait
+ * can pick a cadence where the planted foot keeps pace with the ground (P14.2). Styles not listed use the default
+ * legs (1). Moonwalk, penguin, ghost and cartoon slide / float / spin on purpose.
+ */
+export const LEG_GAIT: Record<string, { gain: number; phase?: number }> = {
+  'walk.zombie': { gain: 0.5 },
+  'walk.sneaky': { gain: 1.1, phase: 0.6 },
+  'walk.royal': { gain: 0.6 },
+  'walk.cowboy': { gain: 0.8 },
+  'walk.prancing': { gain: 0.55 },
+  'walk.military': { gain: 0.95 },
+  'walk.penguin': { gain: 0.25 },
+};
+export function legGaitFor(look: Loadout | null, running: boolean): { gain: number; phase: number } {
+  const id = running ? look?.run : look?.walk;
+  const g = id ? LEG_GAIT[id] : undefined;
+  return { gain: g?.gain ?? 1, phase: g?.phase ?? 1 };
+}
+
 /** The motion style of a look: picks the walk / run / push / victory / emote style by animation. */
 export function motionFor(look: Loadout | null): MotionStyle {
   const walk = WALK[key(look?.walk)] ?? none;

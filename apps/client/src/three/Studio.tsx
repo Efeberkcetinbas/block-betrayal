@@ -7,7 +7,8 @@ import { useProfile } from '../store/profile';
 import { animateLimbs, CharacterModel, type CharacterRefs, type Pose } from './Characters';
 import { flashAura } from './handAura';
 import { Environment } from './Environment';
-import { motionFor } from '../cosmetics/motion';
+import { legGaitFor, motionFor } from '../cosmetics/motion';
+import { gaitAmp, PoseBlend, strideRate } from './gait';
 import { personalFx } from './effects/personal/runtime';
 import { PersonalEffects } from './effects/personal/PersonalEffects';
 import { PERSONAL_TRAILS, TRAIL_THEMES } from './effects/trails';
@@ -124,6 +125,7 @@ function StudioAvatar({ look }: { look: Loadout }) {
   const body = useRef<THREE.Group>(null);
   const target = useRef<THREE.Group>(null);
   const tBody = useRef<THREE.Group>(null);
+  const blend = useRef(new PoseBlend(0.18));
   const st = useRef({ stride: 0, started: performance.now(), nonce: -1, rot: useUi.getState().rot, fxFired: false, flashed: false, hitAt: 0, x: 0, tShow: 0 });
   useFrame((_, dtRaw) => {
     const dt = Math.min(dtRaw, 0.05);
@@ -153,10 +155,12 @@ function StudioAvatar({ look }: { look: Loadout }) {
       case 'walk':
       case 'run':
       case 'sprint': {
-        const sp = ui.anim === 'walk' ? 9 : ui.anim === 'run' || ui.anim === 'trail' ? 13 : 16;
-        amp = ui.anim === 'walk' ? 0.55 : ui.anim === 'run' || ui.anim === 'trail' ? 0.8 : 1.05;
+        // Same gait as in a match (P14.2): walking / normal / sprint speeds of the default world → same cadence.
+        const v = ui.anim === 'walk' ? 1.6 : ui.anim === 'sprint' ? 4.05 : 2.7;
+        amp = gaitAmp(v, ui.anim === 'sprint');
         if (ui.anim === 'trail') emitPreviewTrail(look, s.rot, dt);
-        s.stride += dt * sp;
+        const lg = legGaitFor(look, ui.anim !== 'walk');
+        s.stride += dt * strideRate(v, amp, lg.gain, lg.phase);
         y = Math.abs(Math.sin(s.stride)) * 0.04 * amp;
         lean = ui.anim === 'sprint' ? 0.18 : ui.anim === 'run' ? 0.08 : 0;
         break;
@@ -232,6 +236,8 @@ function StudioAvatar({ look }: { look: Loadout }) {
     body.current.visible = visible;
     animateLimbs(refs.current, s.stride, amp, t, pose, k);
     styled.limbs?.(refs.current);
+    const r = refs.current;
+    blend.current.apply([r.armL, r.armR, r.legL, r.legR, body.current], `${ui.anim}|${s.nonce}`, dt);
   });
   return (
     <group ref={outer}>

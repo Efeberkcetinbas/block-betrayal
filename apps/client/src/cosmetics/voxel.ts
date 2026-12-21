@@ -58,6 +58,7 @@ export function stepCone(base: number, height: number, steps: number, x: number,
 
 /** Non-indexed copy for flat voxel shading; the indexed source is freed right away. */
 function flat(g: THREE.BufferGeometry) {
+  if (!g.index) return g;
   const out = g.toNonIndexed();
   g.dispose();
   return out;

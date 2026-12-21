@@ -11,7 +11,8 @@ import { cellToWorld, viewState } from './coords';
 import { effectRuntime } from './effects/DestructionEffects';
 import { pressFeedback } from '../game/showdownInput';
 import { personalFx } from './effects/personal/runtime';
-import { motionFor } from '../cosmetics/motion';
+import { legGaitFor, motionFor } from '../cosmetics/motion';
+import { gaitAmp, PoseBlend, strideRate } from './gait';
 import { NameTagDom } from './nameTag';
 import { COSTUMES } from '../cosmetics/costumes';
 import { avatarHook, flashAura, HandAura } from './handAura';
@@ -89,13 +90,13 @@ export function CharacterModel({ color, look, refs, shadows, auraKey }: { color:
   );
 }
 
-export type Pose = 'move' | 'freeze' | 'panic' | 'fall' | 'victory' | 'dance' | 'push';
+export type Pose = 'move' | 'freeze' | 'panic' | 'fall' | 'victory' | 'dance' | 'push' | 'teeter';
 
 /** Limbs from a stride phase. amp: 0 idle … 0.55 walk … 0.8 run … 1.05 sprint. */
 export function animateLimbs(r: CharacterRefs, stride: number, amp: number, t: number, pose: Pose, k = 0) {
   // Wings: gentle idle flap, faster when moving / falling (visual only).
   if (r.wingL || r.wingR) {
-    const f = pose === 'fall' || pose === 'panic' ? 16 : 3 + amp * 7;
+    const f = pose === 'fall' || pose === 'panic' || pose === 'teeter' ? 16 : 3 + amp * 7;
     const w = 0.35 + Math.sin(t * f) * (pose === 'fall' ? 0.5 : 0.12 + amp * 0.2);
     if (r.wingL) r.wingL.rotation.y = w;
     if (r.wingR) r.wingR.rotation.y = -w;
@@ -115,14 +116,27 @@ export function animateLimbs(r: CharacterRefs, stride: number, amp: number, t: n
     return;
   }
   if (pose === 'push') {
-    // Final Showdown: both arms forward on the opponent (k = press jab 0…1), braced legs that
-    // shuffle (foot drag) while the character is being moved.
+    // Final Showdown: both arms locked forward on the opponent (k = press jab 0…1: the shove extends them a little
+    // higher and alternates a hair so it reads as effort), a long braced back leg driving into the ground and a
+    // bent front leg; both shuffle (foot drag) while the character is being moved.
     const jab = k;
-    if (r.armL) r.armL.rotation.set(-1.42 - jab * 0.28, 0, -0.14);
-    if (r.armR) r.armR.rotation.set(-1.42 - jab * 0.28, 0, 0.14);
+    const alt = Math.sin(t * 9) * 0.05;
+    if (r.armL) r.armL.rotation.set(-1.5 - jab * 0.3 + alt, 0, -0.1 - jab * 0.06);
+    if (r.armR) r.armR.rotation.set(-1.5 - jab * 0.3 - alt, 0, 0.1 + jab * 0.06);
     const drag = Math.sin(stride) * amp;
-    if (r.legL) r.legL.rotation.x = 0.42 + drag;
-    if (r.legR) r.legR.rotation.x = -0.38 - drag;
+    if (r.legL) r.legL.rotation.set(0.62 + jab * 0.12 + drag, 0, -0.06);
+    if (r.legR) r.legR.rotation.set(-0.42 - drag, 0, 0.06);
+    return;
+  }
+  if (pose === 'teeter') {
+    // Pushed to the edge (k = 0…1 how close): the arms leave the opponent and windmill for balance, the back foot
+    // digs in at the rim, the front leg comes up.
+    const spin = t * 13;
+    const arm = 1 - k * 0.6;
+    if (r.armL) r.armL.rotation.set(-1.5 * arm + Math.sin(spin) * 1.3 * k, 0, -0.25 - 0.35 * k);
+    if (r.armR) r.armR.rotation.set(-1.5 * arm + Math.sin(spin + Math.PI) * 1.3 * k, 0, 0.25 + 0.35 * k);
+    if (r.legL) r.legL.rotation.set(0.55 + Math.sin(t * 20) * 0.08 * k, 0, -0.08);
+    if (r.legR) r.legR.rotation.set(-0.4 - 0.45 * k + Math.sin(t * 9) * 0.15 * k, 0, 0.1);
     return;
   }
   if (pose === 'panic' || pose === 'fall') {
@@ -135,12 +149,14 @@ export function animateLimbs(r: CharacterRefs, stride: number, amp: number, t: n
     if (r.legR) r.legR.rotation.x = pose === 'fall' ? -0.3 - flail : -flail * 0.5;
     return;
   }
-  // move / freeze: arms counter-swing, a touch more at sprint (knee drive).
-  const armAmp = amp > 0.9 ? 1.15 : 0.9;
-  if (r.legL) r.legL.rotation.x = swing;
-  if (r.legR) r.legR.rotation.x = -swing;
-  if (r.armL) r.armL.rotation.set(-swing * armAmp + breath, 0, -0.06);
-  if (r.armR) r.armR.rotation.set(swing * armAmp - breath, 0, 0.06);
+  // move / freeze: arms counter-swing, pumped harder at sprint (knee drive). k = braking 0…1: a hard stop plants
+  // the front foot forward, the back leg trails and the arms come forward for balance.
+  const armAmp = amp > 0.9 ? 1.2 : 0.9;
+  const brake = pose === 'move' ? k : 0;
+  if (r.legL) r.legL.rotation.set(swing * (1 - brake) - 0.5 * brake, 0, 0);
+  if (r.legR) r.legR.rotation.set(-swing * (1 - brake) + 0.3 * brake, 0, 0);
+  if (r.armL) r.armL.rotation.set((-swing * armAmp + breath) * (1 - brake) - 0.7 * brake, 0, -0.06 - 0.2 * brake);
+  if (r.armR) r.armR.rotation.set((swing * armAmp - breath) * (1 - brake) - 0.7 * brake, 0, 0.06 + 0.2 * brake);
 }
 
 const angleDiff = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
@@ -178,7 +194,7 @@ export function killEventFor(room: PublicRoomState, playerId: string, brawl?: Br
   return null;
 }
 
-const freshAnim = () => ({ facing: 0, turnVel: 0, stride: 0, amp: 0, speed: 0, lean: 0, bank: 0, lastSpeed: 0, fallStart: 0, lastPuff: 0, revealedRound: -1, frozenStride: 0, duelKey: '', dx: 0, dy: 0, presses: 0, jabAt: 0, panicAt: 0, vs: 1, fxKey: '', fxOn: false });
+const freshAnim = () => ({ facing: 0, turnVel: 0, stride: 0, amp: 0, speed: 0, lean: 0, leanVel: 0, burst: 0, brake: 0, wasSprint: false, bank: 0, lastSpeed: 0, fallStart: 0, lastPuff: 0, revealedRound: -1, frozenStride: 0, duelKey: '', dx: 0, dy: 0, presses: 0, jabAt: 0, panicAt: 0, vs: 1, fxKey: '', fxOn: false });
 
 export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPlayer; size: number; isMe: boolean; shadows: boolean }) {
   const refs = useRef<CharacterRefs>(emptyRefs());
@@ -194,6 +210,7 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
   useLayoutEffect(() => tagDom.set({ name: player.name, isBot: player.isBot, isMe, connected: player.connected, color: player.color }), [tagDom, player.name, player.isBot, isMe, player.connected, player.color]);
   const blob = useRef<THREE.Mesh>(null);
   const anim = useRef(freshAnim());
+  const blend = useRef(new PoseBlend());
   // Per-match state is reset when a new match starts (the avatar stays mounted between matches).
   const seenMatch = useRef<number | null>(null);
   const seed = useMemo(() => Math.random() * 10, []);
@@ -284,6 +301,7 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
     const dd = br?.stage === 'duel' && br.duel && (br.duel.a === player.id || br.duel.b === player.id) ? br.duel : null;
     const duellist = !!br;
     let duelJab = 0;
+    let pushAgainst = 0;
     let duelFace: number | null = null;
     let duelDrag = 0;
     let dragX = 1;
@@ -341,16 +359,15 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
         fallT = Math.max(0, lost - 0.12);
       } else if (room.phase !== 'FINAL_RESULT') {
         pose = room.phase === 'FINAL_DUEL' || elapsed > 1500 ? 'push' : 'move';
+        pushAgainst = Math.max(0, against);
         if (room.phase === 'FINAL_DUEL' && against > 0.62) {
-          // Panic near the edge: wobble + the occasional flail.
+          // Teetering at the edge: wobble, arms windmill, leaning back over the rim (more the closer it gets).
           if (!reduced) {
             px += Math.sin(t * 38) * 0.01 * against * Math.abs(outY || 1);
             py += Math.sin(t * 38) * 0.01 * against * Math.abs(outX);
           }
-          if (Math.sin(t * 6) > 0.4) {
-            pose = 'panic';
-            panicK = 0.5;
-          }
+          pose = 'teeter';
+          panicK = Math.min(1, (against - 0.62) / 0.33);
         }
       }
       const outward = dragX * outX + dragZ * outY > 0;
@@ -394,16 +411,28 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
     a.vs += (vsTarget - a.vs) * Math.min(1, dt * 4);
     if (victory) pose = 'victory';
 
-    // Gait: separate acceleration / deceleration smoothing so starts are snappy and stops are soft.
+    // Gait (P14.2): separate acceleration / deceleration smoothing so starts are snappy and stops are soft; the leg
+    // cadence follows the ground speed so the planted foot keeps pace with the ground (no foot sliding).
     const speed = Math.hypot(vx, vy);
     const rate = speed > a.speed ? 14 : 8;
+    const prevSpeed = a.speed;
     a.speed += (speed - a.speed) * Math.min(1, dt * rate);
-    const targetAmp = a.speed < 0.15 ? 0 : sprinting ? 1.05 : a.speed > 2.2 ? 0.8 : 0.55;
+    const targetAmp = gaitAmp(a.speed, sprinting);
     a.amp += (targetAmp - a.amp) * Math.min(1, dt * (targetAmp > a.amp ? 12 : 7));
+    // Sprint start: a short forward burst; hard stop from a run: brake stance (front foot planted, arms forward).
+    if (sprinting && !a.wasSprint && a.speed > 1) a.burst = 1;
+    a.wasSprint = sprinting;
+    a.burst = Math.max(0, a.burst - dt * 3.2);
+    const decel = (prevSpeed - a.speed) / Math.max(dt, 1e-3);
+    const braking = pose === 'move' && speed < 0.1 && prevSpeed > 1.6 && decel > 6;
+    a.brake = braking ? Math.min(1, a.brake + dt * 10) : Math.max(0, a.brake - dt * 4);
     if (pose === 'freeze') {
       // Freeze: hold the mid-step pose instead of snapping to idle.
       a.amp *= Math.max(0, 1 - dt * 3);
-    } else a.stride += dt * (4 + a.speed * 3.4);
+    } else {
+      const lg = legGaitFor(look, a.amp > 0.9);
+      a.stride += dt * (a.speed > 0.05 ? strideRate(a.speed, Math.max(a.amp, targetAmp), lg.gain, lg.phase) : 0);
+    }
     // Natural turning: a damped spring toward the movement direction (no instant snaps).
     if (duelFace !== null && !victory) {
       a.facing += angleDiff(a.facing, duelFace) * Math.min(1, dt * 10);
@@ -418,8 +447,20 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
     // Lean: forward with speed + acceleration, bank into turns.
     const accel = (a.speed - a.lastSpeed) / Math.max(dt, 1e-3);
     a.lastSpeed = a.speed;
-    const leanTarget = pose === 'push' ? 0.1 + duelJab * 0.1 : pose === 'move' ? (sprinting ? 0.3 : 0.12) * Math.min(1, a.speed / 2.6) + THREE.MathUtils.clamp(accel * 0.012, -0.08, 0.1) : 0;
-    a.lean += (leanTarget - a.lean) * Math.min(1, dt * 8);
+    // Push: lean hard into the rival (more on each shove, more when being driven back); teeter: thrown back over the
+    // rim. Move: forward with speed + acceleration, a burst at the sprint start, back on a hard stop.
+    const leanTarget =
+      pose === 'push'
+        ? 0.2 + duelJab * 0.12 + pushAgainst * 0.1
+        : pose === 'teeter'
+          ? 0.12 - panicK * 0.32 + (reduced ? 0 : Math.sin(t * 8) * 0.07 * panicK)
+          : pose === 'move'
+            ? (sprinting ? 0.32 : 0.12) * Math.min(1, a.speed / 2.6) + THREE.MathUtils.clamp(accel * 0.012, -0.1, 0.1) + a.burst * 0.14 - a.brake * 0.16
+            : 0;
+    // A light spring instead of plain smoothing: the body overshoots a touch and settles (felt starts / stops).
+    a.leanVel += ((leanTarget - a.lean) * 140 - a.leanVel * 17) * dt;
+    a.lean += a.leanVel * dt;
+    if (Math.abs(a.lean) > 0.8) (a.lean = Math.sign(a.lean) * 0.8), (a.leanVel = 0);
     a.bank += (THREE.MathUtils.clamp(-a.turnVel * 0.025, -0.18, 0.18) * Math.min(1, a.speed / 2) - a.bank) * Math.min(1, dt * 8);
 
     const [wx, , wz] = cellToWorld([px, py], size);
@@ -470,11 +511,13 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
     // Cosmetic motion style (walk / run / push / victory / emote): visual pose offsets only.
     // No emotes over the ceremony (the server refuses them then, this also covers stale ones).
     const emoting = !!emoteAt && now - emoteAt < 3000 && (room.phase === 'LOBBY' || (room.phase === 'GAME_OVER' && !(room.gameOver?.ceremony && elapsed < room.gameOver.ceremony.ms)));
-    const mAnim = emoting ? 'emote' : victory ? 'victory' : pose === 'push' ? 'push' : pose !== 'move' ? 'idle' : a.amp > 0.9 ? 'run' : a.amp > 0.05 ? 'walk' : 'idle';
+    // Costume idles / walk styles only while really standing or moving (never over panic, teeter, freeze, brake).
+    const mAnim = emoting ? 'emote' : victory ? 'victory' : pose === 'push' ? 'push' : pose !== 'move' || a.brake > 0.05 ? 'elim' : a.amp > 0.9 ? 'run' : a.amp > 0.05 ? 'walk' : 'idle';
     const styled = fallT >= 0 ? {} : motionFor(look).apply({ anim: mAnim, t: victory && cer ? clipT : t, stride: a.stride, amp: a.amp, el: emoting ? (now - emoteAt) / 1000 : victory && cer ? clipT : elapsed / 1000, k: duelJab, wx, wz });
     if (body.current) {
       body.current.rotation.set((fallT >= 0 ? 0 : a.lean) + (styled.pitch ?? 0), styled.yaw ?? 0, (fallT >= 0 ? 0 : a.bank) + (styled.roll ?? 0));
-      body.current.position.set(0, styled.y ?? 0, 0);
+      // The shove: the upper body lunges a few cm into the rival (inside the model; the position is the server's).
+      body.current.position.set(0, styled.y ?? 0, pose === 'push' && !reduced ? duelJab * 0.05 : 0);
     }
     // Sprint dust from the feet (local player only — others are invisible while moving).
     if (live && sprinting && a.speed > 2.5 && now - a.lastPuff > 90 && !reduced) {
@@ -500,8 +543,11 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
     // Crowded brawls (5+): only my own name tag above the block — the HUD lists every fighter.
     const crowded = !!br && br.fighters.length > 4 && !isMe;
     tagDom.tag.style.opacity = fallT > 0.25 || !g.visible || crowded ? '0' : String(showK);
-    animateLimbs(refs.current, a.stride, a.amp, t, emoting ? 'move' : pose, pose === 'fall' ? 1 : pose === 'push' ? duelJab : panicK);
+    animateLimbs(refs.current, a.stride, a.amp, t, emoting ? 'move' : pose, pose === 'fall' ? 1 : pose === 'push' ? duelJab : pose === 'move' ? a.brake : panicK);
     styled.limbs?.(refs.current);
+    // Pose changes ease over ~0.16 s instead of snapping (fall starts faster so the drop still reads as sudden).
+    const rr = refs.current;
+    blend.current.apply([rr.armL, rr.armR, rr.legL, rr.legR, body.current], `${emoting ? 'emote' : pose}|${mAnim}`, dt, pose === 'fall' ? 0.1 : 0.16);
   });
   // Name tag after the avatar has moved this frame (registered second → runs second).
   useFrame((state) => {
@@ -527,7 +573,8 @@ export function IdleCharacter({ color, look, position, dance = false, shadows, e
   const g = useRef<THREE.Group>(null);
   const body = useRef<THREE.Group>(null);
   const seed = useMemo(() => Math.random() * 100, []);
-  useFrame(() => {
+  const blend = useRef(new PoseBlend(0.2));
+  useFrame((_, dtRaw) => {
     const t = Date.now() / 1000 + seed;
     if (!g.current) return;
     const emoting = emoteAt > 0 && Date.now() - emoteAt < 3000;
@@ -541,6 +588,8 @@ export function IdleCharacter({ color, look, position, dance = false, shadows, e
       body.current.rotation.set(st.pitch ?? 0, st.yaw ?? 0, st.roll ?? 0);
     }
     st.limbs?.(refs.current);
+    const r = refs.current;
+    blend.current.apply([r.armL, r.armR, r.legL, r.legR, body.current], emoting ? 'emote' : 'idle', Math.min(dtRaw, 0.05));
   });
   return (
     <group ref={g}>
