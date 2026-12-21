@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { brawlVisualScale, CEREMONY, DEFAULT_KILL_FX, type BrawlState, type KillEvent, type Loadout, type PublicPlayer, type PublicRoomState } from '@bb/shared';
+import { brawlVisualScale, CEREMONY, DEFAULT_KILL_FX, edgeDistance, type BrawlState, type KillEvent, type Loadout, type PublicPlayer, type PublicRoomState } from '@bb/shared';
 import { avatarGeometry, lookFromIds, releaseAvatar, retainAvatar } from '../cosmetics/avatar';
 import { movement } from '../game/movement';
 import { serverNow, useGame } from '../store/game';
@@ -29,6 +29,19 @@ const torsoMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness:
 /** Blob contact shadow when real shadows are off (Low/Medium): keeps characters grounded. */
 const blobGeo = new THREE.CircleGeometry(0.32, 20).rotateX(-Math.PI / 2);
 const blobMat = new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.28, depthWrite: false });
+/** P14.6 brawl markers: edge danger bar (on the block rim) and my own fighter's ring. */
+const edgeBarGeo = new THREE.PlaneGeometry(0.34, 0.07).rotateX(-Math.PI / 2);
+const meRingGeo = new THREE.RingGeometry(0.25, 0.32, 28).rotateX(-Math.PI / 2);
+const EDGE_SAFE = new THREE.Color('#ffd23f');
+const EDGE_DANGER = new THREE.Color('#ff1f3d');
+/** Visual ring for crowded ring brawls (see PlayerAvatar); falls back to the server position for 2–4 fighters. */
+export function brawlRingVisual(cell: readonly [number, number], angle: number, progress: number, n: number, px: number, py: number): [number, number] {
+  if (n < 5) return [px, py];
+  const rv = n >= 7 ? 0.35 : 0.33;
+  const p = Math.min(progress, 1.15);
+  const r = rv + p * (edgeDistance(angle) + 0.08 - rv); // 0.08 = the shared OVERHANG past the edge
+  return [cell[0] + Math.cos(angle) * r, cell[1] + Math.sin(angle) * r];
+}
 
 export interface CharacterRefs {
   torso: THREE.Mesh | null;
@@ -219,6 +232,12 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
   const anim = useRef(freshAnim());
   const blend = useRef(new PoseBlend());
   const rig = useMemo(() => new VictoryRig(), []);
+  const edgeBar = useRef<THREE.Mesh>(null);
+  const meRing = useRef<THREE.Mesh>(null);
+  const edgeMat = useMemo(() => new THREE.MeshBasicMaterial({ color: '#ffd23f', transparent: true, opacity: 0, depthWrite: false, toneMapped: false }), []);
+  const ringMat = useMemo(() => new THREE.MeshBasicMaterial({ color: player.color, transparent: true, opacity: 0.9, depthWrite: false, toneMapped: false }), [player.color]);
+  useLayoutEffect(() => () => edgeMat.dispose(), [edgeMat]);
+  useLayoutEffect(() => () => ringMat.dispose(), [ringMat]);
   useLayoutEffect(() => () => rig.dispose(), [rig]);
   // Per-match state is reset when a new match starts (the avatar stays mounted between matches).
   const seenMatch = useRef<number | null>(null);
@@ -311,11 +330,17 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
     const duellist = !!br;
     let duelJab = 0;
     let pushAgainst = 0;
+    let edgeShown = false;
+    if (meRing.current) meRing.current.visible = false;
     let duelFace: number | null = null;
     let duelDrag = 0;
     let dragX = 1;
     let dragZ = 0;
     if (br && bf) {
+      // P14.6 crowded ring brawls (5+): the fighters stand on a slightly larger visual ring so they do not pile up in
+      // the middle (presentation only — the server positions and hitboxes are untouched); at progress 1 the visual
+      // position is exactly the server's edge position, so how close someone is to the edge reads the same.
+      if (br.stage !== 'duel' && !bf.out) [px, py] = brawlRingVisual(br.cell, bf.angle, bf.progress, br.fighters.length, px, py);
       if (a.duelKey !== br.id) {
         a.duelKey = br.id;
         a.dx = px;
@@ -361,6 +386,22 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
         against = bf.progress;
       }
       const lost = bf.out ? (serverNow() - bf.out.at) / 1000 : room.phase === 'FINAL_RESULT' && br.result?.winnerId && br.result.winnerId !== player.id ? elapsed / 1000 : -1;
+      // Edge danger marker: a bar on the block's rim behind each fighter, yellow → red and pulsing as they are pushed
+      // toward it (everyone sees everyone's danger; it only shows public brawl state).
+      if (edgeBar.current && lost < 0 && room.phase !== 'FINAL_RESULT') {
+        const ang = Math.atan2(outY, outX);
+        const d = edgeDistance(ang) - 0.035;
+        const [cx, , cz] = cellToWorld(br.cell, size);
+        const danger = Math.max(0, Math.min(1, against));
+        edgeBar.current.visible = true;
+        edgeBar.current.position.set(cx + outX * d, 0.018, cz + outY * d);
+        edgeBar.current.rotation.set(0, -(ang + Math.PI / 2), 0);
+        edgeBar.current.scale.set(br.stage === 'duel' ? 1.6 : 1, 1, 1 + danger * 0.6);
+        edgeMat.color.copy(EDGE_SAFE).lerp(EDGE_DANGER, danger);
+        edgeMat.opacity = (0.22 + 0.7 * danger) * (danger > 0.7 && !reduced ? 0.75 + 0.25 * Math.sin(t * 14) : 1);
+        edgeShown = true;
+      }
+      if (meRing.current) meRing.current.visible = isMe && lost < 0;
       if (lost >= 0) {
         // Out: shoved past the edge (comic stumble), then falls into the void.
         px += outX * Math.min(0.45, lost * 1.6);
@@ -386,6 +427,7 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
         effectRuntime.manager?.puff(fx, fz, '#cbbfae', 2);
       }
     }
+    if (edgeBar.current && !edgeShown) edgeBar.current.visible = false;
     // Personal elimination effect: only for SERVER-CONFIRMED eliminations (attack break, reveal of a fall,
     // brawl / showdown out) — never for my own local prediction during the secret movement. The effect draws
     // its own copy of the character; the normal avatar is hidden while it plays. Budget full → classic fall.
@@ -458,11 +500,13 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
     a.lastSpeed = a.speed;
     // Push: lean hard into the rival (more on each shove, more when being driven back); teeter: thrown back over the
     // rim. Move: forward with speed + acceleration, a burst at the sprint start, back on a hard stop.
+    // Crowded ring brawls (5+): much less lean so the heads do not meet in the middle of the block.
+    const crowdLean = br && br.stage !== 'duel' && br.fighters.length >= 5 ? 0.3 : 1;
     const leanTarget =
       pose === 'push'
-        ? 0.2 + duelJab * 0.12 + pushAgainst * 0.1
+        ? (0.2 + duelJab * 0.12 + pushAgainst * 0.1) * crowdLean
         : pose === 'teeter'
-          ? 0.12 - panicK * 0.32 + (reduced ? 0 : Math.sin(t * 8) * 0.07 * panicK)
+          ? (0.12 - panicK * 0.32 + (reduced ? 0 : Math.sin(t * 8) * 0.07 * panicK)) * crowdLean
           : pose === 'move'
             ? (sprinting ? 0.32 : 0.12) * Math.min(1, a.speed / 2.6) + THREE.MathUtils.clamp(accel * 0.012, -0.1, 0.1) + a.burst * 0.14 - a.brake * 0.16
             : 0;
@@ -526,7 +570,7 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
     if (body.current) {
       body.current.rotation.set((fallT >= 0 ? 0 : a.lean) + (styled.pitch ?? 0), styled.yaw ?? 0, (fallT >= 0 ? 0 : a.bank) + (styled.roll ?? 0));
       // The shove: the upper body lunges a few cm into the rival (inside the model; the position is the server's).
-      body.current.position.set(styled.x ?? 0, styled.y ?? 0, (styled.z ?? 0) + (pose === 'push' && !reduced ? duelJab * 0.05 : 0));
+      body.current.position.set(styled.x ?? 0, styled.y ?? 0, (styled.z ?? 0) + (pose === 'push' && !reduced ? duelJab * 0.05 * crowdLean : 0));
       if (styled.pivot) pivotPitch(body.current, styled.pivot);
     }
     // Sprint dust from the feet (local player only — others are invisible while moving).
@@ -571,7 +615,9 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
   return (
     <>
     <mesh ref={blob} geometry={blobGeo} material={blobMat} renderOrder={1} />
+    <mesh ref={edgeBar} geometry={edgeBarGeo} material={edgeMat} visible={false} renderOrder={2} />
     <group ref={group}>
+      <mesh ref={meRing} geometry={meRingGeo} material={ringMat} position={[0, 0.02, 0]} visible={false} renderOrder={2} />
       <group ref={body}>
         <CharacterModel color={player.color} look={look} refs={refs} shadows={shadows} auraKey={player.id} />
       </group>

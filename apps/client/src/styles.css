@@ -529,7 +529,7 @@ input, select { user-select: text; -webkit-user-select: text; }
 .sd-prompt.spec { color: var(--muted); font-size: 13px; }
 .push-btn { position: absolute; left: 50%; bottom: calc(18px + var(--safe-b)); transform: translateX(-50%); width: min(46vw, 230px); height: min(46vw, 130px); border-radius: 28px; border: 0; pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; font: 900 34px var(--font); letter-spacing: 0.1em; color: #2a1400; background: linear-gradient(180deg, #ffd23f, #ff7a1a); box-shadow: 0 8px 0 rgba(0, 0, 0, 0.45), 0 0 34px rgba(255, 162, 77, 0.7); }
 .push-btn.hit { transform: translateX(-50%) translateY(5px) scale(0.97); box-shadow: 0 3px 0 rgba(0, 0, 0, 0.45), 0 0 44px rgba(255, 210, 63, 0.95); }
-.sd-result { position: absolute; top: 30%; left: 50%; transform: translateX(-50%); text-align: center; width: min(92vw, 720px); animation: slam 0.5s cubic-bezier(0.2, 1.6, 0.4, 1); }
+.sd-result { position: absolute; top: auto; bottom: max(13%, 64px); left: 50%; transform: translateX(-50%); text-align: center; width: min(92vw, 720px); animation: slam 0.5s cubic-bezier(0.2, 1.6, 0.4, 1); }
 .sd-result h1 { margin: 0; font-size: clamp(30px, 6vw, 60px); font-weight: 900; color: #fff3b0; text-shadow: 0 6px 0 #6a3a00, 0 0 40px rgba(255, 210, 63, 0.8); }
 .sd-result p { margin: 6px 0 0; font-weight: 800; font-size: 16px; text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8); }
 .sd-result .other h2 { margin: 10px 0 0; font-size: clamp(18px, 3.4vw, 28px); font-weight: 900; color: #ffe8a8; text-shadow: 0 3px 0 #6a3a00; }
@@ -548,6 +548,11 @@ input, select { user-select: text; -webkit-user-select: text; }
 .br-row.edge .nm { animation: pulse 0.35s ease-in-out infinite alternate; }
 .br-row.tb { outline: 1px dashed #ffd23f; border-radius: 6px; }
 .br-row.out { opacity: 0.45; text-decoration: line-through; }
+/* P14.6: 7–10 fighters — compact two-column list so the panel never covers the block */
+.br-list.many { display: grid; grid-template-columns: 1fr 1fr; column-gap: 14px; row-gap: 2px; }
+.br-list.many .br-row { grid-template-columns: minmax(44px, 1fr) minmax(50px, 1.4fr) 34px; gap: 5px; font-size: 11px; }
+.br-list.many .br-row .bar { height: 7px; }
+.br-list.many .br-row.out .cnt { font-size: 9px; }
 .br-row.out .cnt { font-size: 10px; font-weight: 700; text-decoration: none; white-space: nowrap; }
 .br-next { font-size: 12px; font-weight: 800; color: #ffe2c4; letter-spacing: 0.06em; }
 .br-next b { color: var(--red); font-size: 15px; }

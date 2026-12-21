@@ -76,6 +76,8 @@ function CameraRig({ framing, autoRotate, game = false }: { framing: Framing; au
   const intro = useRef({ key: '', applied: 0 });
   /** Final Showdown: turn once so the duel axis (world x) runs left-right on screen. */
   const duelTurn = useRef('');
+  /** Elevation to return to after a crowded brawl's top-down view (null = not overridden). */
+  const polarHome = useRef<number | null>(null);
   const { bounds, size } = framing;
 
   const fit = useMemo(() => {
@@ -213,6 +215,9 @@ function CameraRig({ framing, autoRotate, game = false }: { framing: Framing; au
         fx = sx;
         fz = sz;
         if (cinematicOk && cells.length === 1) zoomMul *= room.phase === 'FINAL_COUNTDOWN' ? 0.9 + 0.15 * Math.min(1, elapsed / 3) : 1.05;
+        // P14.6: a crowded ring (5+) is framed closer (with the top-down view below) so every fighter is readable.
+        const one = mine ?? (room.brawls.length === 1 ? room.brawls[0] : undefined);
+        if (cells.length === 1 && one && one.stage !== 'duel' && one.fighters.filter((f) => !f.out).length >= 5) zoomMul *= 1.45;
       }
       // Winner focus at the end (static framing when Reduced Motion is on).
       if (room.phase === 'GAME_OVER' && room.gameOver?.winnerId) {
@@ -247,7 +252,24 @@ function CameraRig({ framing, autoRotate, game = false }: { framing: Framing; au
     const cerOn = !!cer?.active;
     c.autoRotate = autoRotate && !reducedMotion && !cerOn;
     const ease = cerOn && reducedMotion ? 1.6 : 4;
-    focus.current.set(fx, cerOn ? 0.95 : 0.5, fz);
+    // Brawls: look a little higher so the block sits below the brawl panel at the top of the screen.
+    const brawlOn = game && !!room?.brawls.length && (room.phase === 'FINAL_COUNTDOWN' || room.phase === 'FINAL_DUEL' || room.phase === 'FINAL_RESULT');
+    // P14.6: a crowded ring brawl (5+ on one block) is seen from higher up so the ring reads as a circle and the
+    // fighters do not hide behind each other; the usual elevation comes back afterwards. Reduced Motion: no move.
+    const myB = brawlOn ? (room!.brawls.find((b) => b.fighters.some((f) => f.id === st.playerId)) ?? (room!.brawls.length === 1 ? room!.brawls[0] : undefined)) : undefined;
+    const crowdedRing = !!myB && myB.stage !== 'duel' && myB.fighters.filter((f) => !f.out).length >= 5;
+    const wantPolar = crowdedRing && !reducedMotion ? 0.55 : polarHome.current;
+    if (wantPolar !== null) {
+      const off = camera.position.clone().sub(c.target);
+      const sph = new THREE.Spherical().setFromVector3(off);
+      if (crowdedRing && polarHome.current === null) polarHome.current = sph.phi;
+      const d = wantPolar - sph.phi;
+      if (Math.abs(d) > 0.002) {
+        sph.phi += d * Math.min(1, dt * 3);
+        camera.position.copy(c.target).add(off.setFromSpherical(sph));
+      } else if (!crowdedRing) polarHome.current = null;
+    }
+    focus.current.set(fx, cerOn ? 0.95 : crowdedRing ? 1.25 : brawlOn ? 0.85 : 0.5, fz);
     const delta = focus.current.clone().sub(c.target).multiplyScalar(Math.min(1, dt * ease));
     c.target.add(delta);
     camera.position.add(delta);

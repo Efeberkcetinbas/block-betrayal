@@ -153,7 +153,7 @@ export function ShowdownHUD() {
           {duel ? (
             <DuelRow sd={sd} a={pl(duel.a)} b={pl(duel.b)} me={playerId} pushes={t.pushes} />
           ) : (
-            <div className="br-list" data-testid="brawl-list">
+            <div className={`br-list${sd.fighters.length >= 7 ? ' many' : ''}`} data-testid="brawl-list">
               {[...sd.fighters]
                 .sort((x, y) => (x.out ? 1 : 0) - (y.out ? 1 : 0) || y.presses - x.presses)
                 .map((f) => {
