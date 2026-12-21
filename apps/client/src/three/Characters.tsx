@@ -66,7 +66,9 @@ export function CharacterModel({ color, look, refs, shadows, auraKey }: { color:
     return () => releaseAvatar(geo.key);
   }, [geo.key]);
   const aura = look?.costume ? COSTUMES[look.costume.slice(look.costume.indexOf('.') + 1)]?.handAura : undefined;
-  const glow = costumeGlowGeometry(look?.costume);
+  // Low quality: no separate self-lit glow mesh (one draw call less per costumed character; P14.12 / P14.13).
+  const lowQ = useSettings((s) => s.quality === 'low');
+  const glow = lowQ ? null : costumeGlowGeometry(look?.costume);
   const set = (k: keyof CharacterRefs) => (el: THREE.Object3D | null) => {
     if (refs) (refs.current as unknown as Record<string, THREE.Object3D | null>)[k] = el;
   };
@@ -207,6 +209,17 @@ function standingFn(holes: readonly string[], size: number) {
  * (others are not rendered and their positions are not even known); it follows the predicted state.
  * In every other phase avatars stand at their public positions.
  */
+/**
+ * Whose hand aura flares for a kill (P14.15 security): a PUBLIC killer (brawl / Final Showdown winner, already known
+ * to everyone) for everyone; an attack's killer is the secret destroyer, so only the destroyer's own client flares
+ * its own hands. Never derives a killer from anything else.
+ */
+export function auraFlareFor(kill: KillEvent, priv: { role?: string | null; killFx?: string | null } | null | undefined, playerId: string | null | undefined): string | null {
+  if (kill.killerId) return kill.killerId;
+  if (kill.reason === 'attack' && priv?.role === 'destroyer' && playerId && priv.killFx === kill.fx) return playerId;
+  return null;
+}
+
 /** The server's kill event for a falling player: the round's collapse, or their brawl / Final Showdown. */
 export function killEventFor(room: PublicRoomState, playerId: string, brawl?: BrawlState): KillEvent | null {
   if (brawl) return brawl.kills?.find((k) => k.victimId === playerId) ?? null;
@@ -453,8 +466,8 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
         a.fxOn = personalFx.play({ key, id: kill.fx, look, color: player.color, x: wx, z: wz, rotY: a.facing, startAt: performance.now() - Math.max(0, fallT) * 1000 });
         // The killer's hands flare up as the spell lands (costumes with a hand aura). A public killer (brawl /
         // Final Showdown) for everyone; an attack's killer is the secret destroyer → only on their own screen.
-        if (kill.killerId) flashAura(kill.killerId);
-        else if (kill.reason === 'attack' && st.priv?.role === 'destroyer' && st.playerId && st.priv.killFx === kill.fx) flashAura(st.playerId);
+        const flareKey = auraFlareFor(kill, st.priv, st.playerId);
+        if (flareKey) flashAura(flareKey);
       }
     } else if (fallT < 0) a.fxOn = false;
     if (fallT >= 0) pose = 'fall';
