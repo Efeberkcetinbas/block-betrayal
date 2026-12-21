@@ -223,7 +223,7 @@ function CameraRig({ framing, autoRotate, game = false }: { framing: Framing; au
         if (cinematicOk && cells.length === 1) zoomMul *= room.phase === 'FINAL_COUNTDOWN' ? 0.9 + 0.15 * Math.min(1, elapsed / 3) : 1.05;
         // P14.6: a crowded ring (5+) is framed closer (with the top-down view below) so every fighter is readable.
         const one = mine ?? (room.brawls.length === 1 ? room.brawls[0] : undefined);
-        if (cells.length === 1 && one && one.stage !== 'duel' && one.fighters.filter((f) => !f.out).length >= 5) zoomMul *= 1.45;
+        if (cells.length === 1 && one && one.stage !== 'duel' && one.fighters.filter((f) => !f.out).length >= 5) zoomMul *= 1.32;
       }
       // Winner focus at the end (static framing when Reduced Motion is on).
       if (room.phase === 'GAME_OVER' && room.gameOver?.winnerId) {
@@ -320,6 +320,42 @@ function Shake({ children }: { children: React.ReactNode }) {
     g.current?.position.set(shakeOut.x, shakeOut.y, shakeOut.z);
   });
   return <group ref={g}>{children}</group>;
+}
+
+/**
+ * P14.13 Auto resolution: when the frame rate stays low the render resolution steps down (down to 60 % of the
+ * preset's pixel ratio), and steps back up when there is headroom. Only the resolution changes — no shader
+ * recompile, no effect / rule / visibility difference (Low never sees anything earlier, High loses nothing).
+ */
+function AutoResolution({ maxDpr }: { maxDpr: number }) {
+  const setDpr = useThree((s) => s.setDpr);
+  const on = useSettings((s) => s.autoResolution);
+  const st = useRef({ scale: 1, low: 0, high: 0 });
+  useEffect(() => {
+    st.current = { scale: 1, low: 0, high: 0 };
+    perf.resScale = 1;
+    setDpr([1, maxDpr]);
+  }, [maxDpr, on, setDpr]);
+  useFrame((_, dtRaw) => {
+    if (!on || !perf.fps) return;
+    const dt = Math.min(dtRaw, 0.1);
+    const s = st.current;
+    if (perf.fps < 45) (s.low += dt), (s.high = 0);
+    else if (perf.fps > 57) (s.high += dt), (s.low = 0);
+    else s.low = s.high = 0;
+    const base = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, maxDpr);
+    if (s.low > 2.5 && s.scale > 0.6) {
+      s.scale = Math.max(0.6, s.scale * 0.85);
+      s.low = 0;
+      setDpr(Math.max(0.5, base * s.scale));
+    } else if (s.high > 8 && s.scale < 1) {
+      s.scale = Math.min(1, s.scale * 1.12);
+      s.high = 0;
+      setDpr(s.scale >= 1 ? [1, maxDpr] : base * s.scale);
+    }
+    perf.resScale = +s.scale.toFixed(2);
+  });
+  return null;
 }
 
 function FpsProbe() {
@@ -549,6 +585,7 @@ export function GameScene({ mode }: { mode: SceneMode }) {
         >
           <OrthographicCamera makeDefault near={0.1} far={200} zoom={40} position={[10, 20, 17]} />
           <FpsProbe />
+          <AutoResolution maxDpr={g.dpr} />
           <Suspense fallback={null}>
             {mode === 'menu' && <MenuContent shadows={g.shadows} />}
             {mode === 'studio' && <StudioContent shadows={g.shadows} />}

@@ -168,6 +168,12 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
         </div>
       </div>
       <div className="setting-row">
+        <span>{t.autoResolution}</span>
+        <div className="ctl">
+          <Seg value={s.autoResolution} options={[{ value: true, label: t.on }, { value: false, label: t.off }]} onChange={(autoResolution) => s.set({ autoResolution })} testId="set-auto-res" />
+        </div>
+      </div>
+      <div className="setting-row">
         <span>{t.shadows}</span>
         <div className="ctl">
           <Seg value={graphics(s).shadows} options={[{ value: true, label: t.on }, { value: false, label: t.off }]} onChange={(shadows) => s.set({ shadows })} />

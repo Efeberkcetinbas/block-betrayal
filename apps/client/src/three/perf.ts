@@ -19,6 +19,8 @@ export interface PerfSnapshot {
   particles: number;
   /** Destruction effects currently running. */
   effects: number;
+  /** P14.13 Auto resolution: current render-scale factor (1 = the preset's pixel ratio). */
+  resScale?: number;
 }
 
 const N = 240;

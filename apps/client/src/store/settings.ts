@@ -43,6 +43,8 @@ interface SettingsState {
   joySensitivity: number;
   /** World-themed movement trails. */
   trails: boolean;
+  /** P14.13: lower the render resolution automatically when the frame rate drops (never affects rules). */
+  autoResolution: boolean;
   tutorialSeen: boolean;
   set: (patch: Partial<Omit<SettingsState, 'set'>>) => void;
 }
@@ -76,12 +78,13 @@ export const useSettings = create<SettingsState>()(
       hints: true,
       joySensitivity: 1,
       trails: true,
+      autoResolution: true,
       tutorialSeen: false,
       set: (patch) => set(patch),
     }),
     {
       name: 'block-betrayal-settings',
-      version: 4,
+      version: 5,
       migrate: (old, version) =>
         ({
           shadows: null,
@@ -97,6 +100,7 @@ export const useSettings = create<SettingsState>()(
           hints: true,
           joySensitivity: 1,
           trails: true,
+          autoResolution: true,
           ...(version >= 3 ? (old as object) : {}),
         }) as never,
     },
