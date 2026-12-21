@@ -63,6 +63,8 @@ export const frozen: EffectDef = {
   lead: 0.95,
   create(ctx) {
     const r = ctx.rand;
+    // Per-block spawn rate follows the shared density (quality × number of blocks × kill effects).
+    const pk = Math.min(1, ctx.count(10, 1) / 10);
     const ice = new THREE.Color('#d8f3ff');
     const iceMat = ctx.track(new THREE.MeshStandardMaterial({ color: '#d9f6ff', emissive: '#6fd6ff', emissiveIntensity: 0.35, roughness: 0.1, metalness: 0.2, transparent: true, opacity: 0.92 }));
     const blocks = ctx.cells.map((b) => {
@@ -87,7 +89,7 @@ export const frozen: EffectDef = {
           x.mats.top.emissive.set('#5fd0ff');
           x.mats.top.emissiveIntensity = 0.15 + k * 0.6;
           for (const s of x.spikes) s.m.scale.setScalar(Math.max(0.001, smoothstep(-0.9 + s.delay, -0.15, t) * s.size));
-          if (r.next() < 0.5) ctx.smoke.spawn({ x: x.b.x + r.range(-0.5, 0.5), y: 0.05, z: x.b.z + r.range(-0.5, 0.5), vx: r.range(-0.2, 0.2), vy: 0.15, vz: r.range(-0.2, 0.2), life: 1, size: 0.2, sizeEnd: 0.5, color: '#e6f8ff', alpha: 0.35, alphaEnd: 0 });
+          if (r.next() < 0.5 * pk) ctx.smoke.spawn({ x: x.b.x + r.range(-0.5, 0.5), y: 0.05, z: x.b.z + r.range(-0.5, 0.5), vx: r.range(-0.2, 0.2), vy: 0.15, vz: r.range(-0.2, 0.2), life: 1, size: 0.2, sizeEnd: 0.5, color: '#e6f8ff', alpha: 0.35, alphaEnd: 0 });
         }
         // Frozen solid: the block stops shaking just before it breaks.
         tremble(ctx, t < -0.2 ? k * 0.012 : 0);
@@ -114,6 +116,8 @@ export const lava: EffectDef = {
   lead: 1.0,
   create(ctx) {
     const r = ctx.rand;
+    // Per-block spawn rate follows the shared density (quality × number of blocks × kill effects).
+    const pk = Math.min(1, ctx.count(10, 1) / 10);
     const blocks = ctx.cells.map((b) => {
       const mats = ownBlockMaterials(ctx, b);
       const crack = ctx.track((b.crack.material as THREE.MeshBasicMaterial).clone());
@@ -133,9 +137,9 @@ export const lava: EffectDef = {
           x.mats.top.emissiveIntensity = k * 1.4;
           x.mats.body.emissive.set('#ff3a00');
           x.mats.body.emissiveIntensity = k * 0.6;
-          if (r.next() < 0.3 + k * 1.2)
+          if (r.next() < (0.3 + k * 1.2) * pk)
             ctx.glow.spawn({ x: x.b.x + r.range(-0.4, 0.4), y: 0.05, z: x.b.z + r.range(-0.4, 0.4), vx: r.range(-0.2, 0.2), vy: r.range(0.6, 1.6), vz: r.range(-0.2, 0.2), life: r.range(0.6, 1.1), size: 0.09, sizeEnd: 0.02, color: '#ffd060', colorEnd: '#ff2a00', alpha: 1, alphaEnd: 0, gravity: -0.3 });
-          if (t > -0.25 && r.next() < 0.5) burst(ctx, x.b, 1, '#ffc040', '#ff2000', { up: 1.2, size: 0.3, life: 0.4 });
+          if (t > -0.25 && r.next() < 0.5 * pk) burst(ctx, x.b, 1, '#ffc040', '#ff2000', { up: 1.2, size: 0.3, life: 0.4 });
         }
         tremble(ctx, k * 0.03);
       },
@@ -162,6 +166,8 @@ export const laser: EffectDef = {
   lead: 0.95,
   create(ctx) {
     const r = ctx.rand;
+    // Per-block spawn rate follows the shared density (quality × number of blocks × kill effects).
+    const pk = Math.min(1, ctx.count(10, 1) / 10);
     const sky = { x: ctx.center.x, y: 7, z: ctx.center.z };
     const orbMat = ctx.track(new THREE.MeshBasicMaterial({ color: '#ff5ad8', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
     const orb = ctx.own(new THREE.Mesh(sphereGeo, orbMat));
@@ -202,7 +208,7 @@ export const laser: EffectDef = {
             const melt = smoothstep(-0.3, 0, t);
             x.mats.top.emissive.set('#ff8a40');
             x.mats.top.emissiveIntensity = melt * 2;
-            if (r.next() < 0.7) sparks(ctx, x.b, 1, ['#ffffff', '#ffb0e8'], { speed: 2.5, up: 2.5, life: 0.35, size: 0.08 });
+            if (r.next() < 0.7 * pk) sparks(ctx, x.b, 1, ['#ffffff', '#ffb0e8'], { speed: 2.5, up: 2.5, life: 0.35, size: 0.08 });
           }
         }
         beamMat.opacity = w * 0.55 * flashK;

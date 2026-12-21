@@ -57,6 +57,7 @@ export function DestructionEffects({ quality, shadows, mapId }: { quality: Quali
         size: room.gridSize,
         mapId: room.mapId,
         impactAt,
+        victims: room.destruction.eliminated.length,
       };
       manager.begin(spec);
     } else if (room && (room.phase === 'ROLE_ASSIGNMENT' || room.phase === 'LOBBY' || room.phase === 'COUNTDOWN')) {

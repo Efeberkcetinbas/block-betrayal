@@ -6,7 +6,7 @@ import { BODY_H, TOP_H, blockEdgeGeo, blockMaterials, bodyGeo, crackGeo, topGeo 
 import { cellToWorld } from '../coords';
 import { perfCounters } from '../perf';
 import { cameraFx } from './CameraEffectController';
-import { EFFECT_BUDGET, EFFECT_TIMING, seeded, type EffectBudget } from './config';
+import { EFFECT_BUDGET, EFFECT_TIMING, seeded, type EffectBudget, type Rand } from './config';
 import { DebrisSystem } from './DebrisSystem';
 import { LightningGenerator, LightPool, ShockwaveRenderer } from './Fx';
 import { ParticlePool } from './ParticlePool';
@@ -25,6 +25,11 @@ export interface EffectSpec {
   mapId: MapId;
   /** Local timestamp (ms) of the logical break (t = 0). */
   impactAt: number;
+  /**
+   * Players eliminated by this destruction (public from DANGER). Each one gets a kill effect at the same moment, so
+   * the block effect thins its particles to keep the scene readable (P14.4). Presentation only.
+   */
+  victims?: number;
 }
 
 interface Running {
@@ -38,6 +43,9 @@ interface Running {
   impacted: boolean;
   sounds: Set<string>;
   lastT: number;
+  /** Crumbling-rim aftermath: next spawn time (s after the break) and its own seeded stream. */
+  rimAt: number;
+  rimRand: Rand;
 }
 
 /**
@@ -157,6 +165,7 @@ export class DestructionEffectManager {
     const cz = blocks.reduce((a, b) => a + b.z, 0) / Math.max(1, blocks.length);
     const spread = blocks.reduce((m, b) => Math.max(m, Math.hypot(b.x - cx, b.z - cz)), 0);
     const rand = seeded(spec.effect.seed);
+    const crowd = victimDensity(spec.victims ?? 0);
     const ctx: EffectContext = {
       rand,
       cells: blocks,
@@ -171,8 +180,9 @@ export class DestructionEffectManager {
       lights: this.lights,
       palette: { top: world.palette.top[0], side: world.palette.side, debris: world.debrisColor },
       reducedFlash: this.reducedFlash,
-      // Many blocks share one effect: per-block density shrinks so the screen and GPU never flood.
-      count: (n, min = 1) => Math.max(min, Math.round((n * this.budget.density) / Math.sqrt(Math.max(1, blocks.length) * 0.75 + 0.25))),
+      // Many blocks share one effect: per-block density shrinks so the screen and GPU never flood; kill effects
+      // playing on the victims at the same moment thin it further (readability, P14.4).
+      count: (n, min = 1) => Math.max(min, Math.round((n * this.budget.density * crowd) / Math.sqrt(Math.max(1, blocks.length) * 0.75 + 0.25))),
       own: (o) => {
         this.root.add(o);
         owned.push(o);
@@ -184,7 +194,7 @@ export class DestructionEffectManager {
       },
     };
     const instance = blocks.length ? def.create(ctx) : { update() {}, impact() {} };
-    this.running = { spec, ctx, instance, blocks, shrinkBlocks, owned, tracked, impacted: false, sounds: new Set(), lastT: -99 };
+    this.running = { spec, ctx, instance, blocks, shrinkBlocks, owned, tracked, impacted: false, sounds: new Set(), lastT: -99, rimAt: 0.05, rimRand: seeded((spec.effect.seed ^ 0x9e3779b9) >>> 0) };
     perfCounters.effects = 1;
   }
 
@@ -216,6 +226,7 @@ export class DestructionEffectManager {
       } else {
         if (!run.impacted) this.impact(run, def.shake);
         run.instance.update(t, dt);
+        this.crumble(run, t);
       }
       run.lastT = t;
       if (t > EFFECT_TIMING.cleanup) this.end(true);
@@ -251,6 +262,29 @@ export class DestructionEffectManager {
       cameraFx.shake(shake * Math.min(1.4, 0.8 + n * 0.12), 0.5);
       cameraFx.punch(0.035);
     } else if (run.shrinkBlocks.length) cameraFx.shake(0.04, 0.4);
+  }
+
+  /**
+   * Aftermath shared by every effect (P14.4): for a moment after the break the rims of the new holes keep crumbling —
+   * small chunks in the world's side colour break off the edges and drop into the void, with a wisp of dust. Cheap
+   * (a few debris per block, at most 6 blocks), seeded, purely visual.
+   */
+  private crumble(run: Running, t: number) {
+    if (t > 0.95 || !run.blocks.length) return;
+    const r = run.rimRand;
+    while (run.rimAt <= t) {
+      run.rimAt += 0.09;
+      for (const b of run.blocks.slice(0, 6)) {
+        if (r.next() > (this.budget.density * victimDensity(run.spec.victims ?? 0)) / Math.sqrt(Math.max(1, run.blocks.length) * 0.75 + 0.25)) continue;
+        const side = Math.floor(r.next() * 4);
+        const u = r.range(-0.48, 0.48);
+        const ex = side < 2 ? (side ? 0.5 : -0.5) : u;
+        const ez = side < 2 ? u : side === 2 ? 0.5 : -0.5;
+        const s = r.range(0.06, 0.13);
+        this.debris.spawn({ kind: 'solid', x: b.x + ex * 0.96, y: -0.04, z: b.z + ez * 0.96, vx: -ex * 0.3, vy: r.range(-0.2, 0.2), vz: -ez * 0.3, sx: s, sy: s * 0.8, sz: s, color: r.next() < 0.7 ? run.ctx.palette.side : run.ctx.palette.top, life: 1.1, gravity: 9.8, spin: 3 }, r.next);
+        if (r.next() < 0.35) run.ctx.smoke.spawn({ x: b.x + ex * 0.9, y: -0.05, z: b.z + ez * 0.9, vy: -0.5, life: 0.7, size: 0.18, sizeEnd: 0.45, color: '#a09080', alpha: 0.4, alphaEnd: 0, drag: 1.5 });
+      }
+    }
   }
 
   /** Layered sound: anticipation, charge, impact (sample-accurately scheduled), debris tail. */
@@ -348,4 +382,9 @@ export class DestructionEffectManager {
     this.lights.dispose();
     this.trails.dispose();
   }
+}
+
+/** Particle multiplier when kill effects play on `victims` players at the same moment (1 → 0.55 at 5+). */
+export function victimDensity(victims: number): number {
+  return 1 / (1 + 0.16 * Math.min(5, Math.max(0, victims)));
 }

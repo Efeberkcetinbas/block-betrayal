@@ -95,6 +95,8 @@ export const collapse: EffectDef = {
   shake: 0.07,
   lead: 1.1,
   create(ctx) {
+    // Per-block dust rate follows the shared density (quality × number of blocks × kill effects).
+    const pk = Math.min(1, ctx.count(10, 1) / 10);
     return {
       update(t) {
         if (t < 0) {
@@ -103,7 +105,7 @@ export const collapse: EffectDef = {
           tremble(ctx, 0.008 + k * 0.035);
           if (ctx.rand.next() < 0.35 + k)
             for (const b of ctx.cells)
-              ctx.smoke.spawn({ x: b.x + ctx.rand.range(-0.5, 0.5), y: -0.2, z: b.z + ctx.rand.range(-0.5, 0.5), vy: -0.6, life: 0.8, size: 0.12, sizeEnd: 0.3, color: '#8a7a68', alpha: 0.5, alphaEnd: 0, gravity: 1.5 });
+              if (ctx.rand.next() < pk) ctx.smoke.spawn({ x: b.x + ctx.rand.range(-0.5, 0.5), y: -0.2, z: b.z + ctx.rand.range(-0.5, 0.5), vy: -0.6, life: 0.8, size: 0.12, sizeEnd: 0.3, color: '#8a7a68', alpha: 0.5, alphaEnd: 0, gravity: 1.5 });
         }
       },
       impact() {

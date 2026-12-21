@@ -72,6 +72,8 @@ export const portal: EffectDef = {
       return { b, d, ring };
     });
     let closed = false;
+    // Per-portal sparkle rate follows the shared density (quality × number of blocks × kill effects).
+    const pk = Math.min(1, ctx.count(10, 1) / 10);
     return {
       update(t, dt) {
         disc.uniforms.uTime.value += dt * 1.4;
@@ -81,7 +83,7 @@ export const portal: EffectDef = {
           p.ring.scale.set(Math.max(0.001, s), 1, Math.max(0.001, s));
           p.ring.rotation.y += dt * 4;
           p.d.scale.set(Math.max(0.001, s * 2.1), 1, Math.max(0.001, s * 2.1));
-          if (open > 0.1 && r.next() < 0.8)
+          if (open > 0.1 && r.next() < 0.8 * pk)
             ctx.glow.spawn({ x: p.b.x + r.range(-0.5, 0.5) * open, y: 0.05, z: p.b.z + r.range(-0.5, 0.5) * open, vy: r.range(0.3, 1.2), life: 0.7, size: 0.09, sizeEnd: 0.02, color: '#e6d0ff', colorEnd: '#6a2cff', alpha: 1, alphaEnd: 0, swirl: 4, ax: p.b.x, az: p.b.z });
         }
         disc.uniforms.uOpacity.value = Math.min(1, open * 1.4);
@@ -147,7 +149,8 @@ export const glitch: EffectDef = {
       impact() {
         for (const b of ctx.cells) {
           // Voxel dissolve: a small grid of cubes that blink out.
-          const n = Math.max(2, Math.round(3 * Math.sqrt(ctx.budget.density)));
+          // Fewer, larger voxels per block when many blocks dissolve together (multi-block coordination).
+          const n = Math.max(2, Math.round(3 * Math.sqrt(ctx.budget.density) * (ctx.cells.length > 3 ? 0.7 : 1)));
           for (let ix = 0; ix < n; ix++)
             for (let iy = 0; iy < n; iy++)
               for (let iz = 0; iz < n; iz++) {
