@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { COSTUMES, type AmbientKind } from '../cosmetics/costumes';
 import { merge } from '../cosmetics/voxel';
 import { useSettings } from '../store/settings';
+import { useGame } from '../store/game';
 
 /**
  * Costume extras (P14.1), visual only — same hitbox, speed and push for every character:
@@ -81,6 +82,11 @@ export function CostumeAmbient({ costume }: { costume: string | null | undefined
   useFrame(() => {
     const m = ref.current;
     if (!m || !def) return;
+    // Crowded ring brawls (5+ on one block): no ambient particles — readability first, and fewer pixels to draw.
+    const room = useGame.getState().room;
+    const crowded = !!room && (room.phase === 'FINAL_COUNTDOWN' || room.phase === 'FINAL_DUEL') && room.brawls.some((b) => b.stage !== 'duel' && b.fighters.filter((f) => !f.out).length >= 5);
+    m.visible = !crowded;
+    if (crowded) return;
     const t = performance.now() / 1000;
     const slow = useSettings.getState().reducedMotion ? 0.4 : 1;
     for (let i = 0; i < n; i++) {

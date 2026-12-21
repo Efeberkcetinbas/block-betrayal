@@ -5,7 +5,7 @@
  * Usage: npx tsx tools/measure-server.ts [--matches 20] [--players 10]
  */
 import { performance } from 'node:perf_hooks';
-import { GameEngine, type PublicRoomState, type Scheduler, type TimerHandle } from '../packages/shared/src/index';
+import { GameEngine, LookDelta, type PublicRoomState, type Scheduler, type TimerHandle } from '../packages/shared/src/index';
 
 const arg = (name: string, def: string) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -20,6 +20,8 @@ let movementMs = 0;
 let publicBytesInMovement = 0;
 let publicBytesTotal = 0;
 let publicMsgs = 0;
+/** P14.12: the same broadcasts as sent on the wire (unchanged looks omitted, see LookDelta). */
+let publicBytesWire = 0;
 let privateBytes = 0;
 let moveBytes = 0;
 let moveMsgs = 0;
@@ -68,6 +70,7 @@ for (let m = 0; m < MATCHES; m++) {
   const clock = new TimedClock();
   let phase = 'LOBBY';
   clock.phase = () => phase;
+  const delta = new LookDelta();
   const engine = new GameEngine({
     code: 'MEAS',
     settings: { gridSize: 'auto', map: 'grass', suddenDeath: true, moveSeconds: 0 },
@@ -78,6 +81,7 @@ for (let m = 0; m < MATCHES; m++) {
         phase = s.phase;
         const b = JSON.stringify(s).length;
         publicBytesTotal += b;
+        publicBytesWire += JSON.stringify(delta.strip(s)).length;
         publicMsgs++;
         if (s.phase === 'MOVEMENT') publicBytesInMovement += b;
       },
@@ -110,6 +114,7 @@ console.log(`# Server measurement — ${MATCHES} matches × ${PLAYERS} players (
 console.log(`simulation tick (MOVEMENT): n=${tickMs.length} avg ${f(avg(tickMs))} ms · p99 ${f(q(tickMs, 0.99))} ms · max ${f(Math.max(...tickMs))} ms (budget 50 ms)`);
 console.log(`phase handlers: n=${phaseMs.length} avg ${f(avg(phaseMs))} ms · p99 ${f(q(phaseMs, 0.99))} ms · max ${f(Math.max(...phaseMs))} ms`);
 console.log(`public state: ${publicMsgs} msgs, avg ${(publicBytesTotal / publicMsgs).toFixed(0)} B/msg, ${(publicBytesTotal / sec).toFixed(0)} B/s per client over the match`);
+console.log(`public state on the wire (P14.12 look delta): avg ${(publicBytesWire / publicMsgs).toFixed(0)} B/msg, ${(publicBytesWire / sec).toFixed(0)} B/s per client (newcomers get one full state)`);
 console.log(`public state during MOVEMENT: ${(publicBytesInMovement / (movementMs / 1000)).toFixed(1)} B/s per client`);
 console.log(`own movement snapshots: ${(moveBytes / Math.max(1, moveMsgs)).toFixed(0)} B/msg, ${(moveBytes / (movementMs / 1000)).toFixed(0)} B/s for a moving player`);
 console.log(`private state: ${(privateBytes / sec).toFixed(1)} B/s`);

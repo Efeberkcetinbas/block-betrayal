@@ -77,6 +77,8 @@ export interface PublicPlayer {
    * changeable in the lobby / after the match), carries no position or secret information.
    */
   look?: string[];
+  /** Network only (P14.12): the look is unchanged since the last broadcast — clients keep the one they have. */
+  lookSame?: true;
 }
 
 /** Public reveal data. Only present from the REVEAL phase on. */

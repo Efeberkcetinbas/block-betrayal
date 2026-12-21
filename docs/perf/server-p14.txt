@@ -1,0 +1,8 @@
+# Server measurement — 20 matches × 10 players (1 human + 9 bots), Node v22.23.5
+simulation tick (MOVEMENT): n=52566 avg 0.025 ms · p99 0.105 ms · max 11.749 ms (budget 50 ms)
+phase handlers: n=2358 avg 0.283 ms · p99 3.628 ms · max 17.371 ms
+public state: 2578 msgs, avg 6058 B/msg, 3117 B/s per client over the match
+public state on the wire (P14.12 look delta): avg 4113 B/msg, 2117 B/s per client (newcomers get one full state)
+public state during MOVEMENT: 770.3 B/s per client
+own movement snapshots: 105 B/msg, 2 B/s for a moving player
+private state: 42.9 B/s

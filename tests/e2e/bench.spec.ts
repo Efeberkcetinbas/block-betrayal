@@ -102,15 +102,19 @@ async function windowed(page: Page, ms: number, during?: (i: number) => Promise<
   };
 }
 
-async function player(browser: Browser, quality = 'medium', viewport = { width: 1280, height: 720 }, extra: Record<string, unknown> = {}) {
+async function player(browser: Browser, quality = 'medium', viewport = { width: 1280, height: 720 }, extra: Record<string, unknown> = {}, settings: Record<string, unknown> = {}) {
   const ctx = await browser.newContext({ viewport, ...extra });
   await ctx.addInitScript(FRAME_HOOK);
-  await ctx.addInitScript((qq) => {
-    localStorage.setItem(
-      'block-betrayal-settings',
-      JSON.stringify({ state: { name: 'Bench', lang: 'en', master: 0, music: 0, sfx: 0, ambient: 0, quality: qq, shadows: null, particles: true, cameraFx: true, showFps: false, tutorialSeen: true }, version: 2 }),
-    );
-  }, quality);
+  // Auto resolution (P14.13) is OFF for the before/after comparison (same pixels rendered); one scenario turns it on.
+  await ctx.addInitScript(
+    ([qq, extraSettings]) => {
+      localStorage.setItem(
+        'block-betrayal-settings',
+        JSON.stringify({ state: { name: 'Bench', lang: 'en', master: 0, music: 0, sfx: 0, ambient: 0, quality: qq, shadows: null, particles: true, cameraFx: true, showFps: false, tutorialSeen: true, autoResolution: false, ...(extraSettings as object) }, version: 2 }),
+      );
+    },
+    [quality, settings] as const,
+  );
   const page = await ctx.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -205,6 +209,20 @@ test.describe('P14 benchmark', () => {
       save();
       await ctx.close();
     }
+  });
+
+  test('Auto resolution ON: 10 players movement (high)', async ({ browser }) => {
+    const { ctx, page } = await player(browser, 'high', undefined, {}, { autoResolution: true });
+    await page.goto('./');
+    await practice(page, 9);
+    // Let it adapt during round 1, then measure the secret movement of round 2 (same phase as match10_high).
+    await inMovement(page);
+    await expect(page.getByTestId('phase')).not.toHaveText(/Move in secret|Gizlice/, { timeout: 60_000 });
+    await inMovement(page);
+    await page.waitForTimeout(600);
+    out.match10_high_autoRes = { ...(await windowed(page, WINDOW_MS)), resScale: (await perfOf(page)).resScale ?? null };
+    save();
+    await ctx.close();
   });
 
   test('Lab: multi destruction with 5 different kill effects, 10-player brawl, victory ceremony', async ({ browser }) => {

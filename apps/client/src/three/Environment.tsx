@@ -212,7 +212,7 @@ function cloudGeo() {
     [-0.45, -0.1, -0.05, 0.42],
     [0.15, 0.18, -0.12, 0.38],
     [-0.2, 0.12, 0.18, 0.32],
-  ].map(([x, y, z, r]) => new THREE.IcosahedronGeometry(r, 1).translate(x, y, z));
+  ].map(([x, y, z, r]) => new THREE.IcosahedronGeometry(r, 0).translate(x, y, z)); // 20 faces each: ~100 triangles per cloud
   cloudGeoCache = mergeGeometries(parts)!;
   parts.forEach((g) => g.dispose());
   return cloudGeoCache;

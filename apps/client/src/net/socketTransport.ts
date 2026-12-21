@@ -1,5 +1,5 @@
 import { io, type Socket } from 'socket.io-client';
-import { C2S, S2C, type AckResult, type ClientToServerEvents, type JoinResult, type ServerToClientEvents } from '@bb/shared';
+import { C2S, LookCache, S2C, type AckResult, type ClientToServerEvents, type JoinResult, type ServerToClientEvents } from '@bb/shared';
 import type { Transport, TransportHandlers } from './transport';
 
 const TOKEN_KEY = 'bb-session';
@@ -38,6 +38,7 @@ export const sessionStore = {
 export class SocketTransport implements Transport {
   readonly kind = 'online' as const;
   private socket: Socket<ServerToClientEvents, ClientToServerEvents>;
+  private looks = new LookCache();
   private everConnected = false;
 
   constructor(
@@ -73,7 +74,8 @@ export class SocketTransport implements Transport {
     this.socket.on('connect_error', () => {
       if (!this.everConnected) h.onStatus('connecting');
     });
-    this.socket.on(S2C.roomState, (s) => h.onState(s));
+    // P14.12: room broadcasts omit unchanged looks (lookSame); restore them from the last full look seen.
+    this.socket.on(S2C.roomState, (s) => h.onState(this.looks.fill(s)));
     this.socket.on(S2C.privateState, (p) => h.onPrivate(p));
     this.socket.on(S2C.moveState, (m) => h.onMove(m));
     this.socket.on(S2C.kicked, ({ reason }) => {

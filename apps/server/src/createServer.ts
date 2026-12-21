@@ -27,6 +27,7 @@ import {
   type JoinResult,
   type RoomSettings,
   type ServerToClientEvents,
+  LookDelta,
 } from '@bb/shared';
 import { loadConfig, type ServerConfig } from './config';
 import { log } from './logger';
@@ -81,12 +82,16 @@ export function createGameServer(overrides: Partial<ServerConfig> = {}): GameSer
   });
 
   const rooms = new RoomManager(
-    (code) => ({
-      toAll: (state) => io.to(roomChannel(code)).emit(S2C.roomState, state),
+    (code) => {
+      // P14.12: unchanged looks are not repeated in every room broadcast (see LookDelta).
+      const looks = new LookDelta();
+      return {
+      toAll: (state) => io.to(roomChannel(code)).emit(S2C.roomState, looks.strip(state)),
       toPlayer: (id, state) => io.to(playerChannel(id)).emit(S2C.privateState, state),
       // Live position goes ONLY to its owner's private channel.
       toPlayerMove: (id, snap) => io.to(playerChannel(id)).emit(S2C.moveState, snap),
-    }),
+      };
+    },
     config.timings,
   );
   const players = new PlayerManager(config.reconnectGraceMs);
@@ -133,6 +138,8 @@ export function createGameServer(overrides: Partial<ServerConfig> = {}): GameSer
       return fail(err);
     }
     log.info('join', engine.code, `members=${engine.members.size}`);
+    // A full state (with every look) for the newcomer; room broadcasts only repeat looks that changed.
+    socket.emit(S2C.roomState, engine.publicState());
     return ok({ playerId: s.playerId, token: s.token, code: engine.code });
   };
 

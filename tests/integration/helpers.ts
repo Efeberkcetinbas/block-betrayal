@@ -20,6 +20,7 @@ import {
   type PrivateState,
   type PublicRoomState,
   type Vec2,
+  LookCache,
 } from '@bb/shared';
 import { createGameServer, type GameServer } from '../../apps/server/src/createServer';
 
@@ -68,6 +69,7 @@ export class TestClient {
   code = '';
   seq = 0;
   predicted: MoveState | null = null;
+  private looks = new LookCache();
 
   constructor(
     readonly url: string,
@@ -79,7 +81,8 @@ export class TestClient {
 
   private attach() {
     this.socket.onAny((event, payload) => this.received.push({ event, payload, at: Date.now() }));
-    this.socket.on(S2C.roomState, (s: PublicRoomState) => this.states.push(s));
+    // Like the real client (P14.12): restore unchanged looks (lookSame) before anything else reads the state.
+    this.socket.on(S2C.roomState, (s: PublicRoomState) => this.states.push(this.looks.fillInPlace(s)));
     this.socket.on(S2C.privateState, (p: PrivateState) => this.privates.push(p));
     this.socket.on(S2C.moveState, (m: MoveSnapshot) => {
       this.moves.push(m);
