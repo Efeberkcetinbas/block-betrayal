@@ -8,6 +8,7 @@ function useDispose(...xs: ({ dispose(): void } | null | undefined)[]) {
 import { useFrame, useThree } from '@react-three/fiber';
 import { Stars } from '@react-three/drei';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { WORLDS, type MapId, type WorldDef } from '@bb/shared';
 import { useSettings } from '../store/settings';
 
@@ -170,7 +171,7 @@ function Clouds({ y }: { y: number }) {
         return {
           x: Math.cos(a) * r,
           z: Math.sin(a) * r,
-          y: y - 3 + (Math.random() - 0.5) * 2,
+          y: y - 4 + (Math.random() - 0.5) * 2,
           s: 0.7 + Math.random() * 1.4,
           v: 0.15 + Math.random() * 0.25,
         };
@@ -192,11 +193,29 @@ function Clouds({ y }: { y: number }) {
     m.instanceMatrix.needsUpdate = true;
   });
   return (
-    <instancedMesh ref={ref} args={[undefined, undefined, puffs.length]} raycast={() => null}>
-      <boxGeometry args={[1, 1, 1]} />
-      <meshStandardMaterial color="#ffffff" emissive="#dfefff" emissiveIntensity={0.45} roughness={1} transparent opacity={0.85} />
+    <instancedMesh ref={ref} args={[cloudGeo(), undefined, puffs.length]} raycast={() => null}>
+      <meshStandardMaterial color="#f4f8ff" emissive="#cfe3ff" emissiveIntensity={0.28} roughness={1} flatShading transparent opacity={0.62} depthWrite={false} />
     </instancedMesh>
   );
+}
+
+/**
+ * P14.10: clouds are soft clusters of low-poly puffs, slightly blue and see-through — the old white cubes looked like
+ * play blocks floating next to the board (audit M3). One shared geometry, still a single instanced draw call.
+ */
+let cloudGeoCache: THREE.BufferGeometry | null = null;
+function cloudGeo() {
+  if (cloudGeoCache) return cloudGeoCache;
+  const parts = [
+    [0, 0, 0, 0.55],
+    [0.45, -0.08, 0.1, 0.4],
+    [-0.45, -0.1, -0.05, 0.42],
+    [0.15, 0.18, -0.12, 0.38],
+    [-0.2, 0.12, 0.18, 0.32],
+  ].map(([x, y, z, r]) => new THREE.IcosahedronGeometry(r, 1).translate(x, y, z));
+  cloudGeoCache = mergeGeometries(parts)!;
+  parts.forEach((g) => g.dispose());
+  return cloudGeoCache;
 }
 
 function IceSea({ world }: { world: WorldDef }) {
