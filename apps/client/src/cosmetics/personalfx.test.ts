@@ -160,6 +160,49 @@ describe('personal elimination effects', () => {
     m.dispose();
   });
 
+  it('P14.3: every effect keeps the victim on screen for a readable beat before it transforms / vanishes (no instant pop)', async () => {
+    await ensureFx(PERSONAL_FX_IDS);
+    const mute = audio.synth;
+    audio.synth = (() => undefined) as typeof audio.synth;
+    const short: string[] = [];
+    const v = new THREE.Vector3();
+    const sc = new THREE.Vector3();
+    for (const id of PERSONAL_FX_IDS) {
+      const m = new PersonalEffectManager('high', false);
+      m.play({ key: 'beat', id, look: look(id), color: '#3d8bff', x: 0, z: 0, startAt: 0 });
+      const a = (m as unknown as { running: { ctx: { actor: { mat: THREE.MeshStandardMaterial; root: THREE.Group; body: THREE.Group } } }[] }).running[0].ctx.actor;
+      // Gone = hidden for 3 frames in a row (a one-frame glitch flicker is not a disappearance).
+      let gone = Infinity;
+      let since = -1;
+      for (let t = 0; t <= PERSONAL_FX[id].duration * 1000; t += 33) {
+        m.update(t, 0.033, 40);
+        a.body.getWorldPosition(v);
+        a.body.getWorldScale(sc);
+        const visible = a.mat.opacity > 0.25 && a.mat.visible && a.root.visible && Math.max(sc.x, sc.y, sc.z) > 0.35 && v.y < 2.5 && Math.hypot(v.x, v.z) < 1.5;
+        if (visible) since = -1;
+        else if (since < 0) since = t;
+        if (since >= 0 && t - since >= 66) {
+          gone = since / 1000;
+          break;
+        }
+      }
+      if (gone < 0.28) short.push(`${id} ${gone}`);
+      m.dispose();
+    }
+    audio.synth = mute;
+    expect(short).toEqual([]);
+  });
+
+  it('P14.3: a reaction beat never lengthens the effect (same duration, props hidden during the beat, ends on time)', () => {
+    const withBeat = PERSONAL_FX_IDS.filter((id) => PERSONAL_FX[id].beat);
+    expect(withBeat.length).toBeGreaterThanOrEqual(8);
+    for (const id of withBeat) {
+      const b = PERSONAL_FX[id].beat!;
+      expect(b.dur, id).toBeLessThanOrEqual(0.4);
+      expect(PERSONAL_FX[id].duration - b.dur, id).toBeGreaterThan(1.2);
+    }
+  });
+
   it('every prop builds (lazy, cached geometry)', () => {
     for (const p of PROP_NAMES) {
       const g = propGeometry(p);

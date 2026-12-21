@@ -154,3 +154,79 @@ export function glowProp(m: THREE.Mesh, color: string, k: number) {
 export function chest(ctx: PCtx, out = new THREE.Vector3()) {
   return ctx.actor.body.getWorldPosition(out).add(new THREE.Vector3(0, 0.7 * ctx.actor.body.scale.y, 0));
 }
+
+/**
+ * Reaction beat (P14.3): before a sudden transformation the victim gets a short, themed moment on screen (a hit
+ * reaction in the effect's colour) so everyone sees WHO was eliminated and what happens. The manager runs it for
+ * defs with `beat`, then plays the effect's own timeline slightly faster so the total duration is unchanged.
+ */
+export interface Beat {
+  dur: number;
+  kind: 'shake' | 'squash' | 'glitch' | 'spin' | 'float';
+  color: string;
+  sparks?: string[];
+}
+export function beatPose(ctx: PCtx, t: number, b: Beat) {
+  const a = ctx.actor;
+  const k = clamp01(t / b.dur);
+  const m = ctx.motion;
+  a.setOpacity(1);
+  a.setTint(b.color, k * 0.55);
+  a.setEmissive(b.color, (0.15 + 0.35 * k) * ctx.flash);
+  a.body.position.set(0, 0, 0);
+  a.body.rotation.set(0, 0, 0);
+  a.body.scale.set(1, 1, 1);
+  switch (b.kind) {
+    case 'shake':
+      a.body.position.x = Math.sin(t * 70) * 0.03 * k * m;
+      flail(ctx, t, 0.4 + k * 0.4);
+      break;
+    case 'squash': {
+      const q = Math.sin(k * Math.PI * 2);
+      a.body.scale.set(1 + q * 0.18, 1 - q * 0.22, 1 + q * 0.18);
+      flail(ctx, t, 0.6);
+      break;
+    }
+    case 'glitch': {
+      const step = Math.floor(t * 24);
+      const j = ((step * 7919) % 13) / 13 - 0.5;
+      a.body.position.x = j * 0.12 * m;
+      a.setOpacity(step % 5 === 0 ? 0.55 : 1);
+      stand(ctx);
+      break;
+    }
+    case 'spin':
+      a.body.rotation.y = ease.in(k) * 6 * m;
+      a.body.position.y = ease.out(k) * 0.12;
+      flail(ctx, t, 0.5);
+      break;
+    case 'float':
+      a.body.position.y = ease.out(k) * 0.25;
+      a.parts.armL.rotation.set(0, 0, -1.2 * k);
+      a.parts.armR.rotation.set(0, 0, 1.2 * k);
+      break;
+  }
+  if (b.sparks && ctx.rand.next() < 0.5) burst(ctx, { y: 0.2 + ctx.rand.next() * 1.1, n: 1, speed: 0.5, up: 0.6, colors: b.sparks, life: 0.35, size: 0.07, spread: 0.25 });
+}
+/** Puts the actor back to neutral so the effect's own timeline starts from a clean state after the beat. */
+export function resetActor(ctx: PCtx) {
+  const a = ctx.actor;
+  a.setOpacity(1);
+  a.setTint('#ffffff', 0);
+  a.setEmissive('#000000', 0);
+  a.body.position.set(0, 0, 0);
+  a.body.rotation.set(0, 0, 0);
+  a.body.scale.set(1, 1, 1);
+  a.root.position.set(ctx.x, 0, ctx.z);
+  stand(ctx);
+}
+/** Plays a sound recipe shifted later by `delay` seconds (the effect's own sound after a reaction beat). */
+export function delayed(delay: number, fn: () => void) {
+  const orig = audio.synth;
+  audio.synth = ((steps: readonly SynthStep[], gain?: number) => orig.call(audio, steps.map((st) => ({ ...st, at: (st.at ?? 0) + delay })), gain)) as typeof audio.synth;
+  try {
+    fn();
+  } finally {
+    audio.synth = orig;
+  }
+}

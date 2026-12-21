@@ -155,25 +155,54 @@ export const BATCH2: PersonalFxDef[] = [
   {
     id: 'elimFx.money_shower',
     duration: 2.3,
-    sound: play([{ tone: 2349, dur: 0.1, type: 'square', vol: 0.05 }, { tone: 3136, dur: 0.35, at: 0.08, type: 'triangle', vol: 0.06 }, { noise: 3500, dur: 1.2, at: 0.15, vol: 0.12, q: 0.8 }]),
+    // P14.3 story: KA-CHING — a gold coin pops over the head and the victim turns into cash; bills peel off while
+    // the body flattens into a stack of money, it bursts into a shower of notes and the coins rain down after.
+    sound: play([{ tone: 2349, dur: 0.1, type: 'square', vol: 0.05 }, { tone: 3136, dur: 0.35, at: 0.08, type: 'triangle', vol: 0.06 }, { noise: 3500, dur: 0.6, at: 0.15, vol: 0.07, q: 0.8 }, { noise: 900, dur: 0.22, at: 0.72, vol: 0.3 }, { noise: 4000, dur: 1.0, at: 0.8, vol: 0.08, q: 0.8 }, ...[1.12, 1.3, 1.48].map((at, i) => ({ tone: 2637 + i * 260, dur: 0.06, at, type: 'sine' as const, vol: 0.03 }))]),
     create(ctx) {
       const a = ctx.actor;
+      const coin = ctx.prop('coin');
+      const coins = [0, 1, 2, 3, 4].map(() => ctx.prop('coin'));
+      const cv = coins.map(() => ({ x: ctx.rand.range(-0.55, 0.55), z: ctx.rand.range(-0.55, 0.55), d: ctx.rand.range(0.85, 1.25), s: ctx.rand.range(5, 9) }));
+      let acc = 0;
       let popped = false;
       return {
-        update(t) {
-          const puff = ease.out(seg(t, 0, 0.12));
-          a.body.scale.setScalar(1 + puff * 0.2);
-          if (!popped && t > 0.12) {
+        update(t, dt) {
+          const ping = ease.back(seg(t, 0, 0.2));
+          place(coin, ctx, 0, 1.45 + seg(t, 0, 0.7) * 0.25, 0, ping * 2.2 * (1 - seg(t, 0.62, 0.72)));
+          coin.rotation.set(0, t * 9, 0);
+          glowProp(coin, '#ffd23f', 0.5 * ctx.flash);
+          const cash = seg(t, 0.05, 0.7);
+          const flat = ease.in(cash);
+          a.setTint('#6fbf73', cash * 0.85);
+          a.body.scale.set(1 + flat * 0.15, 1 - flat * 0.7, 1 + flat * 0.15);
+          a.body.position.x = Math.sin(t * 50) * 0.015 * ctx.motion * cash;
+          stand(ctx);
+          acc += dt;
+          while (acc > 0.035 && t > 0.1 && t < 0.7) {
+            acc -= 0.035;
+            const ang = ctx.rand.range(0, Math.PI * 2);
+            ctx.debris.spawn({ kind: 'solid', x: ctx.x + Math.cos(ang) * 0.2, y: ctx.rand.range(0.2, 1.2 * (1 - flat * 0.7)), z: ctx.z + Math.sin(ang) * 0.15, vx: Math.cos(ang) * 0.9, vy: ctx.rand.range(1.4, 2.4), vz: Math.sin(ang) * 0.9, sx: 0.2, sy: 0.02, sz: 0.1, color: ctx.rand.next() < 0.85 ? '#6fbf73' : '#2e7d32', life: 1.5, gravity: 1.6, spin: 6, shrink: false }, ctx.rand.next);
+          }
+          if (!popped && t > 0.72) {
             popped = true;
             a.setOpacity(0);
-            burst(ctx, { y: 0.7, n: 20, speed: 1.6, colors: ['#a5d6a7', '#ffffff'], life: 0.5, size: 0.3, sizeEnd: 0.6, pool: 'smoke', alpha: 0.7 });
+            burst(ctx, { y: 0.4, n: 16, speed: 1.4, colors: ['#a5d6a7', '#ffffff'], life: 0.5, size: 0.3, sizeEnd: 0.6, pool: 'smoke', alpha: 0.6 });
             for (let i = 0; i < ctx.count(40, 12); i++) {
               const ang = ctx.rand.range(0, Math.PI * 2);
               const sp = ctx.rand.range(0.3, 1.6);
-              ctx.debris.spawn({ kind: 'solid', x: ctx.x, y: 0.8, z: ctx.z, vx: Math.cos(ang) * sp, vy: ctx.rand.range(1.4, 2.8), vz: Math.sin(ang) * sp, sx: 0.2, sy: 0.02, sz: 0.1, color: ctx.rand.next() < 0.85 ? '#6fbf73' : '#2e7d32', life: 2.0, gravity: 1.8, spin: 7, shrink: false }, ctx.rand.next);
+              ctx.debris.spawn({ kind: 'solid', x: ctx.x, y: 0.4, z: ctx.z, vx: Math.cos(ang) * sp, vy: ctx.rand.range(2, 3.4), vz: Math.sin(ang) * sp, sx: 0.2, sy: 0.02, sz: 0.1, color: ctx.rand.next() < 0.85 ? '#6fbf73' : '#2e7d32', life: 1.5, gravity: 1.8, spin: 7, shrink: false }, ctx.rand.next);
             }
           }
-          if (t > 0.15 && t < 1.2 && ctx.rand.next() < 0.3) burst(ctx, { y: 1.2, n: 1, speed: 1, colors: ['#ffd23f'], life: 0.4, size: 0.1, spread: 0.6 });
+          coins.forEach((c, i) => {
+            const k = t - cv[i].d;
+            const yFall = 2.6 - 4.9 * k * k;
+            const land = Math.sqrt(2.55 / 4.9);
+            const kb = k - land;
+            const y = k < land ? yFall : 0.06 + Math.max(0, 0.9 * kb - 4.9 * kb * kb);
+            place(c, ctx, cv[i].x, Math.max(0.06, y), cv[i].z, k > 0 ? 1.6 : 0.001);
+            c.rotation.set(k < land ? k * cv[i].s : Math.PI / 2, k * 4, 0);
+          });
+          fade(coin, 1 - seg(t, 1.95, 2.25));
         },
       };
     },
@@ -238,27 +267,57 @@ export const BATCH2: PersonalFxDef[] = [
   {
     id: 'elimFx.confetti_party',
     duration: 2.2,
-    sound: play([{ tone: 494, slide: 740, dur: 0.35, type: 'sawtooth', vol: 0.06 }, { noise: 2500, dur: 0.12, at: 0.32, vol: 0.5 }, { tone: 784, dur: 0.12, at: 0.45, type: 'square', vol: 0.04 }, { tone: 988, dur: 0.18, at: 0.58, type: 'square', vol: 0.04 }]),
+    // P14.3 story: a party hat drops onto the head, the victim puffs up like a balloon (arms out, feet lifting),
+    // BANG — confetti + streamers, and the hat flies off and lands on the block.
+    sound: play([{ tone: 1568, slide: 1175, dur: 0.12, type: 'triangle', vol: 0.04 }, { tone: 300, slide: 900, dur: 0.5, at: 0.25, type: 'sawtooth', vol: 0.045 }, { noise: 2500, dur: 0.14, at: 0.75, vol: 0.55 }, { tone: 784, dur: 0.12, at: 0.86, type: 'square', vol: 0.04 }, { tone: 988, dur: 0.2, at: 0.98, type: 'square', vol: 0.04 }, { tone: 1319, dur: 0.06, at: 1.72, type: 'sine', vol: 0.03 }]),
     create(ctx) {
       const a = ctx.actor;
+      const hat = ctx.prop('party_hat');
+      const cols = ['#ff4f6d', '#ffd23f', '#3ddc84', '#3d8bff', '#b46bff', '#ff9f1c'];
+      const hdir = ctx.rand.range(0, Math.PI * 2);
+      const LAND = 0.978; // hat flight: y = 1.58 + 3.2k − 4.9k² reaches the block at k ≈ 0.978
       let popped = false;
       return {
         update(t) {
-          const inf = ease.in(seg(t, 0, 0.32));
-          a.body.scale.set(1 + inf * 0.35, 1 + inf * 0.15, 1 + inf * 0.35);
-          a.setEmissive('#ffffff', inf * 0.3);
-          if (!popped && t >= 0.32) {
+          const drop = ease.bounce(seg(t, 0, 0.3));
+          const inf = ease.inOut(seg(t, 0.25, 0.75));
+          const wob = Math.sin(t * 30) * 0.04 * inf * ctx.motion;
+          a.body.scale.set(1 + inf * 0.45 + wob, 1 + inf * 0.15 - wob, 1 + inf * 0.45 + wob);
+          a.body.position.y = inf * 0.18;
+          a.setEmissive('#fff3c4', inf * 0.35 * ctx.flash);
+          a.parts.armL.rotation.set(0, 0, -0.2 - inf * 1.1);
+          a.parts.armR.rotation.set(0, 0, 0.2 + inf * 1.1);
+          a.parts.legL.rotation.set(0, 0, -inf * 0.3);
+          a.parts.legR.rotation.set(0, 0, inf * 0.3);
+          if (t > 0.3 && t < 0.75 && ctx.rand.next() < 0.35) burst(ctx, { y: 0.4 + ctx.rand.next() * 0.9, n: 1, speed: 0.6, colors: cols, life: 0.4, size: 0.05, spread: 0.35 });
+          if (!popped && t >= 0.75) {
             popped = true;
             a.setOpacity(0);
-            const cols = ['#ff4f6d', '#ffd23f', '#3ddc84', '#3d8bff', '#b46bff', '#ff9f1c'];
             for (let i = 0; i < ctx.count(70, 18); i++) {
               const ang = ctx.rand.range(0, Math.PI * 2);
               const sp = ctx.rand.range(0.6, 2.6);
-              ctx.debris.spawn({ kind: 'solid', x: ctx.x, y: 0.8, z: ctx.z, vx: Math.cos(ang) * sp, vy: ctx.rand.range(2, 5), vz: Math.sin(ang) * sp, sx: 0.08, sy: 0.01, sz: 0.05, color: cols[i % cols.length], life: 1.8, gravity: 2.4, spin: 14, shrink: false }, ctx.rand.next);
+              ctx.debris.spawn({ kind: 'solid', x: ctx.x, y: 0.9, z: ctx.z, vx: Math.cos(ang) * sp, vy: ctx.rand.range(2, 5), vz: Math.sin(ang) * sp, sx: 0.08, sy: 0.01, sz: 0.05, color: cols[i % cols.length], life: 1.8, gravity: 2.4, spin: 14, shrink: false }, ctx.rand.next);
             }
-            burst(ctx, { y: 0.8, n: 20, speed: 2, colors: ['#fff6c0'], life: 0.5, size: 0.14 });
-            ring(ctx, { from: 0.2, to: 1.3, life: 0.4, color: '#ffd23f' });
+            for (let i = 0; i < ctx.count(10, 4); i++) {
+              const ang = (i / 10) * Math.PI * 2 + ctx.rand.range(-0.2, 0.2);
+              ctx.debris.spawn({ kind: 'solid', x: ctx.x, y: 1.0, z: ctx.z, vx: Math.cos(ang) * 1.4, vy: ctx.rand.range(3, 4.6), vz: Math.sin(ang) * 1.4, sx: 0.035, sy: 0.02, sz: 0.5, color: cols[i % cols.length], life: 1.6, gravity: 3.2, spin: 5, shrink: false }, ctx.rand.next);
+            }
+            burst(ctx, { y: 0.9, n: 24, speed: 2.4, colors: ['#fff6c0', '#ffffff'], life: 0.45, size: 0.14 });
+            ring(ctx, { from: 0.2, to: 1.4, life: 0.45, color: '#ffd23f' });
           }
+          if (t < 0.75) {
+            place(hat, ctx, 0, 1.22 + (1 - drop) * 1.6 + inf * 0.36, 0, 1);
+            hat.rotation.set(0, 0, 0);
+          } else {
+            const k = t - 0.75;
+            const air = Math.min(k, LAND);
+            const kb = Math.max(0, k - LAND);
+            const y = k < LAND ? 1.58 + 3.2 * k - 4.9 * k * k : 0.02 + Math.max(0, 1.1 * kb - 4.9 * kb * kb);
+            const d = air * 0.9 + kb * 0.3;
+            place(hat, ctx, Math.cos(hdir) * d, Math.max(0.02, y), Math.sin(hdir) * d, 1);
+            hat.rotation.set(0, k * 3, k < LAND ? k * 9 * ctx.motion : 1.25);
+          }
+          fade(hat, 1 - seg(t, 1.85, 2.15));
         },
       };
     },
@@ -320,6 +379,7 @@ export const BATCH2: PersonalFxDef[] = [
   {
     id: 'elimFx.origami_fold',
     duration: 2.3,
+    beat: { dur: 0.35, kind: 'spin', color: '#f5f5f5', sparks: ['#ffffff'] },
     sound: (ctx) => {
       for (let i = 0; i < 5; i++) play([{ noise: 3200 + i * 300, dur: 0.07, at: i * 0.09, vol: 0.25, q: 2 }])();
       play([{ noise: 900, slide: 2500, dur: 0.8, at: 0.6, vol: 0.12, q: 1 }])();

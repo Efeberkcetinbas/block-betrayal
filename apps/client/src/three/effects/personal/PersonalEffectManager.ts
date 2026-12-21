@@ -11,6 +11,7 @@ import { audio } from '../../../audio/AudioManager';
 import { perfCounters } from '../../perf';
 import { propGeometry, type PropName } from './props';
 import { ensureFx, PERSONAL_FX } from './registry';
+import { beatPose, delayed, resetActor, type Beat } from './kit';
 
 /**
  * Personal Elimination Effect Engine (Party Royale P4). Completely independent from the 11 block
@@ -70,6 +71,8 @@ export interface PersonalFxDef {
   /** Procedural sound recipe (or a function for layered / timed sounds). */
   sound: (ctx: PCtx) => void;
   create(ctx: PCtx): PersonalFxInstance;
+  /** Optional reaction beat before a sudden transformation (P14.3); total duration stays `duration`. */
+  beat?: Beat;
 }
 
 interface Running {
@@ -81,6 +84,8 @@ interface Running {
   owned: THREE.Object3D[];
   mats: THREE.MeshStandardMaterial[];
   onEnd?: () => void;
+  /** Beat handed over to the effect's own timeline. */
+  handed?: boolean;
 }
 
 /** Max simultaneous personal effects per quality (beyond that the classic fall is used — visual only). */
@@ -222,9 +227,15 @@ export class PersonalEffectManager {
       },
     };
     const inst = def.create(ctx);
+    // With a reaction beat the effect's props start in their t = 0 state (hidden) while the victim reacts.
+    if (def.beat) inst.update(0, 0);
     this.running.push({ key: o.key, def, ctx, inst, startAt: o.startAt ?? performance.now(), owned, mats, onEnd: o.onEnd });
     this.stats.played++;
-    def.sound(ctx);
+    const beat = def.beat;
+    if (beat) {
+      audio.synth([{ tone: 520, slide: 880, dur: 0.12, type: 'triangle', vol: 0.04 }, { noise: 2200, dur: 0.08, vol: 0.12 }]);
+      delayed(beat.dur, () => def.sound(ctx));
+    } else def.sound(ctx);
     return true;
   }
 
@@ -281,7 +292,17 @@ export class PersonalEffectManager {
     this.smoke.setScale(pixelsPerUnit);
     for (const r of [...this.running]) {
       const t = (now - r.startAt) / 1000;
-      if (t >= 0) r.inst.update(t, dt);
+      const b = r.def.beat;
+      if (b && t >= 0 && t < b.dur) beatPose(r.ctx, t, b);
+      else if (b && t >= 0) {
+        if (!r.handed) {
+          r.handed = true;
+          resetActor(r.ctx);
+        }
+        // The rest of the timeline runs a little faster so the effect still ends at `duration`.
+        const k = r.def.duration / (r.def.duration - b.dur);
+        r.inst.update((t - b.dur) * k, dt * k);
+      } else if (t >= 0) r.inst.update(t, dt);
       if (t > r.def.duration + 0.25) this.finish(r);
     }
     this.glow.update(dt);

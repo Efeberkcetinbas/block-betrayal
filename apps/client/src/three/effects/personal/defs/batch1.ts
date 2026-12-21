@@ -104,30 +104,56 @@ export const BATCH1: PersonalFxDef[] = [
   {
     id: 'elimFx.black_hole',
     duration: 1.9,
-    sound: play([{ tone: 90, slide: 28, dur: 1.5, type: 'sawtooth', vol: 0.12 }, { noise: 220, slide: 60, dur: 1.4, vol: 0.4, q: 1.5 }, { tone: 1400, slide: 80, dur: 0.6, at: 1.1, type: 'sine', vol: 0.05 }]),
+    // P14.3 story: a black hole tears open next to the victim; bits of the block and the victim's feet are dragged
+    // in first — the victim spirals around the rim (tilted toward it, stretching), is swallowed, and the hole snaps
+    // shut with a flash.
+    sound: play([{ tone: 90, slide: 28, dur: 1.3, type: 'sawtooth', vol: 0.12 }, { noise: 220, slide: 60, dur: 1.2, vol: 0.4, q: 1.5 }, { tone: 1400, slide: 80, dur: 0.45, at: 1.05, type: 'sine', vol: 0.05 }, { noise: 600, dur: 0.12, at: 1.38, vol: 0.35 }, { tone: 220, slide: 880, dur: 0.15, at: 1.4, type: 'sine', vol: 0.04 }]),
     create(ctx) {
       const a = ctx.actor;
       const hole = ctx.prop('hole');
+      const ha = ctx.rand.range(0, Math.PI * 2);
+      const hx = Math.cos(ha) * 0.34;
+      const hz = Math.sin(ha) * 0.34;
       let spin = 0;
+      let closed = false;
       return {
         update(t, dt) {
-          const open = ease.back(seg(t, 0, 0.35)) * (1 - ease.in(seg(t, 1.45, 1.85)));
-          place(hole, ctx, 0, 0.03, 0, open);
-          const pull = ease.in(seg(t, 0.25, 1.35));
-          spin += dt * (3 + pull * 20) * ctx.motion;
-          a.body.rotation.y = spin;
-          a.body.scale.set(Math.max(0.03, 1 - pull * 0.9), 1 + pull * 0.9, Math.max(0.03, 1 - pull * 0.9));
-          a.body.position.y = -pull * 1.6;
+          const open = ease.back(seg(t, 0, 0.3)) * (1 - ease.in(seg(t, 1.3, 1.45)));
+          place(hole, ctx, hx, 0.03, hz, Math.max(0.001, open * 1.15));
+          hole.rotation.y = -t * 2;
+          const pull = ease.in(seg(t, 0.25, 1.2));
+          spin += dt * (1 + pull * 14) * ctx.motion;
+          // Spiral: from the victim's spot (radius 0.34 around the hole) down to the centre.
+          const r = 0.34 * (1 - pull);
+          const ang = ha + Math.PI + spin;
+          a.root.position.set(ctx.x + hx + Math.cos(ang) * r, 0, ctx.z + hz + Math.sin(ang) * r);
+          // Tilt toward the hole, stretch thin and tall, then sink into it.
+          const toX = -Math.cos(ang);
+          const toZ = -Math.sin(ang);
+          const tilt = 0.25 + pull * 0.5;
+          a.body.rotation.set(toZ * tilt * ctx.motion, spin * 0.6, -toX * tilt * ctx.motion);
+          a.body.scale.set(Math.max(0.05, 1 - pull * 0.85), 1 + pull * 0.8, Math.max(0.05, 1 - pull * 0.85));
+          a.body.position.y = -ease.in(seg(t, 0.85, 1.25)) * 1.5;
           a.setTint('#4b2a6b', pull);
-          a.setOpacity(1 - seg(t, 1.2, 1.4));
-          flail(ctx, t, 1 - pull);
-          if (t < 1.4)
+          a.setEmissive('#7c4dff', pull * 0.4 * ctx.flash);
+          a.setOpacity(1 - seg(t, 1.12, 1.27));
+          flail(ctx, t, 1 - pull * 0.6);
+          if (t > 0.2 && t < 1.2) {
             for (let i = 0; i < 2; i++) {
-              const ang = ctx.rand.range(0, Math.PI * 2);
-              const r = ctx.rand.range(0.8, 1.6);
-              ctx.glow.spawn({ x: ctx.x + Math.cos(ang) * r, y: ctx.rand.range(0.05, 0.9), z: ctx.z + Math.sin(ang) * r, life: 0.6, size: 0.09, sizeEnd: 0.02, color: '#ffb36b', colorEnd: '#7c4dff', alpha: ctx.flash, alphaEnd: 0, attract: 9, ax: ctx.x, ay: 0, az: ctx.z, swirl: 8 });
+              const ga = ctx.rand.range(0, Math.PI * 2);
+              const gr = ctx.rand.range(0.8, 1.6);
+              ctx.glow.spawn({ x: ctx.x + hx + Math.cos(ga) * gr, y: ctx.rand.range(0.05, 0.9), z: ctx.z + hz + Math.sin(ga) * gr, life: 0.6, size: 0.09, sizeEnd: 0.02, color: '#ffb36b', colorEnd: '#7c4dff', alpha: ctx.flash, alphaEnd: 0, attract: 9, ax: ctx.x + hx, ay: 0, az: ctx.z + hz, swirl: 8 });
             }
-          if (t > 1.35 && t < 1.4) ring(ctx, { from: 1.2, to: 0.05, life: 0.35, color: '#b388ff' });
+            if (ctx.rand.next() < 0.25) {
+              const da = ctx.rand.range(0, Math.PI * 2);
+              ctx.debris.spawn({ kind: 'solid', x: ctx.x + hx + Math.cos(da) * 0.5, y: 0.04, z: ctx.z + hz + Math.sin(da) * 0.5, vx: 0, vy: 0.6, vz: 0, sx: 0.07, sy: 0.07, sz: 0.07, color: ctx.rand.pick(['#6d4c41', '#7cb342', '#8d6e63']), life: 0.7, gravity: 0, spin: 9, attract: 7, ax: ctx.x + hx, ay: 0, az: ctx.z + hz, swirl: 6, shrink: true }, ctx.rand.next);
+            }
+          }
+          if (!closed && t >= 1.38) {
+            closed = true;
+            burst(ctx, { y: 0.1, ox: hx, oz: hz, n: 22, speed: 2.4, up: 0.6, colors: ['#ffffff', '#e1d5ff', '#b388ff'], life: 0.35, size: 0.1 });
+            ctx.rings.spawn({ x: ctx.x + hx, y: 0.05, z: ctx.z + hz, from: 0.05, to: 1.3, life: 0.4, color: '#b388ff', width: 0.25, opacity: 0.9 * ctx.flash });
+          }
         },
       };
     },
@@ -226,9 +252,11 @@ export const BATCH1: PersonalFxDef[] = [
   {
     id: 'elimFx.chicken_escape',
     duration: 2.2,
+    // P14.3 story: feathers sprout, the victim flaps its arms and bobs its head like a hen ("bawk!"), POOF — a big
+    // chicken stands there, panics, zig-zags across the block and tumbles off the edge.
     sound: (ctx) => {
-      play([{ noise: 900, dur: 0.25, vol: 0.4 }])();
-      for (let i = 0; i < 5; i++) play([{ tone: 700 + ctx.rand.range(-80, 180), slide: 520, dur: 0.09, at: 0.25 + i * 0.22, type: 'square', vol: 0.05 }])();
+      play([{ tone: 760, slide: 520, dur: 0.09, at: 0.06, type: 'square', vol: 0.045 }, { tone: 820, slide: 560, dur: 0.09, at: 0.26, type: 'square', vol: 0.045 }, { noise: 900, dur: 0.25, at: 0.45, vol: 0.4 }])();
+      for (let i = 0; i < 5; i++) play([{ tone: 700 + ctx.rand.range(-80, 180), slide: 520, dur: 0.09, at: 0.6 + i * 0.22, type: 'square', vol: 0.05 }])();
     },
     create(ctx) {
       const a = ctx.actor;
@@ -237,18 +265,27 @@ export const BATCH1: PersonalFxDef[] = [
       let poof = false;
       return {
         update(t) {
-          if (!poof && t > 0.12) {
+          const fea = seg(t, 0, 0.4);
+          if (t < 0.45) {
+            a.setTint('#ffffff', fea * 0.75);
+            const flap = Math.sin(t * 30) * 0.5 * ctx.motion;
+            a.parts.armL.rotation.set(0, 0, -0.7 - flap);
+            a.parts.armR.rotation.set(0, 0, 0.7 + flap);
+            a.body.rotation.x = Math.max(0, Math.sin(t * 14)) * 0.14 * ctx.motion;
+            if (ctx.rand.next() < 0.4) burst(ctx, { y: ctx.rand.range(0.4, 1.2), n: 1, speed: 0.4, up: 0.3, colors: ['#ffffff', '#fafafa'], life: 0.6, size: 0.07, gravity: 0.6, spread: 0.3 });
+          }
+          if (!poof && t >= 0.45) {
             poof = true;
             a.setOpacity(0);
             burst(ctx, { y: 0.6, n: 18, speed: 1.4, colors: ['#ffffff', '#e0e0e0'], life: 0.6, size: 0.35, sizeEnd: 0.6, pool: 'smoke', alpha: 0.8 });
             shatter(ctx, { n: 10, colors: ['#ffffff', '#fafafa'], speed: 1.2, up: 2.5, size: [0.05, 0.08], gravity: 1.2, life: 1.6, spin: 10 });
           }
-          a.body.scale.setScalar(Math.max(0.05, 1 - seg(t, 0, 0.12)));
-          const run = seg(t, 0.15, 1.6);
+          const run = seg(t, 0.55, 1.7);
           const zig = Math.sin(run * 18) * 0.25 * ctx.motion;
           const dist = run * 1.9;
-          const fall = ease.in(seg(t, 1.4, 2.15));
-          place(chick, ctx, Math.cos(dir) * dist - Math.sin(dir) * zig, Math.abs(Math.sin(t * 22)) * 0.08 - fall * 6, Math.sin(dir) * dist + Math.cos(dir) * zig, t < 0.15 ? ease.back(seg(t, 0.1, 0.15)) : 1);
+          const fall = ease.in(seg(t, 1.55, 2.15));
+          const appear = t < 0.45 ? 0.001 : ease.back(seg(t, 0.45, 0.55));
+          place(chick, ctx, Math.cos(dir) * dist - Math.sin(dir) * zig, Math.abs(Math.sin(t * 22)) * 0.1 * (t > 0.55 ? 1 : 0) - fall * 6, Math.sin(dir) * dist + Math.cos(dir) * zig, appear * 2.2);
           chick.rotation.y = Math.PI / 2 - dir + Math.cos(run * 18) * 0.5;
           chick.rotation.x = fall * 3;
         },
@@ -258,6 +295,7 @@ export const BATCH1: PersonalFxDef[] = [
   {
     id: 'elimFx.rubber_duck',
     duration: 2.0,
+    beat: { dur: 0.35, kind: 'squash', color: '#ffd23f', sparks: ['#ffd23f', '#4fc3f7'] },
     sound: play([{ tone: 1300, slide: 900, dur: 0.16, at: 0.32, type: 'square', vol: 0.06 }, { tone: 1250, slide: 850, dur: 0.16, at: 0.75, type: 'square', vol: 0.06 }, { noise: 700, dur: 0.5, at: 1.2, vol: 0.2, q: 3 }]),
     create(ctx) {
       const a = ctx.actor;

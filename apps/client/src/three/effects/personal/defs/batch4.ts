@@ -153,7 +153,7 @@ export const BATCH4: PersonalFxDef[] = [
   {
     id: 'elimFx.rainbow_burst',
     duration: 2.0,
-    sound: play([523, 587, 659, 698, 784, 880, 988, 1047].map((f, i) => ({ tone: f, dur: 0.12, at: i * 0.06, type: 'triangle' as const, vol: 0.05 }))),
+    sound: play([523, 587, 659, 698, 784, 880, 988, 1047].map((f, i) => ({ tone: f, dur: 0.12, at: i * 0.075, type: 'triangle' as const, vol: 0.05 }))),
     create(ctx) {
       const a = ctx.actor;
       const arc = ctx.prop('rainbow', true);
@@ -161,14 +161,18 @@ export const BATCH4: PersonalFxDef[] = [
         update(t) {
           const c = ['#ff4040', '#ff9f1c', '#ffd23f', '#3ddc84', '#3d8bff', '#b46bff'][Math.floor(t * 14) % 6];
           a.setTint(c, seg(t, 0, 0.3) * 0.7);
-          a.body.scale.setScalar(1 + ease.in(seg(t, 0.2, 0.45)) * 0.3);
-          a.setOpacity(t < 0.45 ? 1 : 0);
-          const g = ease.back(seg(t, 0.45, 0.9)) * (1 - seg(t, 1.5, 1.95));
+          a.body.scale.setScalar(1 + ease.in(seg(t, 0.35, 0.6)) * 0.3);
+          a.body.position.y = ease.out(seg(t, 0, 0.6)) * 0.3;
+          a.parts.armL.rotation.set(0, 0, -1.3 * seg(t, 0, 0.3));
+          a.parts.armR.rotation.set(0, 0, 1.3 * seg(t, 0, 0.3));
+          a.setEmissive(c, seg(t, 0.1, 0.6) * 0.35 * ctx.flash);
+          a.setOpacity(t < 0.6 ? 1 : 0);
+          const g = ease.back(seg(t, 0.6, 1.0)) * (1 - seg(t, 1.5, 1.95));
           place(arc, ctx, 0, 0, 0, g * 1.3);
           arc.rotation.y = 0.45;
           fade(arc, 0.9);
           glowProp(arc, '#ffffff', 0.25 * ctx.flash);
-          if (t > 0.45 && t < 0.5) {
+          if (t > 0.6 && t < 0.65) {
             const cols = ['#ff4040', '#ff9f1c', '#ffd23f', '#3ddc84', '#3d8bff', '#b46bff'];
             burst(ctx, { y: 0.8, n: 48, speed: 2.4, colors: cols, life: 0.9, size: 0.12, gravity: 1 });
             ring(ctx, { from: 0.2, to: 1.6, life: 0.5, color: '#ffd23f' });
@@ -180,31 +184,36 @@ export const BATCH4: PersonalFxDef[] = [
   {
     id: 'elimFx.fairy_wings',
     duration: 2.3,
-    sound: play([{ tone: 2093, dur: 0.12, type: 'sine', vol: 0.04 }, { tone: 2637, dur: 0.12, at: 0.1, type: 'sine', vol: 0.04 }, { noise: 6000, dur: 1.2, at: 0.3, vol: 0.05, q: 2 }, { tone: 3136, dur: 0.3, at: 1.6, type: 'sine', vol: 0.03 }]),
+    // P14.3 story: big glittering fairy wings unfold on the victim's back, they flutter, lift off the block and
+    // flutter away in a sparkling zig-zag until they are a tiny glint in the sky.
+    sound: play([{ tone: 2093, dur: 0.12, type: 'sine', vol: 0.04 }, { tone: 2637, dur: 0.12, at: 0.1, type: 'sine', vol: 0.04 }, { noise: 6000, dur: 1.2, at: 0.45, vol: 0.05, q: 2 }, { tone: 3136, dur: 0.3, at: 1.7, type: 'sine', vol: 0.03 }]),
     create(ctx) {
       const a = ctx.actor;
       const wl = ctx.prop('fairy_wing');
       const wr = ctx.prop('fairy_wing');
       return {
         update(t) {
-          // Shrinks to fairy size, sprouts translucent wings and flutters away in a looping path.
-          const s = 1 - ease.out(seg(t, 0, 0.5)) * 0.55;
-          const fly = seg(t, 0.4, 2.2);
+          const s = 1 - ease.out(seg(t, 0.3, 0.8)) * 0.3;
+          const fly = seg(t, 0.45, 2.2);
+          const hover = ease.out(seg(t, 0.2, 0.45)) * 0.15;
           const x = Math.sin(fly * 7) * 0.5 * fly;
-          const y = 0.2 + fly * 2.2 + Math.sin(fly * 14) * 0.08;
+          const y = hover + fly * 2.2 + Math.sin(fly * 14) * 0.08;
           const z = -fly * 1.2;
           a.root.position.set(ctx.x + x, y, ctx.z + z);
           a.body.scale.setScalar(s);
           a.setOpacity(1 - seg(t, 1.9, 2.2));
-          a.setEmissive('#f8bbd0', 0.3 * ctx.flash);
-          const flap = Math.sin(t * 40) * 0.7 * ctx.motion;
-          const g = ease.back(seg(t, 0.2, 0.5)) * s * 1.6 * (1 - seg(t, 1.9, 2.2));
-          place(wl, ctx, x, y + 0.75 * s, z - 0.1, g);
-          place(wr, ctx, x, y + 0.75 * s, z - 0.1, g);
+          a.setEmissive('#f8bbd0', (0.15 + seg(t, 0, 0.4) * 0.25) * ctx.flash);
+          a.parts.armL.rotation.set(0, 0, -0.5 * seg(t, 0.2, 0.5));
+          a.parts.armR.rotation.set(0, 0, 0.5 * seg(t, 0.2, 0.5));
+          const flap = Math.sin(t * (t < 0.45 ? 14 : 40)) * 0.7 * ctx.motion;
+          const g = ease.back(seg(t, 0.05, 0.4)) * 2.0 * s * (1 - seg(t, 1.9, 2.2));
+          place(wl, ctx, x, y + 0.78 * s, z - 0.12 * s, g);
+          place(wr, ctx, x, y + 0.78 * s, z - 0.12 * s, g);
           wl.rotation.set(0, Math.PI + flap, 0);
           wr.rotation.set(0, -flap, 0);
-          fade(wl, 0.7);
-          if (ctx.rand.next() < 0.6) burst(ctx, { y: y + 0.4, ox: x, oz: z, n: 1, speed: 0.15, colors: ['#f8bbd0', '#fff59d', '#ffffff'], life: 0.6, size: 0.05, gravity: 0.4 });
+          fade(wl, 0.75);
+          glowProp(wl, '#f8bbd0', 0.35 * ctx.flash);
+          if (ctx.rand.next() < 0.7) burst(ctx, { y: y + 0.6 * s, ox: x, oz: z - 0.1, n: 1, speed: 0.15, colors: ['#f8bbd0', '#fff59d', '#ffffff'], life: 0.6, size: 0.06, gravity: 0.4, spread: 0.3 });
         },
       };
     },
@@ -213,21 +222,33 @@ export const BATCH4: PersonalFxDef[] = [
   {
     id: 'elimFx.diamond_rain',
     duration: 2.1,
+    // P14.3 story: the victim crystallizes from the feet up (facets glinting, a creak), shatters into light, and a
+    // shower of big diamonds rains back down and bounces on the block.
     sound: (ctx) => {
-      for (let i = 0; i < 10; i++) play([{ tone: ctx.rand.pick([2093, 2349, 2637, 3136]), dur: 0.08, at: 0.3 + i * 0.09, type: 'sine', vol: 0.03 }])();
-      play([{ noise: 7000, dur: 0.3, at: 0.25, vol: 0.3, filter: 'highpass' }])();
+      play([{ tone: 2093, slide: 3136, dur: 0.45, type: 'sine', vol: 0.035 }, { noise: 9000, dur: 0.05, at: 0.36, vol: 0.12, filter: 'highpass' }, { noise: 7000, dur: 0.3, at: 0.45, vol: 0.32, filter: 'highpass' }])();
+      for (let i = 0; i < 10; i++) play([{ tone: ctx.rand.pick([2093, 2349, 2637, 3136]), dur: 0.08, at: 0.62 + i * 0.09, type: 'sine', vol: 0.03 }])();
     },
     create(ctx) {
       const a = ctx.actor;
       const gems = Array.from({ length: 10 }, () => ctx.prop('diamond'));
-      const v = gems.map(() => ({ x: ctx.rand.range(-0.7, 0.7), z: ctx.rand.range(-0.7, 0.7), d: ctx.rand.range(0.3, 1.0) }));
+      const v = gems.map(() => ({ x: ctx.rand.range(-0.7, 0.7), z: ctx.rand.range(-0.7, 0.7), d: ctx.rand.range(0.55, 1.15) }));
+      let broke = false;
       return {
         update(t) {
-          // Glitters, shatters into light; a shower of big diamonds rains back down and bounces.
-          a.setEmissive('#e0f7ff', seg(t, 0, 0.25) * 1.2 * ctx.flash);
-          a.setTint('#bdefff', seg(t, 0, 0.25));
-          if (t > 0.25 && t < 0.3) {
+          const c = seg(t, 0, 0.45);
+          a.setTint('#bdefff', c);
+          a.setEmissive('#e0f7ff', (0.2 + 0.8 * c) * ctx.flash);
+          a.parts.armL.rotation.set(-0.2 * c, 0, -0.06 - 0.3 * c);
+          a.parts.armR.rotation.set(-0.2 * c, 0, 0.06 + 0.3 * c);
+          a.body.position.x = t > 0.34 && t < 0.45 ? Math.sin(t * 120) * 0.01 * ctx.motion : 0;
+          if (t < 0.45 && ctx.rand.next() < 0.7) {
+            const ang = ctx.rand.range(0, Math.PI * 2);
+            burst(ctx, { y: c * 1.35, ox: Math.cos(ang) * 0.24, oz: Math.sin(ang) * 0.17, n: 1, speed: 0.05, colors: ['#ffffff', '#9ff3ff'], life: 0.25, size: 0.09, shape: 2, spread: 0.02 });
+          }
+          if (!broke && t >= 0.45) {
+            broke = true;
             a.setOpacity(0);
+            shatter(ctx, { n: 20, kind: 'glass', colors: ['#bdefff', '#9ff3ff', '#ffffff'], speed: 2.4, up: 2.2, size: [0.05, 0.11], life: 0.9, spin: 12 });
             burst(ctx, { y: 0.7, n: 30, speed: 2.4, up: 2, colors: ['#ffffff', '#9ff3ff'], life: 0.6, size: 0.1 });
           }
           gems.forEach((g, i) => {
@@ -237,7 +258,7 @@ export const BATCH4: PersonalFxDef[] = [
             g.rotation.y = t * 3 + i;
           });
           glowProp(gems[0], '#9ff3ff', 0.6 * ctx.flash);
-          fade(gems[0], 1 - seg(t, 1.7, 2.05));
+          fade(gems[0], 1 - seg(t, 1.75, 2.05));
         },
       };
     },
@@ -301,7 +322,7 @@ export const BATCH4: PersonalFxDef[] = [
   {
     id: 'elimFx.treasure_chest',
     duration: 2.2,
-    sound: play([{ noise: 400, dur: 0.2, vol: 0.3, filter: 'lowpass' }, { tone: 220, dur: 0.12, at: 0.5, type: 'square', vol: 0.08 }, { noise: 2000, dur: 0.1, at: 0.52, vol: 0.3 }, { tone: 1568, dur: 0.2, at: 1.3, type: 'triangle', vol: 0.05 }, { tone: 2093, dur: 0.3, at: 1.42, type: 'triangle', vol: 0.05 }]),
+    sound: play([{ noise: 400, dur: 0.2, vol: 0.3, filter: 'lowpass' }, { tone: 220, dur: 0.12, at: 0.5, type: 'square', vol: 0.08 }, { noise: 2000, dur: 0.1, at: 0.52, vol: 0.3 }, ...[0.72, 0.9, 1.04].map((at) => ({ noise: 260, dur: 0.08, at, vol: 0.28, filter: 'lowpass' as BiquadFilterType })), { tone: 1568, dur: 0.2, at: 1.3, type: 'triangle', vol: 0.05 }, { tone: 2093, dur: 0.3, at: 1.42, type: 'triangle', vol: 0.05 }]),
     create(ctx) {
       const a = ctx.actor;
       const chest = ctx.prop('chest');
@@ -313,7 +334,12 @@ export const BATCH4: PersonalFxDef[] = [
           place(chest, ctx, 0, 0, 0, pop * 1.1);
           const lidOpen = t < 0.5 ? 1 : t < 1.2 ? 1 - ease.out(seg(t, 0.45, 0.55)) : ease.out(seg(t, 1.2, 1.45));
           place(lid, ctx, 0, 0.44 * pop, -0.25, pop * 1.1);
-          lid.rotation.x = -lidOpen * 1.6;
+          // Struggle inside: the closed chest jitters and the lid bumps up three times.
+          const bump = [0.72, 0.9, 1.04].reduce((m, at) => Math.max(m, Math.max(0, 1 - Math.abs(t - at) / 0.06)), 0);
+          const shake = t > 0.6 && t < 1.15 ? Math.sin(t * 60) * 0.03 * ctx.motion * (1 - seg(t, 0.95, 1.15)) : 0;
+          chest.position.x += shake;
+          lid.position.x += shake;
+          lid.rotation.x = -(lidOpen + (t < 1.2 ? bump * 0.22 : 0)) * 1.6;
           const scoop = ease.in(seg(t, 0.15, 0.5));
           a.root.position.y = 0.6 * scoop - scoop * scoop * 0.9;
           a.body.scale.setScalar(Math.max(0.05, 1 - scoop * 0.6));
@@ -330,28 +356,53 @@ export const BATCH4: PersonalFxDef[] = [
   {
     id: 'elimFx.ruby_shatter',
     duration: 1.9,
-    sound: play([{ tone: 1175, dur: 0.4, type: 'sine', vol: 0.05 }, { noise: 3500, dur: 0.25, at: 0.6, vol: 0.45, filter: 'highpass' }, ...[0.9, 1.05, 1.2, 1.32].map((at) => ({ tone: 2600, dur: 0.04, at, type: 'sine' as const, vol: 0.03 }))]),
+    // P14.3 story: ruby spikes burst out of the block in a ring and close in like a cage; the trapped victim turns
+    // red with two heartbeat pulses, then everything shatters — one big ruby is left spinning and drops on the block.
+    sound: play([...[0, 0.06, 0.12, 0.18, 0.24, 0.3].map((at) => ({ tone: 1175, slide: 1568, dur: 0.07, at, type: 'sine' as const, vol: 0.03 })), { tone: 70, dur: 0.1, at: 0.3, type: 'sine', vol: 0.16 }, { tone: 70, dur: 0.1, at: 0.48, type: 'sine', vol: 0.16 }, { noise: 3500, dur: 0.25, at: 0.62, vol: 0.45, filter: 'highpass' }, { tone: 2349, dur: 0.12, at: 1.32, type: 'triangle', vol: 0.04 }, ...[0.9, 1.05, 1.2].map((at) => ({ tone: 2600, dur: 0.04, at, type: 'sine' as const, vol: 0.03 }))]),
     create(ctx) {
       const a = ctx.actor;
-      const gems = Array.from({ length: 8 }, () => ctx.prop('ruby'));
+      const spikes = [0, 1, 2, 3, 4, 5].map(() => ctx.prop('ruby_spike'));
+      const gems = Array.from({ length: 6 }, () => ctx.prop('ruby'));
+      const big = ctx.prop('ruby');
       const v = gems.map(() => ({ ang: ctx.rand.range(0, Math.PI * 2), sp: ctx.rand.range(0.8, 1.8), up: ctx.rand.range(2, 3.5) }));
+      let broke = false;
       return {
         update(t) {
-          // Turns glossy ruby and spins up, cracks, bursts into red gems that bounce across the block.
-          a.setTint('#e0213a', seg(t, 0, 0.35));
-          a.setEmissive('#ff1744', seg(t, 0.1, 0.6) * 0.5 * ctx.flash);
-          a.body.rotation.y = ease.in(seg(t, 0, 0.6)) * 8 * ctx.motion;
-          a.setOpacity(t < 0.6 ? 1 : 0);
+          spikes.forEach((s, i) => {
+            const ang = (i / 6) * Math.PI * 2;
+            const g = ease.back(seg(t, i * 0.05, 0.25 + i * 0.05));
+            const close = ease.out(seg(t, 0.3, 0.5));
+            place(s, ctx, Math.cos(ang) * (0.38 - close * 0.08), 0, Math.sin(ang) * (0.38 - close * 0.08), g * 1.3);
+            // Lean inward (toward the victim) more as the cage closes.
+            s.rotation.set(Math.sin(ang) * (0.2 + close * 0.25), 0, -Math.cos(ang) * (0.2 + close * 0.25));
+            s.visible = !broke;
+          });
+          a.setTint('#e0213a', seg(t, 0.1, 0.5) * 0.8);
+          const beat = Math.exp(-Math.pow((t - 0.3) / 0.04, 2)) + Math.exp(-Math.pow((t - 0.48) / 0.04, 2));
+          a.setEmissive('#ff1744', (0.15 + beat * 0.8) * ctx.flash);
+          a.body.scale.setScalar(1 + beat * 0.05);
+          a.parts.armL.rotation.set(-0.3, 0, 0.05);
+          a.parts.armR.rotation.set(-0.3, 0, -0.05);
+          a.setOpacity(t < 0.62 ? 1 : 0);
+          if (!broke && t >= 0.62) {
+            broke = true;
+            shatter(ctx, { n: 22, kind: 'glass', colors: ['#ff5252', '#e0213a', '#ffcdd2'], speed: 2.2, up: 2, size: [0.05, 0.12], life: 0.9 });
+            burst(ctx, { y: 0.8, n: 20, speed: 2.2, colors: ['#ff8a80', '#ffffff'], life: 0.35, size: 0.1, shape: 2 });
+          }
           gems.forEach((g, i) => {
-            const k = Math.max(0, t - 0.6);
+            const k = Math.max(0, t - 0.62);
             const y = 0.7 + v[i].up * k - 6 * k * k;
             const by = y > 0.06 ? y : 0.06 + Math.abs(Math.sin(k * 9)) * 0.15 * Math.max(0, 1 - k);
-            place(g, ctx, Math.cos(v[i].ang) * v[i].sp * k, by, Math.sin(v[i].ang) * v[i].sp * k, k > 0 ? 1.4 : 0.001);
+            place(g, ctx, Math.cos(v[i].ang) * v[i].sp * k, by, Math.sin(v[i].ang) * v[i].sp * k, k > 0 ? 1.2 : 0.001);
             g.rotation.set(k * 6, k * 4, 0);
           });
-          glowProp(gems[0], '#ff1744', 0.4 * ctx.flash);
-          fade(gems[0], 1 - seg(t, 1.6, 1.88));
-          if (t > 0.6 && t < 0.65) shatter(ctx, { n: 16, kind: 'glass', colors: ['#ff5252', '#e0213a', '#ffcdd2'], speed: 2, up: 2, size: [0.05, 0.1], life: 0.9 });
+          // The big ruby: rises out of the shards, hangs spinning, then drops and settles on the block.
+          const rise = ease.out(seg(t, 0.62, 0.85));
+          const drop = ease.bounce(seg(t, 1.1, 1.45));
+          place(big, ctx, 0, 0.15 + rise * 0.85 - drop * 0.82, 0, t > 0.62 ? 3.4 : 0.001);
+          big.rotation.set(0, t * 4, 0);
+          glowProp(big, '#ff1744', 0.5 * ctx.flash);
+          fade(big, 1 - seg(t, 1.6, 1.88));
         },
       };
     },
@@ -359,16 +410,33 @@ export const BATCH4: PersonalFxDef[] = [
   {
     id: 'elimFx.platinum_burst',
     duration: 1.7,
-    sound: play([{ tone: 1760, slide: 3520, dur: 0.3, type: 'sine', vol: 0.05 }, { noise: 9000, dur: 0.4, at: 0.3, vol: 0.35, filter: 'highpass' }, { tone: 440, dur: 0.8, at: 0.3, type: 'sine', vol: 0.06 }]),
+    // P14.3 story: a bright polish sweep plates the victim in platinum from the feet up (a stiff statue pose),
+    // hairline cracks tick across it, then it bursts in an icy platinum shockwave of chrome flakes.
+    sound: play([{ tone: 1760, slide: 3520, dur: 0.45, type: 'sine', vol: 0.045 }, ...[0.42, 0.47, 0.51].map((at) => ({ noise: 9000, dur: 0.03, at, vol: 0.15, filter: 'highpass' as BiquadFilterType })), { noise: 9000, dur: 0.4, at: 0.55, vol: 0.35, filter: 'highpass' }, { tone: 440, dur: 0.8, at: 0.55, type: 'sine', vol: 0.06 }]),
     create(ctx) {
       const a = ctx.actor;
+      let burstDone = false;
       return {
         update(t) {
-          // Cold silver polish, then an icy platinum shockwave: three crisp concentric rings + chrome flakes.
-          a.setTint('#e8eef5', seg(t, 0, 0.3));
-          a.setEmissive('#ffffff', seg(t, 0.15, 0.3) * 0.8 * ctx.flash);
-          a.setOpacity(t < 0.3 ? 1 : 0);
-          if (t > 0.3 && t < 0.35) {
+          const plate = seg(t, 0, 0.45);
+          a.setTint('#e8eef5', plate);
+          a.setEmissive('#ffffff', (0.15 + 0.55 * plate) * ctx.flash);
+          a.parts.armL.rotation.set(-0.15 * plate, 0, -0.12 * plate);
+          a.parts.armR.rotation.set(-0.15 * plate, 0, 0.12 * plate);
+          a.parts.legL.rotation.set(0, 0, 0);
+          a.parts.legR.rotation.set(0, 0, 0);
+          if (t < 0.45) {
+            const y = plate * 1.4;
+            for (let i = 0; i < 3; i++) {
+              const ang = ctx.rand.range(0, Math.PI * 2);
+              ctx.glow.spawn({ x: ctx.x + Math.cos(ang) * 0.3, y, z: ctx.z + Math.sin(ang) * 0.22, life: 0.14, size: 0.1, sizeEnd: 0.02, color: '#ffffff', alpha: 0.9 * ctx.flash, alphaEnd: 0 });
+            }
+          }
+          a.body.position.x = t > 0.42 && t < 0.55 ? Math.sin(t * 90) * 0.012 * ctx.motion : 0;
+          if (t > 0.42 && t < 0.55 && ctx.rand.next() < 0.5) burst(ctx, { y: ctx.rand.range(0.3, 1.2), n: 1, speed: 0.6, colors: ['#ffffff'], life: 0.12, size: 0.06 });
+          a.setOpacity(t < 0.55 ? 1 : 0);
+          if (!burstDone && t >= 0.55) {
+            burstDone = true;
             for (let i = 0; i < 3; i++) ring(ctx, { y: 0.06 + i * 0.5, from: 0.2, to: 1.6 + i * 0.3, life: 0.5 + i * 0.1, color: i === 1 ? '#ffffff' : '#cfd8dc', width: 0.18, delay: i * 0.06 });
             shatter(ctx, { n: 30, colors: ['#eceff1', '#b0bec5', '#ffffff'], speed: 3, up: 1.5, size: [0.03, 0.07], gravity: 3, life: 1.0, spin: 16 });
             burst(ctx, { y: 0.7, n: 20, speed: 2.6, colors: ['#ffffff', '#e1f5fe'], life: 0.35, size: 0.08, shape: 2 });
@@ -439,6 +507,7 @@ export const BATCH4: PersonalFxDef[] = [
   {
     id: 'elimFx.paper_plane',
     duration: 2.3,
+    beat: { dur: 0.3, kind: 'squash', color: '#ffffff', sparks: ['#ffffff', '#e3f2fd'] },
     sound: play([{ noise: 3000, dur: 0.1, vol: 0.3, q: 2 }, { noise: 3400, dur: 0.1, at: 0.15, vol: 0.3, q: 2 }, { noise: 1200, slide: 2400, dur: 1.4, at: 0.5, vol: 0.12, q: 0.8 }]),
     create(ctx) {
       const a = ctx.actor;
@@ -464,6 +533,7 @@ export const BATCH4: PersonalFxDef[] = [
   {
     id: 'elimFx.squeaky_toy',
     duration: 1.9,
+    beat: { dur: 0.3, kind: 'squash', color: '#ffb3d9', sparks: ['#ffffff', '#ffd23f'] },
     sound: play([{ tone: 1500, slide: 1100, dur: 0.15, type: 'square', vol: 0.06 }, { tone: 1400, slide: 1000, dur: 0.12, at: 0.45, type: 'square', vol: 0.05 }, { tone: 1300, slide: 900, dur: 0.1, at: 0.75, type: 'square', vol: 0.04 }]),
     create(ctx) {
       const a = ctx.actor;
@@ -488,25 +558,41 @@ export const BATCH4: PersonalFxDef[] = [
   {
     id: 'elimFx.ink_splash',
     duration: 1.9,
-    sound: play([{ noise: 700, slide: 200, dur: 0.35, vol: 0.5, q: 1 }, { tone: 120, slide: 60, dur: 0.3, type: 'sine', vol: 0.12 }]),
+    // P14.3 story: a giant ink drop falls on the victim (who looks up, arms raised) — SPLAT — the ink runs down from
+    // the head, the victim melts into the blot, and the blot soaks into the block.
+    sound: play([{ tone: 1200, slide: 420, dur: 0.32, type: 'sine', vol: 0.025 }, { noise: 700, slide: 200, dur: 0.35, at: 0.32, vol: 0.5, q: 1 }, { tone: 120, slide: 60, dur: 0.3, at: 0.34, type: 'sine', vol: 0.12 }, { tone: 160, slide: 60, dur: 0.25, at: 0.7, type: 'sine', vol: 0.08 }]),
     create(ctx) {
       const a = ctx.actor;
+      const drop = ctx.prop('ink_drop');
       const ink = ctx.prop('ink');
       let splat = false;
       return {
         update(t) {
-          // Turns to ink (dark, dripping), then SPLAT into a big ink blot on the block that soaks away.
-          a.setTint('#141026', seg(t, 0, 0.25));
-          a.body.scale.set(1, 1 - ease.in(seg(t, 0.15, 0.35)) * 0.9, 1);
-          if (t < 0.35 && ctx.rand.next() < 0.4) burst(ctx, { y: ctx.rand.range(0.3, 1.2), n: 1, speed: 0.1, up: -1, colors: ['#141026'], life: 0.4, size: 0.08, pool: 'smoke', alpha: 0.9, gravity: 4 });
-          if (!splat && t > 0.35) {
-            splat = true;
-            a.setOpacity(0);
-            shatter(ctx, { n: 18, colors: ['#141026', '#2a1f4a'], speed: 2.4, up: 1.2, size: [0.05, 0.1], gravity: 9, life: 0.6, spin: 2 });
+          const fall = ease.in(seg(t, 0, 0.32));
+          place(drop, ctx, 0, 3.2 - fall * 1.95, 0, t < 0.32 ? 1 : 0.001);
+          const look = seg(t, 0, 0.25);
+          if (t < 0.32) {
+            a.body.rotation.x = -0.22 * look;
+            a.parts.armL.rotation.set(-2.5 * look, 0, -0.35);
+            a.parts.armR.rotation.set(-2.5 * look, 0, 0.35);
           }
-          place(ink, ctx, 0, 0.012, 0, ease.out(seg(t, 0.35, 0.5)) * 1.2);
+          if (!splat && t >= 0.32) {
+            splat = true;
+            stand(ctx);
+            a.body.rotation.x = 0;
+            for (let i = 0; i < ctx.count(18, 6); i++) {
+              const ang = ctx.rand.range(0, Math.PI * 2);
+              ctx.smoke.spawn({ x: ctx.x, y: 1.3, z: ctx.z, vx: Math.cos(ang) * ctx.rand.range(1, 2.2), vy: ctx.rand.range(0.3, 1.6), vz: Math.sin(ang) * ctx.rand.range(1, 2.2), life: 0.6, size: 0.12, sizeEnd: 0.05, color: '#141026', alpha: 0.95, alphaEnd: 0.6, gravity: 9 });
+            }
+          }
+          a.setTint('#141026', seg(t, 0.32, 0.5));
+          const melt = ease.in(seg(t, 0.45, 0.95));
+          if (t >= 0.32) a.body.scale.set(1 + melt * 0.35, Math.max(0.04, 1 - melt * 0.96), 1 + melt * 0.35);
+          a.setOpacity(t < 0.95 ? 1 : 0);
+          if (t > 0.35 && t < 0.95 && ctx.rand.next() < 0.5) burst(ctx, { y: ctx.rand.range(0.1, 1.1) * (1 - melt), n: 1, speed: 0.1, up: -1, colors: ['#141026'], life: 0.35, size: 0.08, pool: 'smoke', alpha: 0.9, gravity: 5, spread: 0.22 });
+          place(ink, ctx, 0, 0.012, 0, ease.out(seg(t, 0.35, 0.7)) * 1.25);
           ink.scale.y = 1;
-          fade(ink, 1 - seg(t, 1.3, 1.85));
+          fade(ink, 1 - seg(t, 1.35, 1.85));
         },
       };
     },
@@ -514,6 +600,7 @@ export const BATCH4: PersonalFxDef[] = [
   {
     id: 'elimFx.toy_blocks',
     duration: 2.0,
+    beat: { dur: 0.35, kind: 'shake', color: '#3d8bff', sparks: ['#ffd23f', '#e53935'] },
     sound: (ctx) => {
       play([{ noise: 900, dur: 0.1, vol: 0.4, q: 3 }])();
       for (let i = 0; i < 8; i++) play([{ tone: ctx.rand.pick([330, 392, 440, 523]), dur: 0.05, at: 0.35 + i * 0.09, type: 'square', vol: 0.04 }])();
@@ -546,23 +633,57 @@ export const BATCH4: PersonalFxDef[] = [
   {
     id: 'elimFx.paint_explosion',
     duration: 1.9,
-    sound: play([{ noise: 500, slide: 150, dur: 0.4, vol: 0.55, q: 0.8 }, { noise: 1500, dur: 0.2, at: 0.05, vol: 0.3 }]),
+    // P14.3 story: three paint balloons hit the victim from different sides (each splat tints them and knocks them
+    // around), the paint-soaked victim swells, and bursts into heavy blobs that splat around the block.
+    sound: play([...[0, 0.16, 0.32].map((at) => ({ noise: 600, slide: 220, dur: 0.12, at, vol: 0.32 })), { noise: 500, slide: 150, dur: 0.4, at: 0.55, vol: 0.55, q: 0.8 }, { noise: 1500, dur: 0.2, at: 0.6, vol: 0.3 }]),
     create(ctx) {
       const a = ctx.actor;
       const cols = ['#e53935', '#3d8bff', '#ffd23f', '#3ddc84', '#ff4fa3', '#ff9f1c'];
+      const hits = [0, 0.16, 0.32].map((at, i) => ({ at, ang: ctx.rand.range(0, Math.PI * 2), c: cols[i] }));
+      const splat = ctx.prop('brush_splat', true);
+      (splat.material as unknown as { color: { set(c: string): void } }).color.set(cols[4]);
+      let boom = false;
       return {
         update(t) {
-          // Paint buckets' worth of colour explodes; heavy blobs arc out and splat into puddle rings.
-          a.setOpacity(t < 0.12 ? 1 : 0);
-          a.body.scale.setScalar(1 + seg(t, 0, 0.12) * 0.2);
-          if (t > 0.12 && t < 0.17) {
+          let rock = 0;
+          let tint = '#ffffff';
+          let tk = 0;
+          for (const h of hits) {
+            if (t >= h.at) {
+              tint = h.c;
+              tk = 0.55;
+              const since = t - h.at;
+              rock += Math.sin(h.ang) * 0.18 * Math.max(0, 1 - since * 5);
+              if (since < 0.034) {
+                for (let i = 0; i < ctx.count(10, 4); i++) {
+                  const a2 = h.ang + ctx.rand.range(-0.8, 0.8);
+                  ctx.smoke.spawn({ x: ctx.x + Math.cos(h.ang) * 0.22, y: ctx.rand.range(0.5, 1.1), z: ctx.z + Math.sin(h.ang) * 0.18, vx: Math.cos(a2) * ctx.rand.range(0.6, 1.6), vy: ctx.rand.range(0.4, 1.6), vz: Math.sin(a2) * ctx.rand.range(0.6, 1.6), life: 0.6, size: 0.12, sizeEnd: 0.06, color: h.c, alpha: 1, alphaEnd: 0.7, gravity: 9.8, drag: 0.4 });
+                }
+              }
+            }
+          }
+          const swell = ease.in(seg(t, 0.36, 0.55));
+          if (t > 0.36) {
+            tint = cols[Math.floor(t * 22) % cols.length];
+            tk = 0.7;
+          }
+          a.setTint(tint, tk);
+          a.setEmissive('#ffffff', swell * 0.3 * ctx.flash);
+          a.body.rotation.z = rock * ctx.motion;
+          a.body.scale.setScalar(1 + swell * 0.25);
+          flail(ctx, t, t < 0.36 ? 0.35 : 0.7);
+          a.setOpacity(t < 0.55 ? 1 : 0);
+          if (!boom && t >= 0.55) {
+            boom = true;
             for (let i = 0; i < ctx.count(40, 12); i++) {
               const ang = ctx.rand.range(0, Math.PI * 2);
               const sp = ctx.rand.range(0.8, 2.4);
               ctx.smoke.spawn({ x: ctx.x, y: 0.7, z: ctx.z, vx: Math.cos(ang) * sp, vy: ctx.rand.range(1, 3.5), vz: Math.sin(ang) * sp, life: 0.9, size: 0.18, sizeEnd: 0.1, color: cols[i % cols.length], alpha: 1, alphaEnd: 0.8, gravity: 9.8, drag: 0.3 });
             }
-            cols.forEach((c, i) => ring(ctx, { from: 0.1, to: 0.4 + i * 0.12, life: 1.2, color: c, width: 0.5, delay: 0.25 + i * 0.03 }));
+            cols.forEach((c, i) => ring(ctx, { from: 0.1, to: 0.4 + i * 0.12, life: 1.1, color: c, width: 0.5, delay: 0.25 + i * 0.03 }));
           }
+          place(splat, ctx, 0, 0.012, 0, ease.out(seg(t, 0.62, 0.85)) * 1.3);
+          fade(splat, 0.95 * (1 - seg(t, 1.45, 1.85)));
         },
       };
     },
@@ -570,6 +691,7 @@ export const BATCH4: PersonalFxDef[] = [
   {
     id: 'elimFx.cardboard_cutout',
     duration: 2.1,
+    beat: { dur: 0.3, kind: 'squash', color: '#c8a97e', sparks: ['#c8a97e'] },
     sound: play([{ noise: 400, dur: 0.15, vol: 0.35, q: 2 }, { tone: 150, dur: 0.12, at: 0.7, type: 'square', vol: 0.06 }, { noise: 250, dur: 0.25, at: 1.2, vol: 0.35, filter: 'lowpass' }]),
     create(ctx) {
       const a = ctx.actor;
@@ -721,6 +843,7 @@ export const BATCH4: PersonalFxDef[] = [
   {
     id: 'elimFx.dimension_rift',
     duration: 1.9,
+    beat: { dur: 0.3, kind: 'shake', color: '#b388ff', sparks: ['#e1bee7', '#7c4dff'] },
     sound: play([{ noise: 3000, slide: 300, dur: 0.15, vol: 0.5, q: 4 }, { tone: 1200, slide: 80, dur: 0.6, at: 0.1, type: 'sawtooth', vol: 0.05 }, { noise: 200, dur: 0.6, at: 0.6, vol: 0.3, filter: 'lowpass' }]),
     create(ctx) {
       const a = ctx.actor;
@@ -749,19 +872,37 @@ export const BATCH4: PersonalFxDef[] = [
   {
     id: 'elimFx.smoke_clone',
     duration: 1.8,
-    sound: play([{ noise: 800, slide: 300, dur: 0.5, vol: 0.45 }, { tone: 600, slide: 1200, dur: 0.2, at: 0.6, type: 'sine', vol: 0.05 }]),
+    // P14.3 story: a smoke bomb rolls to the victim's feet (startled hop) — POOF — and when the smoke clears a
+    // wooden log stands where they were; it topples over with a thunk (the classic substitution trick).
+    sound: play([...[0, 0.08, 0.16].map((at) => ({ noise: 1500, dur: 0.04, at, vol: 0.12 })), { noise: 800, slide: 300, dur: 0.5, at: 0.22, vol: 0.45 }, { tone: 600, slide: 1200, dur: 0.18, at: 0.5, type: 'sine', vol: 0.04 }, { tone: 150, slide: 90, dur: 0.12, at: 1.18, type: 'square', vol: 0.06 }, { noise: 600, dur: 0.1, at: 1.18, vol: 0.25 }, { tone: 320, slide: 240, dur: 0.1, at: 1.32, type: 'triangle', vol: 0.04 }]),
     create(ctx) {
       const a = ctx.actor;
+      const bomb = ctx.prop('smoke_bomb');
+      const log = ctx.prop('log');
       const dir = ctx.rand.range(0, Math.PI * 2);
+      let poof = false;
       return {
         update(t) {
-          // The player was a smoke decoy: it bursts into grey smoke (log falls out!) — the real one is long gone.
-          a.setTint('#9e9e9e', seg(t, 0, 0.15));
-          a.setOpacity(t < 0.15 ? 1 - seg(t, 0.05, 0.15) * 0.5 : 0);
-          if (t > 0.15 && t < 0.2) {
-            for (let i = 0; i < ctx.count(30, 10); i++) ctx.smoke.spawn({ x: ctx.x + ctx.rand.range(-0.25, 0.25), y: ctx.rand.range(0.1, 1.3), z: ctx.z + ctx.rand.range(-0.2, 0.2), vx: ctx.rand.range(-0.8, 0.8), vy: ctx.rand.range(0.2, 0.9), vz: ctx.rand.range(-0.8, 0.8), life: 1.2, size: 0.35, sizeEnd: 0.9, color: '#bdbdbd', alpha: 0.85, alphaEnd: 0, drag: 1.5 });
-            ctx.debris.spawn({ kind: 'solid', x: ctx.x, y: 0.9, z: ctx.z, vx: Math.cos(dir) * 0.6, vy: 1.5, vz: Math.sin(dir) * 0.6, sx: 0.5, sy: 0.16, sz: 0.16, color: '#8d6e63', life: 1.4, gravity: 9.8, spin: 5, shrink: false }, ctx.rand.next);
+          const roll = seg(t, 0, 0.22);
+          place(bomb, ctx, Math.cos(dir) * (1 - roll) * 0.7, Math.abs(Math.sin(roll * 9)) * 0.08 * (1 - roll), Math.sin(dir) * (1 - roll) * 0.7, t < 0.22 ? 1 : 0.001);
+          bomb.rotation.set(0, 0, roll * 12);
+          if (t < 0.22) {
+            flail(ctx, t, 0.6);
+            a.body.position.y = Math.sin(seg(t, 0.08, 0.22) * Math.PI) * 0.12;
           }
+          if (!poof && t >= 0.22) {
+            poof = true;
+            stand(ctx);
+            a.body.position.y = 0;
+            for (let i = 0; i < ctx.count(30, 10); i++) ctx.smoke.spawn({ x: ctx.x + ctx.rand.range(-0.25, 0.25), y: ctx.rand.range(0.1, 1.3), z: ctx.z + ctx.rand.range(-0.2, 0.2), vx: ctx.rand.range(-0.8, 0.8), vy: ctx.rand.range(0.2, 0.9), vz: ctx.rand.range(-0.8, 0.8), life: 1.1, size: 0.35, sizeEnd: 0.9, color: '#bdbdbd', alpha: 0.85, alphaEnd: 0, drag: 1.5 });
+            burst(ctx, { y: 0.1, n: 8, speed: 1.6, colors: ['#ff9100', '#ffd600'], life: 0.2, size: 0.06 });
+          }
+          a.setOpacity(1 - seg(t, 0.22, 0.3));
+          // The log: hidden inside the smoke at first, then topples away (pivot at its base).
+          const tip = ease.bounce(seg(t, 0.95, 1.3));
+          place(log, ctx, 0, 0, 0, t > 0.28 ? 1 : 0.001);
+          log.rotation.set(Math.sin(dir) * tip * 1.5, 0, -Math.cos(dir) * tip * 1.5);
+          fade(log, 1 - seg(t, 1.38, 1.75));
         },
       };
     },
