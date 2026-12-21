@@ -11,3 +11,5 @@ blob-report/
 .DS_Store
 Thumbs.db
 *.tmp.mjs
+bench-results/
+audit-results/
