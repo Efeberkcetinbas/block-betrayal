@@ -1,6 +1,7 @@
 import type { Loadout } from '@bb/shared';
 import type { CharacterRefs } from '../three/Characters';
 import { personalFx } from '../three/effects/personal/runtime';
+import { COSTUMES } from './costumes';
 
 /**
  * Motion styles (walk / run / push / victory / emote cosmetics). A style only adds VISUAL pose / body
@@ -377,6 +378,8 @@ export function motionFor(look: Loadout | null): MotionStyle {
   const push = PUSH[key(look?.push)] ?? none;
   const victory = VICTORY[key(look?.victory)] ?? none;
   const emote = EMOTE[key(look?.emote)] ?? EMOTE.wave;
+  // P14.1: costumes have their own idle (robot servo steps, ghost hover …).
+  const idle = look?.costume ? COSTUMES[key(look.costume)]?.idle : undefined;
   return {
     apply(i) {
       switch (i.anim) {
@@ -391,6 +394,8 @@ export function motionFor(look: Loadout | null): MotionStyle {
           return victory(i);
         case 'emote':
           return emote(i);
+        case 'idle':
+          return idle ? idle(i.t) : {};
         default:
           return {};
       }

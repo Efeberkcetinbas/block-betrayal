@@ -15,6 +15,7 @@ import { motionFor } from '../cosmetics/motion';
 import { NameTagDom } from './nameTag';
 import { COSTUMES } from '../cosmetics/costumes';
 import { avatarHook, flashAura, HandAura } from './handAura';
+import { CostumeAmbient, costumeGlowGeometry, glowMat } from './costumeExtras';
 
 /*
  * Characters: 5 draw calls each (+2 with wings): merged torso with vertex colours + 4 animated limbs,
@@ -50,6 +51,7 @@ export function CharacterModel({ color, look, refs, shadows, auraKey }: { color:
     return () => releaseAvatar(geo.key);
   }, [geo.key]);
   const aura = look?.costume ? COSTUMES[look.costume.slice(look.costume.indexOf('.') + 1)]?.handAura : undefined;
+  const glow = costumeGlowGeometry(look?.costume);
   const set = (k: keyof CharacterRefs) => (el: THREE.Object3D | null) => {
     if (refs) (refs.current as unknown as Record<string, THREE.Object3D | null>)[k] = el;
   };
@@ -61,7 +63,10 @@ export function CharacterModel({ color, look, refs, shadows, auraKey }: { color:
       <group ref={set('legR')} position={[0.11, 0.36, 0]}>
         <mesh geometry={geo.legR} material={torsoMat} castShadow={shadows} />
       </group>
-      <mesh ref={set('torso')} geometry={geo.torso} material={torsoMat} castShadow={shadows} />
+      <mesh ref={set('torso')} geometry={geo.torso} material={torsoMat} castShadow={shadows}>
+        {glow && <mesh geometry={glow} material={glowMat} />}
+      </mesh>
+      {look?.costume && <CostumeAmbient costume={look.costume} />}
       <group ref={set('armL')} position={[-0.3, 0.8, 0]}>
         <mesh geometry={geo.armL} material={torsoMat} castShadow={shadows} />
         {aura && <HandAura color={aura} auraKey={auraKey} side={-1} />}
