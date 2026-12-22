@@ -1087,3 +1087,19 @@ body.lab-phone .scene { position: fixed !important; left: auto !important; right
 .mr-bout { padding: 3px 10px; border-radius: 99px; background: rgba(255, 176, 46, 0.16); font-size: 12px; font-weight: 800; }
 .mr-tour h3 { margin: 0 0 6px; font-size: 14px; color: #ffe27a; }
 @media (max-width: 520px) { .mr-teams { grid-template-columns: 1fr; } .mr-mvp { grid-column: auto; } }
+/* P15.8 power slot: PC bottom-left above the stamina dock; touch: left side above SPRINT (joystick stays right) */
+.power-slot { position: fixed; left: calc(16px + var(--safe-l)); bottom: calc(118px + var(--safe-b)); z-index: 25; display: flex; align-items: center; gap: 8px; padding: 6px 10px 6px 6px; border-radius: 16px; background: rgba(12, 10, 36, 0.82); box-shadow: inset 0 0 0 2px rgba(180, 107, 255, 0.45); pointer-events: auto; max-width: 300px; }
+.power-slot.ready { box-shadow: inset 0 0 0 2px #b46bff, 0 0 18px rgba(180, 107, 255, 0.45); }
+.power-slot.on { box-shadow: inset 0 0 0 2px #4be37a, 0 0 18px rgba(75, 227, 122, 0.45); }
+.power-btn { position: relative; width: 56px; height: 56px; border-radius: 14px; border: 0; cursor: pointer; font-size: 28px; background: linear-gradient(160deg, #b46bff, #6b4dff); box-shadow: 0 4px 0 rgba(0, 0, 0, 0.45), inset 0 2px 0 rgba(255, 255, 255, 0.3); touch-action: none; -webkit-tap-highlight-color: transparent; }
+.power-btn:disabled { filter: grayscale(0.7) brightness(0.7); cursor: default; }
+.pw-key { position: absolute; right: -4px; bottom: -4px; padding: 1px 5px; border-radius: 6px; font-size: 10px; font-weight: 900; color: #1a0d33; background: #ffd23f; }
+.pw-info { display: flex; flex-direction: column; min-width: 0; }
+.pw-info b { font-size: 14px; font-weight: 900; }
+.pw-info small { font-size: 11px; font-weight: 700; color: var(--muted); line-height: 1.25; }
+.pw-info .pw-aim { color: #ff8a96; }
+.power-slot.touch { left: calc(20px + var(--safe-l)); bottom: calc(142px + var(--safe-b)); padding: 4px; max-width: none; background: transparent; box-shadow: none; }
+.power-slot.touch .pw-info { display: none; }
+.power-slot.touch .power-btn { width: 72px; height: 72px; border-radius: 50%; font-size: 30px; }
+.power-slot.touch .pw-key { right: 50%; transform: translateX(50%); bottom: -8px; }
+@media (max-height: 520px) { .power-slot.touch { bottom: calc(132px + var(--safe-b)); } .power-slot.touch .power-btn { width: 58px; height: 58px; font-size: 24px; } }

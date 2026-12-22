@@ -8,9 +8,9 @@
  *  - friendly-fire eliminations and infection respawns never earn anything (stats are already filtered by the server);
  *  - a tournament's final bonus is a separate, once-per-tournament line (its own key).
  */
-import { ECONOMY } from "./cosmetics/economy";
-import { MODES } from "./modes";
-import type { GameOverData } from "./types";
+import { ECONOMY } from './cosmetics/economy';
+import { MODES } from './modes';
+import type { GameOverData } from './types';
 
 export interface RewardLines {
   won: boolean;
@@ -31,76 +31,40 @@ export function wonMatch(go: GameOverData, meId: string): boolean {
   }
   if (go.infection) {
     const me = go.infection.converts.find((c) => c.id === meId);
-    if (go.infection.winner === "survivors")
-      return go.infection.survivors.includes(meId);
-    return go.infection.infected.includes(meId) && me?.how !== "self";
+    if (go.infection.winner === 'survivors') return go.infection.survivors.includes(meId);
+    return go.infection.infected.includes(meId) && me?.how !== 'self';
   }
   return go.winnerId === meId;
 }
 
-export function matchRewardLines(
-  go: GameOverData,
-  meId: string,
-): RewardLines | null {
+export function matchRewardLines(go: GameOverData, meId: string): RewardLines | null {
   const me = go.rankings.find((x) => x.playerId === meId);
   if (!me) return null;
   const won = wonMatch(go, meId);
   const st = me.stats;
   const brawls = go.brawls ?? [];
-  const mode = go.mode ?? "classic";
-  const isBrawlRoyale = mode === "brawl_royale";
+  const mode = go.mode ?? 'classic';
+  const isBrawlRoyale = mode === 'brawl_royale';
   // Brawl Royale: every bout is a "final" brawl; its wins are counted as series wins, not local brawls.
-  const localBrawlWins = isBrawlRoyale
-    ? 0
-    : brawls.filter((b) => !b.final && b.winnerId === meId).length;
-  const finalWin = isBrawlRoyale
-    ? won
-    : brawls.some((b) => b.final && b.winnerId === meId);
-  const complete =
-    go.durationMs >= (isBrawlRoyale ? 15_000 : ECONOMY.minMatchMs) &&
-    (isBrawlRoyale || go.rounds >= ECONOMY.minRounds);
+  const localBrawlWins = isBrawlRoyale ? 0 : brawls.filter((b) => !b.final && b.winnerId === meId).length;
+  const finalWin = isBrawlRoyale ? won : brawls.some((b) => b.final && b.winnerId === meId);
+  const complete = go.durationMs >= (isBrawlRoyale ? 15_000 : ECONOMY.minMatchMs) && (isBrawlRoyale || go.rounds >= ECONOMY.minRounds);
   const R = ECONOMY.rewards;
   const X = ECONOMY.xp;
   const lines: [string, number, number][] = [
-    [
-      "matchComplete",
-      complete ? R.matchComplete : 0,
-      complete ? X.matchComplete : 0,
-    ],
-    [
-      "roundsSurvived",
-      st.roundsSurvived * R.roundSurvived,
-      st.roundsSurvived * X.roundSurvived,
-    ],
-    [
-      "eliminations",
-      st.eliminationsCaused * R.elimination,
-      st.eliminationsCaused * X.elimination,
-    ],
-    [
-      "brawlWins",
-      localBrawlWins * R.localBrawlWin,
-      localBrawlWins * X.localBrawlWin,
-    ],
-    ["finalWin", 0, finalWin ? X.finalWin : 0],
-    ["matchWin", won ? R.matchWin : 0, won ? X.matchWin : 0],
+    ['matchComplete', complete ? R.matchComplete : 0, complete ? X.matchComplete : 0],
+    ['roundsSurvived', st.roundsSurvived * R.roundSurvived, st.roundsSurvived * X.roundSurvived],
+    ['eliminations', st.eliminationsCaused * R.elimination, st.eliminationsCaused * X.elimination],
+    ['brawlWins', localBrawlWins * R.localBrawlWin, localBrawlWins * X.localBrawlWin],
+    ['finalWin', 0, finalWin ? X.finalWin : 0],
+    ['matchWin', won ? R.matchWin : 0, won ? X.matchWin : 0],
   ];
-  if (mode === "classic" && !go.mode)
-    return { won, lines, scale: 1, complete, localBrawlWins, finalWin };
+  if (mode === 'classic' && !go.mode) return { won, lines, scale: 1, complete, localBrawlWins, finalWin };
   const def = MODES[mode] ?? MODES.classic;
-  const scale =
-    Math.round(
-      def.rewards.mul *
-        Math.min(1, go.durationMs / 1000 / def.rewards.fullRewardSec) *
-        1000,
-    ) / 1000;
+  const scale = Math.round(def.rewards.mul * Math.min(1, go.durationMs / 1000 / def.rewards.fullRewardSec) * 1000) / 1000;
   return {
     won,
-    lines: lines.map(([l, c, x]) => [
-      l,
-      Math.floor(c * scale),
-      Math.floor(x * scale),
-    ]),
+    lines: lines.map(([l, c, x]) => [l, Math.floor(c * scale), Math.floor(x * scale)]),
     scale,
     complete,
     localBrawlWins,
@@ -109,10 +73,7 @@ export function matchRewardLines(
 }
 
 /** Tournament final bonus (once per tournament key): by final rank, shared ranks get the same bonus. */
-export function tournamentBonus(
-  go: GameOverData,
-  meId: string,
-): { coins: number; xp: number; rank: number } | null {
+export function tournamentBonus(go: GameOverData, meId: string): { coins: number; xp: number; rank: number } | null {
   const t = go.tournament;
   if (!t?.final) return null;
   const me = t.standings.find((s) => s.playerId === meId);

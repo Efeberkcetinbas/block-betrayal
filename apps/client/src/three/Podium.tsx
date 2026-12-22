@@ -2,18 +2,18 @@
  * P15.10 Championship podium (tournament finale): three stepped blocks — gold, silver, bronze — with a trophy in
  * front of each, under the cast placed by castStage(). Procedural geometry, shown only during the podium ceremony.
  */
-import { useEffect, useMemo, useRef } from "react";
-import * as THREE from "three";
-import { useFrame } from "@react-three/fiber";
-import { useGame } from "../store/game";
-import { castStage } from "./modeVisuals";
-import { cellToWorld } from "./coords";
-import { currentCeremony } from "../game/ceremony";
+import { useEffect, useMemo, useRef } from 'react';
+import * as THREE from 'three';
+import { useFrame } from '@react-three/fiber';
+import { useGame } from '../store/game';
+import { castStage } from './modeVisuals';
+import { cellToWorld } from './coords';
+import { currentCeremony } from '../game/ceremony';
 
 const METALS = [
-  { color: "#ffd23f", emissive: "#5a3c00" },
-  { color: "#d7dde8", emissive: "#2a3040" },
-  { color: "#d58a4a", emissive: "#3a1c06" },
+  { color: '#ffd23f', emissive: '#5a3c00' },
+  { color: '#d7dde8', emissive: '#2a3040' },
+  { color: '#d58a4a', emissive: '#3a1c06' },
 ];
 
 export function Podium({ size }: { size: number }) {
@@ -29,7 +29,7 @@ export function Podium({ size }: { size: number }) {
         }),
     );
     const base = new THREE.MeshStandardMaterial({
-      color: "#2a2460",
+      color: '#2a2460',
       roughness: 0.8,
     });
     const box = new THREE.BoxGeometry(0.92, 1, 0.92);
@@ -45,15 +45,7 @@ export function Podium({ size }: { size: number }) {
   useEffect(
     () => () => {
       for (const m of [...parts.mats, parts.base]) m.dispose();
-      for (const g of [
-        parts.box,
-        parts.band,
-        parts.cup,
-        parts.stem,
-        parts.foot,
-        parts.handle,
-      ])
-        g.dispose();
+      for (const g of [parts.box, parts.band, parts.cup, parts.stem, parts.foot, parts.handle]) g.dispose();
     },
     [parts],
   );
@@ -63,7 +55,7 @@ export function Podium({ size }: { size: number }) {
     const room = useGame.getState().room;
     const stage = castStage(room, size);
     const c = currentCeremony();
-    const on = !!stage && stage.kind === "podium" && !!c?.active;
+    const on = !!stage && stage.kind === 'podium' && !!c?.active;
     g.visible = on;
     if (!on || !stage) return;
     for (const child of g.children) {
@@ -91,33 +83,11 @@ export function Podium({ size }: { size: number }) {
           <mesh geometry={parts.box} material={parts.base} />
           <mesh geometry={parts.band} material={parts.mats[slot]} />
           <group>
-            <mesh
-              geometry={parts.foot}
-              material={parts.mats[slot]}
-              position={[0, 0.02, 0]}
-            />
-            <mesh
-              geometry={parts.stem}
-              material={parts.mats[slot]}
-              position={[0, 0.09, 0]}
-            />
-            <mesh
-              geometry={parts.cup}
-              material={parts.mats[slot]}
-              position={[0, 0.22, 0]}
-            />
-            <mesh
-              geometry={parts.handle}
-              material={parts.mats[slot]}
-              position={[-0.11, 0.24, 0]}
-              rotation={[0, 0, Math.PI / 2]}
-            />
-            <mesh
-              geometry={parts.handle}
-              material={parts.mats[slot]}
-              position={[0.11, 0.24, 0]}
-              rotation={[0, 0, -Math.PI / 2]}
-            />
+            <mesh geometry={parts.foot} material={parts.mats[slot]} position={[0, 0.02, 0]} />
+            <mesh geometry={parts.stem} material={parts.mats[slot]} position={[0, 0.09, 0]} />
+            <mesh geometry={parts.cup} material={parts.mats[slot]} position={[0, 0.22, 0]} />
+            <mesh geometry={parts.handle} material={parts.mats[slot]} position={[-0.11, 0.24, 0]} rotation={[0, 0, Math.PI / 2]} />
+            <mesh geometry={parts.handle} material={parts.mats[slot]} position={[0.11, 0.24, 0]} rotation={[0, 0, -Math.PI / 2]} />
           </group>
         </group>
       ))}

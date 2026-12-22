@@ -1,3 +1,4 @@
+import { PowerSlot } from './modes/PowerSlot';
 import { ModeStrip } from './modes/ModeHUD';
 import { useEffect, useRef, useState } from 'react';
 import { MOVE_CONFIG, attackSize, pickPlacement } from '@bb/shared';
@@ -336,6 +337,7 @@ export function GameHUD() {
           －
         </Btn>
       </div>
+      {participating && (room.phase === 'MOVEMENT' || room.phase === 'ROLE_ASSIGNMENT') && <PowerSlot touch={typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches} />}
       {moving && (
         <>
           <MoveDock />

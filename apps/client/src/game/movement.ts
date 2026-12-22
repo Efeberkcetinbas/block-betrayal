@@ -9,7 +9,9 @@ import {
   MOVE_CONFIG,
   TICK_MS,
   initialMoveState,
+  rulesForInput,
   stepMovement,
+  type PowerId,
   type MoveInput,
   type MoveRules,
   type MoveSnapshot,
@@ -52,6 +54,15 @@ class MovementController {
   sprintDeniedAt = 0;
   private deniedThisPress = false;
   corrections = 0;
+  /**
+   * P15 Power-Up: my activation this round (the first input it applies to). The same deterministic window the server
+   * uses, so prediction and server agree; if the server refused it, its snapshot corrects me as usual.
+   */
+  power: { id: PowerId; fromSeq: number } | null = null;
+  /** The next input number (a power activation names it). */
+  get nextSeq() {
+    return this.seq + 1;
+  }
 
   start(round: number, x: number, y: number, rules: MoveRules, sink: MoveSink) {
     if (this.active && this.round === round) return;
@@ -60,7 +71,8 @@ class MovementController {
     this.round = round;
     this.rules = rules;
     this.sink = sink;
-    this.state = initialMoveState(x, y);
+    this.power = null;
+    this.state = initialMoveState(x, y, rules.staminaMax);
     this.prev = this.state;
     this.pending = [];
     this.outbox = [];
@@ -96,7 +108,7 @@ class MovementController {
       fallen: snap.fallen,
     };
     this.pending = this.pending.filter((i) => i.s > snap.seq);
-    for (const input of this.pending) s = stepMovement(s, input, this.rules);
+    for (const input of this.pending) s = stepMovement(s, input, rulesForInput(this.rules, this.power, input.s));
     const dx = before.x - s.x;
     const dy = before.y - s.y;
     if (dx * dx + dy * dy > 1e-6) {
@@ -148,7 +160,7 @@ class MovementController {
     if (!this.active || !this.rules || this.state.fallen) return;
     const input = this.sampleInput();
     this.prev = this.state;
-    this.state = stepMovement(this.state, input, this.rules);
+    this.state = stepMovement(this.state, input, rulesForInput(this.rules, this.power, input.s));
     if (this.state.sprinting && !this.prev.sprinting) this.onSprintStart?.();
     const moving = input.x !== 0 || input.y !== 0;
     if (!this.sprintHeld) this.deniedThisPress = false;

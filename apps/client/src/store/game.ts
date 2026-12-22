@@ -1,6 +1,6 @@
 import { processGameOver } from './rewards';
 import { create } from 'zustand';
-import {
+import { modifierMove, edgeFallingFor,
   loadoutIds,
   killFxOfLook,
   publicLook,
@@ -323,16 +323,21 @@ export const useGame = create<GameState>((set, get) => {
     const me = room?.players.find((p) => p.id === playerId);
     const should = !!room && !!transport && room.phase === 'MOVEMENT' && !!me?.inMatch && !!me.alive && !!me.position && priv?.round === room.round && priv.role !== null;
     if (should) {
+      // Random Madness: the round's public rule changes speed / stamina / Edge Falling exactly as on the server.
+      const mod = room!.roundInfo?.modifier ?? null;
+      const mv = modifierMove(mod);
+      const edge = edgeFallingFor(room!.settings.edgeFalling !== false, mod);
       movement.start(
         room!.round,
         me!.position![0],
         me!.position![1],
         {
-          speed: MOVE_CONFIG.speeds[room!.settings.moveSpeed] ?? MOVE_CONFIG.speeds.normal,
+          speed: (MOVE_CONFIG.speeds[room!.settings.moveSpeed] ?? MOVE_CONFIG.speeds.normal) * mv.speedMul,
           sprintEnabled: room!.settings.sprint,
           board: { size: room!.gridSize, holes: new Set(room!.holes) },
           // Same barrier as the server: derived from the map's deterministic ORIGINAL layout.
-          barrier: room!.settings.edgeFalling === false ? exteriorCells(room!.gridSize, layoutHoles(WORLDS[room!.mapId].layout, room!.gridSize)) : null,
+          barrier: !edge ? exteriorCells(room!.gridSize, layoutHoles(WORLDS[room!.mapId].layout, room!.gridSize)) : null,
+          ...(mv.staminaMax !== undefined ? { staminaMax: mv.staminaMax } : {}),
         },
         transport!,
       );

@@ -255,6 +255,9 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
   useLayoutEffect(() => () => rig.dispose(), [rig]);
   // Per-match state is reset when a new match starts (the avatar stays mounted between matches).
   const seenMatch = useRef<number | null>(null);
+  // P15 Infection: an avatar that (re)appears at a round start is a respawn → one materialize effect.
+  const mountedAt = useRef(Date.now());
+  const spawnFx = useRef('');
   const seed = useMemo(() => Math.random() * 10, []);
   const lookKey = player.look?.join('|') ?? '';
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -590,6 +593,11 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
         y = reduced ? 0 : Math.abs(Math.sin(t * 5)) * 0.45;
         a.facing += dt * 1.6;
       }
+    }
+    // Infection respawn: the avatar mounted right at this round's observation start → materialize once.
+    if (room.infection && player.infected && room.phase === 'ROLE_ASSIGNMENT' && room.round > 1 && now - mountedAt.current < 700 && spawnFx.current !== `${room.matchId}:${room.round}`) {
+      spawnFx.current = `${room.matchId}:${room.round}`;
+      effectRuntime.manager?.materialize(wx, wz, '#7dff4f');
     }
     // Materialization at the reveal: pop + overshoot + a light column (once per round).
     let showK = 1;

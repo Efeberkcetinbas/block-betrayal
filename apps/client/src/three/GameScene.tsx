@@ -13,6 +13,7 @@ import { castStage } from './modeVisuals';
 import { brawlArenaScale } from '@bb/shared';
 import { Podium } from './Podium';
 import { AttackGroups } from './AttackGroups';
+import { RepairTargets } from './RepairTargets';
 import { PROP_VICTORIES } from './victoryRig';
 import { ErrorBoundary } from '../ui/ErrorBoundary';
 import { reportError } from '../diag';
@@ -543,6 +544,7 @@ function GameContent({ shadows, particleScale, quality }: { shadows: boolean; pa
         <VictoryFx size={size} />
         <Podium size={size} />
         <AttackGroups size={size} />
+        <RepairTargets size={size} />
       </Shake>
       <CameraRig framing={framing} autoRotate={phase === 'GAME_OVER'} game />
     </>

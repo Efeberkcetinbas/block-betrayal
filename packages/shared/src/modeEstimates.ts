@@ -3,7 +3,7 @@
  * Generated file — do not edit by hand. Bots are not people: real matches can be shorter or longer.
  * `lo` / `hi` = 25th / 75th percentile of the match length (seconds) over all simulated player counts.
  */
-import type { ModeId } from "./modes";
+import type { ModeId } from './modes';
 
 export interface ModeEstimate {
   lo: number;
