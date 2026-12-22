@@ -13,6 +13,7 @@ import { useProfile } from '../store/profile';
 import { questDef } from '../data/rewards';
 import { data } from '../data';
 import { HowToModal, JoinModal, PracticeModal, SettingsModal, Tutorial } from './Modals';
+import { useMT } from './modes/modeText';
 
 type ModalKind = null | 'join' | 'practice' | 'settings' | 'howto';
 
@@ -47,6 +48,7 @@ function NavTile({ id, icon, label, sub, color, badge }: { id: Screen; icon: str
 
 export function MainMenu({ inviteCode }: { inviteCode: string | null }) {
   const t = useT();
+  const mt = useMT();
   const rt = useRT();
   const name = useSettings((s) => s.name);
   const lang = useSettings((s) => s.lang);
@@ -106,6 +108,10 @@ export function MainMenu({ inviteCode }: { inviteCode: string | null }) {
         </div>
         <div className="menu-card panel play-card">
           <h2 className="play-h">{pt.home.play}</h2>
+          <button className="play-modes" onClick={() => useUi.getState().go('modes')} data-testid="btn-play">
+            <span className="pm-main">▶ {mt.play}</span>
+            <span className="pm-sub">{mt.playSub} · Classic · Chaos · Brawl Royale · Team · Speed · Power-Up · Madness · Tournament · Infection</span>
+          </button>
           <div className="field">
             <label htmlFor="nick">{t.nickname}</label>
             <input

@@ -1,5 +1,5 @@
 import { io, type Socket } from 'socket.io-client';
-import { C2S, LookCache, S2C, type AckResult, type ClientToServerEvents, type JoinResult, type ServerToClientEvents } from '@bb/shared';
+import { PROTOCOL_VERSION, C2S, LookCache, S2C, type AckResult, type ClientToServerEvents, type JoinResult, type ServerToClientEvents } from '@bb/shared';
 import type { Transport, TransportHandlers } from './transport';
 
 const TOKEN_KEY = 'bb-session';
@@ -53,6 +53,8 @@ export class SocketTransport implements Transport {
       reconnectionDelay: 800,
       reconnectionDelayMax: 4000,
       timeout: 60_000, // free hosting may need time to wake up
+      // P15: the protocol this client speaks (an older server simply ignores it).
+      query: { v: String(PROTOCOL_VERSION) },
     });
     this.socket.on('connect', () => {
       const wasReconnect = this.everConnected;

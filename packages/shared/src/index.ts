@@ -25,3 +25,4 @@ export * from './modes';
 export * from './powers';
 export * from './modifiers';
 export * from './tournament';
+export * from './modeEstimates';

@@ -7,6 +7,7 @@ import { sessionStore } from './net/socketTransport';
 import { audio } from './audio/AudioManager';
 import { GameScene } from './three/GameScene';
 import { MainMenu } from './ui/MainMenu';
+import { ModeSelect } from './ui/modes/ModeSelect';
 import { Celebrations } from './ui/royale/Celebrations';
 import { useUi } from './store/ui';
 import { Lobby } from './ui/Lobby';
@@ -136,7 +137,7 @@ function Game() {
 
   const screen = useUi((s) => s.screen);
   // Home and the item / profile screens show my avatar on the pedestal; missions / achievements the menu world.
-  const sceneMode = !room ? (screen === 'missions' || screen === 'achievements' ? 'menu' : 'studio') : room.phase === 'LOBBY' ? 'lobby' : 'game';
+  const sceneMode = !room ? (screen === 'missions' || screen === 'achievements' || screen === 'modes' ? 'menu' : 'studio') : room.phase === 'LOBBY' ? 'lobby' : 'game';
 
   return (
     <>
@@ -144,6 +145,7 @@ function Game() {
       <div className="vignette" />
       <div className="ui">
         {!room && screen === 'home' && <MainMenu inviteCode={sessionStore.get() ? null : inviteCode} />}
+        {!room && screen === 'modes' && <ModeSelect />}
         <Suspense fallback={null}>
           {!room && screen === 'studio' && <AvatarStudio />}
           {!room && screen === 'shop' && <ItemShop />}

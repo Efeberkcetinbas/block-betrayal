@@ -21,6 +21,9 @@ import { audio } from '../audio/AudioManager';
 import { useSettings } from '../store/settings';
 import { Btn, Seg } from './common';
 import { SettingsModal } from './Modals';
+import { ModePanel, TeamPanel, modeUses, startProblem } from './modes/LobbyMode';
+import { useMT } from './modes/modeText';
+import { MODES, type ModeSettingKey } from '@bb/shared';
 
 export function PlayerRow({ p, me, children, profile = false }: { p: PublicPlayer; me: boolean; children?: React.ReactNode; profile?: boolean }) {
   const t = useT();
@@ -88,8 +91,14 @@ export function Lobby() {
     }
   };
 
-  const canStart = room.players.length >= MIN_PLAYERS;
+  const mt = useMT();
+  const problem = startProblem(room, mt);
+  const canStart = room.players.length >= MIN_PLAYERS && !problem;
   const disabled = !isHost;
+  const def = MODES[s.mode ?? 'classic'] ?? MODES.classic;
+  // Settings the mode doesn't use are shown disabled, with the reason.
+  const off = (k: ModeSettingKey) => !modeUses(room, k);
+  const why = (k: ModeSettingKey) => (off(k) ? <div className="row-hint">{mt.notInMode}</div> : null);
 
   return (
     <div className="lobby" data-testid="lobby">
@@ -139,6 +148,9 @@ export function Lobby() {
             </Btn>
           )}
         </h3>
+        {def.teams ? (
+          <TeamPanel isHost={isHost} />
+        ) : (
         <div className="plist">
           {room.players.map((p) => (
             <PlayerRow key={p.id} p={p} me={p.id === playerId} profile>
@@ -154,14 +166,16 @@ export function Lobby() {
             </PlayerRow>
           ))}
         </div>
+        )}
       </div>
 
       <div className="lobby-settings panel" data-testid="room-settings">
+        <ModePanel disabled={disabled} />
         <h3>{t.roomSettings}</h3>
         <div className="setting-row">
-          <span>{t.map}</span>
+          <span>{t.map}{why('map')}</span>
           <div className="ctl">
-            <select className="select" disabled={disabled} value={s.map} onChange={(e) => update({ map: e.target.value as RoomSettings['map'] })} data-testid="set-map">
+            <select className="select" disabled={disabled || off('map')} value={s.map} onChange={(e) => update({ map: e.target.value as RoomSettings['map'] })} data-testid="set-map">
               <option value="random">🎲 {t.randomMap}</option>
               {MAP_IDS.map((id) => (
                 <option key={id} value={id}>
@@ -172,10 +186,10 @@ export function Lobby() {
           </div>
         </div>
         <div className="setting-row">
-          <span>{t.mapSize}</span>
+          <span>{t.mapSize}{why('gridSize')}</span>
           <div className="ctl">
             <Seg
-              disabled={disabled}
+              disabled={disabled || off('gridSize')}
               value={s.gridSize}
               options={[{ value: 'auto' as const, label: t.auto }, ...GRID_SIZES.map((g) => ({ value: g, label: `${g}×${g}` }))]}
               onChange={(gridSize) => update({ gridSize })}
@@ -183,9 +197,9 @@ export function Lobby() {
           </div>
         </div>
         <div className="setting-row">
-          <span>{t.roundTime}</span>
+          <span>{t.roundTime}{why('moveSeconds')}</span>
           <div className="ctl">
-            <select className="select" disabled={disabled} data-testid="set-move-seconds" value={s.moveSeconds} onChange={(e) => update({ moveSeconds: Number(e.target.value) })}>
+            <select className="select" disabled={disabled || off('moveSeconds')} data-testid="set-move-seconds" value={s.moveSeconds} onChange={(e) => update({ moveSeconds: Number(e.target.value) })}>
               {MOVE_SECONDS_OPTIONS.map((v) => (
                 <option key={v} value={v}>
                   {v === 0 ? t.dynamic : `${v} ${t.seconds}`}
@@ -195,10 +209,10 @@ export function Lobby() {
           </div>
         </div>
         <div className="setting-row">
-          <span>{t.moveSpeed}</span>
+          <span>{t.moveSpeed}{why('moveSpeed')}</span>
           <div className="ctl">
             <Seg
-              disabled={disabled}
+              disabled={disabled || off('moveSpeed')}
               value={s.moveSpeed}
               options={SPEED_PRESETS.map((v) => ({ value: v, label: t.speeds[v] }))}
               onChange={(moveSpeed) => update({ moveSpeed })}
@@ -207,16 +221,19 @@ export function Lobby() {
           </div>
         </div>
         <div className="setting-row">
-          <span>{t.sprint}</span>
+          <span>{t.sprint}{why('sprint')}</span>
           <div className="ctl">
-            <Seg disabled={disabled} value={s.sprint} options={[{ value: true, label: t.on }, { value: false, label: t.off }]} onChange={(sprint) => update({ sprint })} testId="set-sprint" />
+            <Seg disabled={disabled || off('sprint')} value={s.sprint} options={[{ value: true, label: t.on }, { value: false, label: t.off }]} onChange={(sprint) => update({ sprint })} testId="set-sprint" />
           </div>
         </div>
         <div className="setting-row">
-          <span>{t.maxPlayers}</span>
+          <span>
+            {t.maxPlayers}
+            {def.teams && <div className="row-hint">{mt.fixedByMode}</div>}
+          </span>
           <div className="ctl">
-            <select className="select" disabled={disabled} value={s.maxPlayers} onChange={(e) => update({ maxPlayers: Number(e.target.value) })}>
-              {Array.from({ length: MAX_PLAYERS - MIN_PLAYERS + 1 }, (_, i) => i + MIN_PLAYERS).map((v) => (
+            <select className="select" disabled={disabled || def.teams} value={s.maxPlayers} onChange={(e) => update({ maxPlayers: Number(e.target.value) })}>
+              {Array.from({ length: Math.min(MAX_PLAYERS, def.maxPlayers) - MIN_PLAYERS + 1 }, (_, i) => i + MIN_PLAYERS).map((v) => (
                 <option key={v} value={v} disabled={v < room.players.length}>
                   {v}
                 </option>
@@ -236,16 +253,17 @@ export function Lobby() {
           <span title={t.suddenDeathHint}>
             {t.suddenDeath}
             <div style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 600 }}>{t.suddenDeathHint}</div>
+            {why('suddenDeath')}
           </span>
           <div className="ctl">
-            <Seg disabled={disabled} value={s.suddenDeath} options={[{ value: false, label: t.off }, { value: true, label: t.on }]} onChange={(suddenDeath) => update({ suddenDeath })} />
+            <Seg disabled={disabled || off('suddenDeath')} value={s.suddenDeath} options={[{ value: false, label: t.off }, { value: true, label: t.on }]} onChange={(suddenDeath) => update({ suddenDeath })} />
           </div>
         </div>
         <div className="setting-row">
-          <span>{t.attackMode}</span>
+          <span>{t.attackMode}{why('attackMode')}</span>
           <div className="ctl">
             <Seg
-              disabled={disabled}
+              disabled={disabled || off('attackMode')}
               value={s.attackMode}
               options={[
                 { value: 'classic' as const, label: t.modeClassic },
@@ -257,15 +275,15 @@ export function Lobby() {
           </div>
         </div>
         <div className="setting-row">
-          <span>{t.targetLock}</span>
+          <span>{t.targetLock}{why('targetLock')}</span>
           <div className="ctl">
-            <Seg disabled={disabled} value={s.targetLock} options={[{ value: false, label: t.off }, { value: true, label: t.on }]} onChange={(targetLock) => update({ targetLock })} testId="set-target-lock" />
+            <Seg disabled={disabled || off('targetLock')} value={s.targetLock} options={[{ value: false, label: t.off }, { value: true, label: t.on }]} onChange={(targetLock) => update({ targetLock })} testId="set-target-lock" />
           </div>
         </div>
         <div className="setting-row" title={t.edgeFallingHint}>
-          <span>{t.edgeFalling}</span>
+          <span>{t.edgeFalling}{why('edgeFalling')}</span>
           <div className="ctl">
-            <Seg disabled={disabled} value={s.edgeFalling !== false} options={[{ value: false, label: t.off }, { value: true, label: t.on }]} onChange={(edgeFalling) => update({ edgeFalling })} testId="set-edge-falling" />
+            <Seg disabled={disabled || off('edgeFalling')} value={s.edgeFalling !== false} options={[{ value: false, label: t.off }, { value: true, label: t.on }]} onChange={(edgeFalling) => update({ edgeFalling })} testId="set-edge-falling" />
           </div>
         </div>
         {room.players.some((p) => p.isBot) && (
@@ -300,8 +318,8 @@ export function Lobby() {
         ) : (
           <span className="hint">{t.waitingHost}</span>
         )}
-        <span className="hint" style={{ width: '100%' }}>
-          {canStart ? t.allReadyAuto : t.needPlayers}
+        <span className="hint" style={{ width: '100%' }} data-testid="start-hint">
+          {problem ?? (canStart ? t.allReadyAuto : t.needPlayers)}
         </span>
       </div>
       {showSettings && <SettingsModal onClose={() => setShowSettings(false)} />}

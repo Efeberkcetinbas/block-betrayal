@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import type { Loadout, Slot } from '@bb/shared';
 
 /** Out-of-room screens (main menu sections). In a room the lobby / game UI is shown instead. */
-export type Screen = 'home' | 'studio' | 'shop' | 'locker' | 'missions' | 'achievements' | 'profile';
+export type Screen = 'home' | 'modes' | 'studio' | 'shop' | 'locker' | 'missions' | 'achievements' | 'profile';
 
 /** What the 3D preview (studio / shop / locker) shows. */
 export type PreviewAnim = 'idle' | 'walk' | 'run' | 'sprint' | 'push' | 'elim' | 'victory' | 'emote' | 'trail';
