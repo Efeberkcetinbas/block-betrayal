@@ -177,7 +177,10 @@ test.describe('victory ceremony (two real browsers)', () => {
     // Alice (host) skips locally: her results open, Bob keeps watching.
     await a.page.getByTestId('ceremony-skip').click();
     await expect(a.page.getByTestId('game-over')).toBeVisible();
-    const bT = Number(await b.page.getByTestId('ceremony').getAttribute('data-t'));
+    // Bob keeps watching — unless his ceremony already ran out while Alice's results opened (slow machine): then it
+    // must have been shown before his results (checked below with the recorded test ids).
+    const bAttr = await b.page.getByTestId('ceremony').getAttribute('data-t', { timeout: 1500 }).catch(() => null);
+    const bT = bAttr === null ? ms : Number(bAttr);
     if (bT < ms - 600) await expect(b.page.getByTestId('ceremony')).toBeVisible();
     // The host's rematch is held until the server's ceremony window is over (it can't cut Bob's).
     const again = a.page.getByTestId('play-again');

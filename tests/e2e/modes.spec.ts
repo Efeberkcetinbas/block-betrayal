@@ -115,6 +115,50 @@ test.describe('P15 game modes', () => {
     });
   }
 
+  for (const [w, h] of [
+    [360, 800],
+    [390, 844],
+    [412, 915],
+    [844, 390],
+    [915, 412],
+    [1280, 720],
+    [1920, 1080],
+  ] as [number, number][]) {
+    test(`mode screen ${w}×${h}: every card and its rules fit; create / practice reachable; Team lobby panel fits`, async ({ browser }) => {
+      test.setTimeout(120_000);
+      const phone = Math.min(w, h) < 500;
+      const ctx = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: phone, isMobile: phone });
+      await ctx.addInitScript((s) => localStorage.setItem('block-betrayal-settings', s), settings('Fit', 'tr'));
+      const page = await ctx.newPage();
+      const errors: string[] = [];
+      page.on('pageerror', (e) => errors.push(String(e)));
+      await page.goto('./');
+      await page.getByTestId('btn-play').click();
+      await expect(page.getByTestId('mode-select')).toBeVisible();
+      for (const id of ['classic', 'chaos', 'brawl_royale', 'team', 'speed', 'powerup', 'madness', 'tournament', 'infection']) {
+        await page.getByTestId(`mode-${id}`).scrollIntoViewIfNeeded();
+        await page.getByTestId(`mode-${id}`).click();
+        await expect(page.getByTestId('mode-detail')).toBeVisible();
+        await noSideScroll(page);
+        for (const b of ['mode-create', 'mode-practice']) {
+          await page.getByTestId(b).scrollIntoViewIfNeeded();
+          const box = (await page.getByTestId(b).boundingBox())!;
+          expect(box.x, b).toBeGreaterThanOrEqual(-1);
+          expect(box.x + box.width, b).toBeLessThanOrEqual(w + 1);
+        }
+      }
+      // Team lobby (online): the red / blue columns fit side by side or stacked, without sideways scrolling.
+      await page.getByTestId('mode-team').click();
+      await page.getByTestId('mode-create').scrollIntoViewIfNeeded();
+      await page.getByTestId('mode-create').click();
+      await expect(page.getByTestId('lobby')).toBeVisible({ timeout: 70_000 });
+      await expect(page.getByTestId('team-red')).toBeVisible();
+      await noSideScroll(page);
+      expect(errors).toEqual([]);
+      await ctx.close();
+    });
+  }
+
   test('Polish Lab: real local matches of the new modes from the Lab (dev build only)', async ({ browser }) => {
     test.setTimeout(180_000);
     const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } });

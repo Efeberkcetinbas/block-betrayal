@@ -36,7 +36,7 @@ test.describe('Party Royale', () => {
     await p.page.locator('[data-testid="presets"] summary').click();
     await expect(p.page.getByTestId('preset')).toHaveCount(1);
     const save = await p.page.evaluate(() => JSON.parse(localStorage.getItem('bb-demo-save') ?? '{}'));
-    expect(save.version).toBe(1);
+    expect(save.version).toBe(2); // P15.13: demo save v2 (per-mode stats; v1 saves migrate)
     expect(save.cosmetics.loadout.top).toBe('top.hoodie');
     expect(save.cosmetics.loadout.hat).toBeNull();
     expect(errors).toEqual([]);
