@@ -103,7 +103,25 @@ npm run measure:server       # server tick time + bytes per client
     `ceremonyMs` (fixed clip per victory); the server only refuses rematch / lobby / emotes with `CEREMONY_RUNNING`
     until `ceremonyUntil` (its own clock) — never make a server timer depend on client animations. Skip is local.
 
+24. **Game modes (P15, `docs/P15-GAME-MODES.md`).** One engine, one phase timer; a mode is a `ModeDef` in
+    `modes.ts` whose policies (`destroyers`, `brawls`, `powers`, `modifiers`, …) the engine reads via `this.rules`.
+    Mode numbers live in `GameBalanceConfig.modes`. **Classic must stay byte-identical**: no extra RNG draws and no new
+    payload fields when `matchMode` is Classic — `classicRegression.test.ts` (seeded fingerprint) must pass unchanged;
+    re-run `npm run simulate` and compare with `docs/perf/p15-baseline-classic-sim.md` after engine changes.
+    Only the host changes the mode, only in the lobby; the start validates players / teams. Several destroyers:
+    each knows only itself; the union of targets is applied at the one break; ambiguous kills → no credit, standard
+    effect. Powers: private, server-validated, never broadcast. Madness rule: drawn at round start, public, cleared
+    at round end. Infection respawns only at a round start. Tournament points only on the server (in memory).
+    `ready: false` hides an unfinished mode (server refuses it with `MODE_UNAVAILABLE`).
+25. **Protocol** (`PROTOCOL_VERSION` = 2, handshake query `v`): pre-P15 clients may play Classic only
+    (`CLIENT_OUTDATED`). During a running brawl P15 clients get `room:patch` (changed fields / players since the
+    previous broadcast, `roomPatch.ts`); only sockets that received that previous broadcast get patches — any path
+    that sends a socket a direct full state must `unprime` it (see `createServer.ts`).
+
 ## Adding things
+- **New game mode:** `ModeDef` in `modes.ts` (TR/EN text, limits, policies, settings, rewards) + numbers in
+  `GameBalanceConfig.modes`, engine hooks behind `this.rules` (`schemas.ts` takes the ids from `MODE_IDS`), client text in
+  `ui/modes/modeText.ts`, tests (rules + real clients), `npx tsx tools/simulate-modes.ts --modes <id>`, Lab scenario.
 - **New world:** add an entry to `WORLDS` in `maps.ts` (+ enum in `schemas.ts` + i18n name). Sea/particle kinds in
   `three/Environment.tsx`, block style textures in `three/textures.ts`.
 - **New event:** add to `C2S`/`S2C` + `ClientToServerEvents` in `events.ts`, Zod schema in `schemas.ts`, handler via

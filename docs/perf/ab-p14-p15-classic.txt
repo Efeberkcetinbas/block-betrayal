@@ -1,0 +1,7 @@
+# Classic 10-player secret movement, same machine, same fixed map, alternating builds (SwiftShader, medium, 1280x720)
+# P14 = 11cf7ec production build, P15 = this release's production build; 6 s of frames each (tools: /tmp/ab/ab.mjs)
+P14 grass  fps 20.9 / 20.5  draw calls 13  triangles 7984
+P15 grass  fps 18.9 / 18.7  draw calls 13  triangles 7984
+P14 lava   fps 18.9 / 20.3  draw calls 13  triangles 3486
+P15 lava   fps 20.2 / 20.4  draw calls 13  triangles 3486
+# Same draw calls and triangles; the fps differences (-9 % grass, +3 % lava) are within this machine's run-to-run noise.

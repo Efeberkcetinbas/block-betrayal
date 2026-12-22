@@ -18,6 +18,7 @@ belirir, hedef blok parçalanır ve üstündeki herkes — ebe dahil — düşer
 | Alan | Durum |
 | --- | --- |
 | Server-authoritative multiplayer (Node.js + Express + Socket.IO) | ✅ |
+| **9 oyun modu (P15)** — OYNA → mod ekranı: Classic, Chaos (2–3 gizli ebe), Brawl Royale (tek / Bo3 / Bo5), Team Betrayal (2v2–5v5), Speed, Power-Up (5 güç), Random Madness (13 tur kuralı), Tournament (3/5/10 maç, podyum), Infection; hepsi aynı sunucu-otoriter motorda, botlu / pratik / davet linkiyle → [docs/P15-GAME-MODES.md](docs/P15-GAME-MODES.md) | ✅ test edildi |
 | **Gerçek zamanlı serbest hareket:** WASD / oklar, çapraz hareket (normalize), Shift sprint (1,5×, 3 sn stamina), akıcı ivmelenme | ✅ |
 | Client-side prediction + server reconciliation, 20 Hz sabit tick, input sequence numaraları | ✅ |
 | Hız/teleport hilesi engeli: istemci sadece input gönderir, sunucu gerçek zamandan hızlı input uygulamaz | ✅ test edildi |
@@ -238,7 +239,9 @@ Stalled matches enter Sudden Death (shorter rounds, bigger attacks, an announced
 players end up stranded together on one block (no other block reachable), a server-authoritative **Block Brawl**
 decides it: everyone alive there → the **Final Showdown** for the title; others still alive elsewhere → a short local
 brawl whose survivor stays in the match (SPACE / big PUSH button, presses counted in fixed server windows, max 15/s;
-ring → weakest falls each interval → the classic duel at two). Details: [docs/BLOCK-BRAWL.md](docs/BLOCK-BRAWL.md). Rooms can turn **Edge Falling** off
+ring → weakest falls each interval → the classic duel at two). Details: [docs/BLOCK-BRAWL.md](docs/BLOCK-BRAWL.md). **Nine game modes** share the same engine (Classic, Chaos,
+Brawl Royale, Team Betrayal, Speed, Power-Up, Random Madness, Tournament, Infection) →
+[docs/P15-GAME-MODES.md](docs/P15-GAME-MODES.md). Rooms can turn **Edge Falling** off
 (invisible barrier on the outer edge); the destroyer is drawn by **weighted random** (max 2 rounds in a row); attacks are
 always exact-size; worlds have speed-based movement **trails**; mobile has a right-thumb joystick and left sprint. Movement is
 server-authoritative (inputs only, prediction + reconciliation) and no live position or target is ever sent early.
