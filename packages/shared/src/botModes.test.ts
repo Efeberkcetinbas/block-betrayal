@@ -61,7 +61,7 @@ describe('P15 bots per mode', () => {
       r.start();
       r.clock.runUntil(() => r.engine.phase === 'MOVEMENT', r.clock.t + 60_000);
       const s = lastPublic(r.pub, (x) => x.phase === 'MOVEMENT')!;
-      return { destroyers: s.roundInfo?.destroyers, rules: r.engine.rules.id, phaseMs: s.phaseEndsAt - s.phaseStartedAt };
+      return { destroyers: s.roundInfo?.destroyers, rules: r.engine.rules.id, endsIn: (s.phaseEndsAt ?? 0) - s.serverNow };
     };
     expect(plan('easy')).toEqual(plan('hard'));
   });

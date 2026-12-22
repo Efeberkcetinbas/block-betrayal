@@ -326,3 +326,133 @@ describe('Tournament with real clients', () => {
     expect(second.code).toBe(cs[0].code); // same room, no new code
   }, 120_000);
 });
+
+describe('P15.17 disconnect / reconnect / host migration in the modes', () => {
+  it('host leaves the lobby: the mode and its settings stay, the new host may change them, a guest still may not', async () => {
+    const cs = await makeRoom(url, 3, { mode: 'team', teamSize: 2 });
+    all.push(...cs);
+    const [host, b, c] = cs;
+    expect(host.state.hostId).toBe(host.playerId);
+    await host.emit(C2S.leaveRoom, {});
+    const s = await b.waitFor((x) => x.players.length === 2 && x.hostId !== host.playerId);
+    expect(s.settings.mode).toBe('team');
+    expect(s.settings.teamSize).toBe(2);
+    const newHost = [b, c].find((x) => x.playerId === s.hostId)!;
+    const guest = [b, c].find((x) => x !== newHost)!;
+    expect(await guest.emit(C2S.updateSettings, { settings: { mode: 'classic' } })).toEqual({ ok: false, error: 'NOT_HOST' });
+    expect(await guest.emit(C2S.autoTeams, { random: false })).toEqual({ ok: false, error: 'NOT_HOST' });
+    expect(await newHost.emit(C2S.updateSettings, { settings: { mode: 'chaos' } })).toEqual({ ok: true, data: null });
+    await guest.waitFor((x) => x.settings.mode === 'chaos');
+  });
+
+  it('reconnect in the middle of a Team / Power-Up match keeps the team, the role and the power; no team switch through a resume', async () => {
+    const cs = await makeRoom(url, 4, { mode: 'team', teamSize: 2 });
+    all.push(...cs);
+    setMoveSeconds(server, cs[0].code, 4);
+    await toMovement(cs);
+    const engine = server.rooms.get(cs[0].code)!;
+    const c = cs[3];
+    const team = engine.members.get(c.playerId)!.team;
+    const role = c.priv.role;
+    const r = await c.reconnect();
+    expect(r.ok).toBe(true);
+    const back = await c.waitFor((s) => s.players.some((p) => p.id === c.playerId && p.connected));
+    expect(back.players.find((p) => p.id === c.playerId)!.team).toBe(team);
+    // The resumed socket gets its own private state again (same role), and nothing about teammates' roles.
+    const p = await c.waitPrivate((x) => x.round === back.round && x.role !== null);
+    expect(p.role).toBe(role);
+    expect(await c.emit(C2S.setTeam, { team: team === 'red' ? 'blue' : 'red' })).toEqual({ ok: false, error: 'WRONG_PHASE' });
+    expect(engine.members.get(c.playerId)!.team).toBe(team);
+
+    const ps = await makeRoom(url, 3, { mode: 'powerup', gridSize: 7 });
+    all.push(...ps);
+    setMoveSeconds(server, ps[0].code, 4);
+    await toMovement(ps);
+    const pe = server.rooms.get(ps[0].code)!;
+    // A movement power (a repair token is used in the observation phase, on a block).
+    const u = ps.find((x) => pe.members.get(x.playerId)!.power && pe.members.get(x.playerId)!.power!.id !== 'repair_token') ?? ps[2];
+    const power = pe.members.get(u.playerId)!.power?.id;
+    expect(power).toBeTruthy();
+    expect((await u.reconnect()).ok).toBe(true);
+    const pp = await u.waitPrivate((x) => x.power?.id === power);
+    expect(pp.power?.id).toBe(power);
+    // Still exactly one use: a resumed session does not refill the power.
+    if (power !== 'repair_token') {
+      expect(await u.emit(C2S.usePower, { round: u.state.round, seq: u.seq + 2 })).toEqual({ ok: true, data: null });
+      expect(await u.emit(C2S.usePower, { round: u.state.round, seq: u.seq + 3 })).toEqual({ ok: false, error: 'NO_POWER' });
+    }
+  });
+});
+
+describe('P15.19 brawl patches over the network', () => {
+  it('a P15 client rebuilds exactly the states an old client receives in full; late joiners and old clients get full states', async () => {
+    // Classic room: an old (pre-P15) client and two P15 clients, then a forced Final Showdown (Block Brawl).
+    const host = new TestClient(url, 'Host');
+    const old = new TestClient(url, 'Old', 1);
+    const fresh = new TestClient(url, 'Fresh');
+    all.push(host, old, fresh);
+    await host.create({});
+    expect((await old.join(host.code)).ok).toBe(true);
+    expect((await fresh.join(host.code)).ok).toBe(true);
+    const cs = [host, old, fresh];
+    await Promise.all(cs.map((c) => c.waitFor((s) => s.players.length === 3)));
+    const engine = server.rooms.get(host.code)!;
+    setMoveSeconds(server, host.code, 1);
+    await host.emit(C2S.startMatch, {});
+    await host.waitPhase('ROUND_RESULT', undefined, 20_000);
+    const cell = [2, 2] as const;
+    engine.board.holes.clear();
+    for (let x = 0; x < engine.board.size; x++) for (let y = 0; y < engine.board.size; y++) if (x !== cell[0] || y !== cell[1]) engine.board.holes.add(`${x},${y}`);
+    for (const m of engine.members.values()) {
+      const on = m.id === host.playerId || m.id === fresh.playerId;
+      m.alive = on;
+      m.eliminatedRound = on ? null : 1;
+      m.position = on ? [cell[0] + (m.id === host.playerId ? -0.2 : 0.2), cell[1]] : null;
+    }
+    await Promise.all(cs.map((c) => c.waitPhase('FINAL_DUEL', undefined, 10_000)));
+    // Both duellists press (each window changes the brawl → a broadcast); the host presses more and pushes the
+    // other off.
+    let seq = 0;
+    let i = 0;
+    const until = Date.now() + 30_000;
+    while (Date.now() < until && host.state.phase === 'FINAL_DUEL') {
+      host.socket.emit(C2S.push, { brawl: host.state.brawls[0]?.id ?? 'x', seq: ++seq });
+      if (i++ % 3 === 0) fresh.socket.emit(C2S.push, { brawl: fresh.state.brawls[0]?.id ?? 'x', seq: ++seq });
+      await new Promise((r) => setTimeout(r, 60));
+    }
+    await Promise.all(cs.map((c) => c.waitFor((s) => s.phase !== 'FINAL_DUEL', 20_000)));
+    await new Promise((r) => setTimeout(r, 150));
+    expect(old.patches).toBe(0);
+    expect(host.patches + fresh.patches).toBeGreaterThan(4);
+    const duel = (c: TestClient) => c.states.filter((s) => s.phase === 'FINAL_DUEL');
+    expect(duel(old).length).toBeGreaterThan(4);
+    for (const c of [host, fresh]) expect(duel(c)).toEqual(duel(old));
+    // After the brawl: everyone back to identical full states.
+    expect(host.state).toEqual(old.state);
+  }, 60_000);
+
+  it('Brawl Royale: a spectator joining mid-brawl first gets full states, then patches, and sees the same brawl as the fighters', async () => {
+    const cs = await makeRoom(url, 3, { mode: 'brawl_royale', boutSeconds: 15 });
+    all.push(...cs);
+    await cs[0].emit(C2S.startMatch, {});
+    await cs[0].waitFor((x) => x.phase === 'FINAL_DUEL', 15_000);
+    const late = new TestClient(url, 'Late');
+    all.push(late);
+    await late.join(cs[0].code);
+    let seq = 0;
+    const until = Date.now() + 2000;
+    while (Date.now() < until && cs[0].state.phase === 'FINAL_DUEL') {
+      for (const c of cs) c.socket.emit(C2S.push, { brawl: c.state.brawls[0]?.id ?? 'x', seq: ++seq });
+      await new Promise((r) => setTimeout(r, 60));
+    }
+    await new Promise((r) => setTimeout(r, 300));
+    expect(late.patches).toBeGreaterThan(0);
+    // The newcomer's first room message after joining is a full state (never a patch without a base).
+    const firstAfterJoin = late.received.find((m) => m.event === 'room:state' || m.event === 'room:patch')!;
+    expect(firstAfterJoin.event).toBe('room:state');
+    // Same brawl state on every screen right now (the last state everyone received).
+    const view = (c: TestClient) => JSON.stringify(c.state.brawls);
+    await late.waitFor(() => view(late) === view(cs[0]), 3000);
+    for (const c of cs) expect(view(c)).toBe(view(late));
+  }, 60_000);
+});
