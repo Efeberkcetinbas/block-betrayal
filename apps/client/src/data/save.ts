@@ -1,4 +1,4 @@
-import { ACHIEVEMENTS, ECONOMY, itemById, normalizeLoadout, type Loadout } from '@bb/shared';
+import { ACHIEVEMENTS, ECONOMY, MODE_IDS, itemById, normalizeLoadout, type Loadout, type ModeId } from '@bb/shared';
 
 /**
  * Versioned DEMO save document (one per browser). NOT a secure account: anything here can be edited
@@ -6,7 +6,27 @@ import { ACHIEVEMENTS, ECONOMY, itemById, normalizeLoadout, type Loadout } from 
  * real database exists (ROADMAP P10). Loading never throws: corrupt, partial or old data is repaired.
  */
 export const SAVE_KEY = 'bb-demo-save';
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
+
+/**
+ * P15.13 statistics of one game mode (the general `stats` stay as they were). Tournament: matches = finished
+ * tournaments, wins = titles. Infection: `infectionWins` as the infected, `survivorWins` as a survivor.
+ */
+export interface ModeStats {
+  matches: number;
+  wins: number;
+  losses: number;
+  elims: number;
+  /** Best place ever (0 = none yet). */
+  bestPlace: number;
+  bestRounds: number;
+  brawlWins: number;
+  teamWins: number;
+  tournamentWins: number;
+  infectionWins: number;
+  survivorWins: number;
+}
+export const emptyModeStats = (): ModeStats => ({ matches: 0, wins: 0, losses: 0, elims: 0, bestPlace: 0, bestRounds: 0, brawlWins: 0, teamWins: 0, tournamentWins: 0, infectionWins: 0, survivorWins: 0 });
 
 export interface LedgerEntry {
   /** Idempotency key (purchase id, match key + reward kind …). */
@@ -70,6 +90,8 @@ export interface DemoSave {
   quests: { daily: QuestPeriod; weekly: QuestPeriod };
   achievements: Record<string, { progress: number; tier: number }>;
   stats: Stats;
+  /** P15.13 per-mode statistics (save v2). */
+  modeStats: Record<ModeId, ModeStats>;
   /** Matches already rewarded (dedupe; newest last, capped). */
   processed: string[];
   history: MatchLog[];
@@ -120,6 +142,7 @@ export function freshSave(now = Date.now(), name = ''): DemoSave {
     quests: { daily: { period: '', list: [], maps: [] }, weekly: { period: '', list: [], maps: [] } },
     achievements: Object.fromEntries(ACHIEVEMENTS.map((x) => [x.id, { progress: 0, tier: 0 }])),
     stats: emptyStats(),
+    modeStats: Object.fromEntries(MODE_IDS.map((m) => [m, emptyModeStats()])) as Record<ModeId, ModeStats>,
     processed: [],
     history: [],
     practiceCoins: { day: '', coins: 0 },
@@ -137,6 +160,8 @@ type Raw = Record<string, unknown>;
 export const MIGRATIONS: Record<number, (doc: Raw) => Raw> = {
   // v0 → v1: pre-versioned documents (none were shipped; keeps the path tested).
   1: (doc) => ({ ...doc, version: 1, demo: true }),
+  // v1 → v2 (P15 Game Modes): per-mode stats start empty; coins, inventory, quests, presets and stats are kept as they are.
+  2: (doc) => ({ ...doc, version: 2, modeStats: {} }),
 };
 
 /** Parses + migrates + sanitizes. Never throws; returns a fresh save when nothing usable is left. */
@@ -251,6 +276,14 @@ export function sanitize(doc: Raw, now = Date.now()): { save: DemoSave; repaired
     quests: { daily: quest(q.daily), weekly: quest(q.weekly) },
     achievements: ach,
     stats: statsOut,
+    modeStats: Object.fromEntries(
+      MODE_IDS.map((m) => {
+        const x = obj(obj(doc.modeStats)[m]);
+        const out = emptyModeStats();
+        for (const k of Object.keys(out) as (keyof ModeStats)[]) out[k] = num(x[k]);
+        return [m, out];
+      }),
+    ) as Record<ModeId, ModeStats>,
     processed: strs(doc.processed, MAX_PROCESSED, 120),
     history: Array.isArray(doc.history)
       ? doc.history.slice(-MAX_HISTORY).map((h) => {

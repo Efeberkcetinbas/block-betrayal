@@ -1,4 +1,4 @@
-import { ACHIEVEMENTS, CATALOG, DAILY_QUESTS, ECONOMY, itemById, LEVEL_REWARDS, levelFromXp, matchRewardLines, WEEKLY_QUESTS, type GameOverData, type Metric, type QuestDef } from '@bb/shared';
+import { ACHIEVEMENTS, CATALOG, DAILY_QUESTS, ECONOMY, itemById, LEVEL_REWARDS, levelFromXp, matchRewardLines, MODE_IDS, tournamentBonus, WEEKLY_QUESTS, type GameOverData, type Metric, type QuestDef } from '@bb/shared';
 import type { DataLayer } from './repositories';
 import { MAX_HISTORY, MAX_PROCESSED, type DemoSave, type QuestPeriod } from './save';
 
@@ -124,6 +124,27 @@ function metricValue(d: DemoSave, m: Metric): number {
       return Object.keys(d.inventory.owned).length + CATALOG.filter((x) => x.free).length;
     case 'costumesOwned':
       return Object.keys(d.inventory.owned).filter((id) => id.startsWith('costume.')).length;
+    // P15 per-mode metrics
+    case 'chaosWins':
+      return d.modeStats.chaos.wins;
+    case 'brawlRoyaleWins':
+      return d.modeStats.brawl_royale.wins;
+    case 'teamWins':
+      return d.modeStats.team.teamWins;
+    case 'speedWins':
+      return d.modeStats.speed.wins;
+    case 'powerWins':
+      return d.modeStats.powerup.wins;
+    case 'madnessWins':
+      return d.modeStats.madness.wins;
+    case 'tournamentWins':
+      return d.modeStats.tournament.tournamentWins;
+    case 'survivorWins':
+      return d.modeStats.infection.survivorWins;
+    case 'infectionWins':
+      return d.modeStats.infection.infectionWins;
+    case 'modesWon':
+      return MODE_IDS.filter((m) => (m === 'tournament' ? d.modeStats[m].tournamentWins : d.modeStats[m].wins) > 0).length;
     default:
       return 0;
   }
@@ -248,6 +269,37 @@ export function computeAndApply(d: DemoSave, r: MatchReport): RewardSummary {
   s.playMs += go.durationMs;
   if (won && st.closeCalls > 0) s.comebackWins++;
   s.bestRoundsInMatch = Math.max(s.bestRoundsInMatch, st.roundsSurvived);
+  // P15.13 per-mode stats (the match's own mode; a tournament's matches count under their mode).
+  const ms = d.modeStats[go.mode ?? 'classic'];
+  ms.matches++;
+  if (won) ms.wins++;
+  else ms.losses++;
+  ms.elims += st.eliminationsCaused;
+  ms.bestPlace = ms.bestPlace ? Math.min(ms.bestPlace, me.place) : me.place;
+  ms.bestRounds = Math.max(ms.bestRounds, st.roundsSurvived);
+  ms.brawlWins += localBrawlWins + (go.mode === 'brawl_royale' ? (go.series?.wins[r.meId] ?? 0) : 0);
+  if (go.teams && won) ms.teamWins++;
+  if (go.infection && won) {
+    if (go.infection.winner === 'survivors') ms.survivorWins++;
+    else ms.infectionWins++;
+  }
+  // Tournament finale: a separate bonus, processed once per tournament (its own key, never with a match key).
+  const tb = tournamentBonus(go, r.meId);
+  if (tb && go.tournament && !d.processed.includes(`tour:${go.tournament.key}`)) {
+    d.processed = [...d.processed, `tour:${go.tournament.key}`].slice(-MAX_PROCESSED);
+    const ts = d.modeStats.tournament;
+    ts.matches++;
+    if (tb.rank === 1) (ts.tournamentWins++, ts.wins++);
+    else ts.losses++;
+    ts.bestPlace = ts.bestPlace ? Math.min(ts.bestPlace, tb.rank) : tb.rank;
+    const coins = Math.floor(tb.coins * (reduced ? ECONOMY.practice.coinMultiplier : 1));
+    const c = credit(d, `tour:${go.tournament.key}`, coins, 'tournament');
+    base.totalCoins += c;
+    base.bonus.push({ label: 'tournament', amount: c });
+    const xpB = Math.floor(tb.xp * (reduced ? ECONOMY.practice.xpMultiplier : 1));
+    base.totalXp += xpB;
+    d.progression.xp += xpB;
+  }
   const rec = s.records;
   if (st.eliminationsCaused > rec.mostElimsMatch) (rec.mostElimsMatch = st.eliminationsCaused), base.records.push('mostElimsMatch');
   if (st.roundsSurvived > rec.mostRoundsMatch) (rec.mostRoundsMatch = st.roundsSurvived), base.records.push('mostRoundsMatch');

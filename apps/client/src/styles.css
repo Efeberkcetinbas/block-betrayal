@@ -1103,3 +1103,8 @@ body.lab-phone .scene { position: fixed !important; left: auto !important; right
 .power-slot.touch .power-btn { width: 72px; height: 72px; border-radius: 50%; font-size: 30px; }
 .power-slot.touch .pw-key { right: 50%; transform: translateX(50%); bottom: -8px; }
 @media (max-height: 520px) { .power-slot.touch { bottom: calc(132px + var(--safe-b)); } .power-slot.touch .power-btn { width: 58px; height: 58px; font-size: 24px; } }
+.mode-intro { position: fixed; left: 50%; top: max(9vh, 56px); transform: translateX(-50%); z-index: 31; display: flex; flex-direction: column; align-items: center; gap: 2px; pointer-events: none; text-align: center; animation: rb-in 0.4s ease-out both; }
+.mi-tour { padding: 3px 12px; border-radius: 99px; font-size: 13px; font-weight: 900; color: #1a0d00; background: linear-gradient(135deg, #ffe27a, #ffb02e); }
+.mi-name { font-size: clamp(26px, 4.4vw, 46px); font-weight: 900; letter-spacing: 1px; color: white; text-shadow: 0 4px 0 color-mix(in srgb, var(--mc) 70%, black), 0 0 24px color-mix(in srgb, var(--mc) 60%, transparent); }
+.mi-kind { font-size: 13px; font-weight: 800; color: color-mix(in srgb, var(--mc) 40%, white); background: rgba(12, 10, 36, 0.7); padding: 3px 10px; border-radius: 10px; }
+@media (max-height: 520px) { .mode-intro { top: 8px; } .mi-name { font-size: 22px; } }

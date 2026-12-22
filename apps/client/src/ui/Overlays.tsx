@@ -1,5 +1,5 @@
 import { useMT } from './modes/modeText';
-import { RoundBanner } from './modes/ModeHUD';
+import { ModeIntro, RoundBanner } from './modes/ModeHUD';
 import { useEffect, useRef } from 'react';
 import { WORLDS } from '@bb/shared';
 import { useT } from '../i18n';
@@ -91,6 +91,7 @@ export function Overlays() {
   return (
     <>
       {room.phase === 'COUNTDOWN' && <MatchCountdown />}
+      <ModeIntro />
       {room.phase === 'ROLE_ASSIGNMENT' && (
         <div className="center-overlay" style={{ placeItems: 'start center', paddingTop: 'max(12vh, 66px)' }}>
           {room.suddenDeath && (

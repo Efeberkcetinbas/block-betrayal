@@ -8,7 +8,6 @@ import { useFrame } from '@react-three/fiber';
 import { useGame } from '../store/game';
 import { castStage } from './modeVisuals';
 import { cellToWorld } from './coords';
-import { currentCeremony } from '../game/ceremony';
 
 const METALS = [
   { color: '#ffd23f', emissive: '#5a3c00' },
@@ -54,8 +53,8 @@ export function Podium({ size }: { size: number }) {
     if (!g) return;
     const room = useGame.getState().room;
     const stage = castStage(room, size);
-    const c = currentCeremony();
-    const on = !!stage && stage.kind === 'podium' && !!c?.active;
+    // The podium stays for the whole game-over phase (the champions stand on it behind the results).
+    const on = !!stage && stage.kind === 'podium';
     g.visible = on;
     if (!on || !stage) return;
     for (const child of g.children) {

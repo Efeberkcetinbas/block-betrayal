@@ -132,3 +132,31 @@ export const modeSummary = (room: PublicRoomState) => ({
   destroyers: room.roundInfo?.destroyers ?? 1,
   modifier: room.roundInfo?.modifier ?? null,
 });
+
+/** P15.15 start notice: the mode (and the tournament match) during the match countdown — above the 3-2-1. */
+export function ModeIntro() {
+  const mt = useMT();
+  const lang = useSettings((s) => s.lang);
+  const room = useGame((s) => s.room)!;
+  const mode = room.matchMode;
+  const show =
+    (room.phase === 'COUNTDOWN' || (room.phase === 'FINAL_COUNTDOWN' && mode === 'brawl_royale' && room.round <= 1)) &&
+    !!mode &&
+    (mode !== 'classic' || !!room.tournament);
+  if (!show || !mode) return null;
+  const def = MODES[mode];
+  const tr = room.tournament;
+  return (
+    <div className="mode-intro" style={{ '--mc': def.color } as React.CSSProperties} data-testid="mode-intro">
+      {tr && (
+        <div className="mi-tour">
+          🏆 {mt.tournament} · {mt.matchOf(tr.index + 1, tr.schedule.length)}
+        </div>
+      )}
+      <div className="mi-name">
+        {def.icon} {def.text[lang].name}
+      </div>
+      <div className="mi-kind">{def.text[lang].short}</div>
+    </div>
+  );
+}

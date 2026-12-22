@@ -103,7 +103,18 @@ export type Metric =
   | 'bestRoundsInMatch'
   | 'comebackWins'
   | 'itemsOwned'
-  | 'costumesOwned';
+  | 'costumesOwned'
+  // P15 Game Modes (from the per-mode stats of the demo save)
+  | 'chaosWins'
+  | 'brawlRoyaleWins'
+  | 'teamWins'
+  | 'speedWins'
+  | 'powerWins'
+  | 'madnessWins'
+  | 'tournamentWins'
+  | 'survivorWins'
+  | 'infectionWins'
+  | 'modesWon';
 
 export interface QuestDef {
   id: string;
@@ -164,6 +175,17 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'close_call_expert', name: 'Close Call Expert', metric: 'closeCalls', tiers: [10, 50, 250], coins: [150, 400, 1000], xp: 120, items: { 1: 'title.close_call' }, text: { en: 'Pull off close calls', tr: 'Kıl payı kurtul' } },
   { id: 'veteran', name: 'Veteran', metric: 'matches', tiers: [10, 50, 100, 500, 1000], coins: [100, 250, 500, 800, 1000], xp: 120, items: { 2: 'title.veteran', 4: 'banner.veteran' }, text: { en: 'Complete matches', tr: 'Maç tamamla' } },
   { id: 'destroyer', name: 'Destroyer', metric: 'timesDestroyer', tiers: [5, 25, 100, 500], coins: [100, 300, 600, 1000], xp: 120, items: { 1: 'title.destroyer' }, text: { en: 'Be the destroyer', tr: 'Ebe ol' } },
+  // P15 Game Modes — coins / XP only (no new shop items or collections).
+  { id: 'chaos_survivor', name: 'Chaos Survivor', metric: 'chaosWins', tiers: [1, 10, 50], coins: [200, 500, 1000], xp: 150, text: { en: 'Win Chaos matches', tr: 'Chaos maçı kazan' } },
+  { id: 'brawl_champion', name: 'Brawl Champion', metric: 'brawlRoyaleWins', tiers: [1, 10, 50], coins: [150, 400, 900], xp: 120, text: { en: 'Win Brawl Royale matches', tr: 'Brawl Royale kazan' } },
+  { id: 'team_player', name: 'Team Player', metric: 'teamWins', tiers: [1, 10, 50], coins: [200, 500, 1000], xp: 150, text: { en: 'Win Team Betrayal matches with your team', tr: 'Takımınla Team Betrayal kazan' } },
+  { id: 'speed_master', name: 'Speed Master', metric: 'speedWins', tiers: [1, 10, 50], coins: [150, 400, 900], xp: 120, text: { en: 'Win Speed matches', tr: 'Speed maçı kazan' } },
+  { id: 'power_master', name: 'Power Master', metric: 'powerWins', tiers: [1, 10, 50], coins: [150, 400, 900], xp: 120, text: { en: 'Win Power-Up matches', tr: 'Power-Up maçı kazan' } },
+  { id: 'madness_survivor', name: 'Madness Survivor', metric: 'madnessWins', tiers: [1, 10, 50], coins: [150, 400, 900], xp: 120, text: { en: 'Win Random Madness matches', tr: 'Random Madness kazan' } },
+  { id: 'tournament_champion', name: 'Tournament Champion', metric: 'tournamentWins', tiers: [1, 5, 20], coins: [400, 800, 1000], xp: 200, text: { en: 'Win a tournament', tr: 'Turnuva kazan' } },
+  { id: 'last_survivor', name: 'Last Survivor', metric: 'survivorWins', tiers: [1, 10, 50], coins: [200, 500, 1000], xp: 150, text: { en: 'Survive an Infection match', tr: 'Infection maçında hayatta kal' } },
+  { id: 'infection_master', name: 'Infection Master', metric: 'infectionWins', tiers: [1, 10, 50], coins: [200, 500, 1000], xp: 150, text: { en: 'Win Infection matches as the infected', tr: 'Enfekte olarak Infection kazan' } },
+  { id: 'multiverse_champion', name: 'Multiverse Champion', metric: 'modesWon', tiers: [3, 6, 9], coins: [300, 600, 1000], xp: 200, text: { en: 'Win in different game modes', tr: 'Farklı oyun modlarında kazan' } },
 ];
 
 /** Cosmetics earned at player levels (besides the per-level coin reward). */

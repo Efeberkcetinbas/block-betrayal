@@ -9,6 +9,7 @@ import { usePT } from './progressText';
 import { PlayerCard, titleName } from './PlayerCard';
 import { RarityTag, TopBar } from './common';
 import { itemIcon, useRT } from './text';
+import { ModeStatsTable } from '../modes/ModeStats';
 
 const dur = (ms: number) => {
   const m = Math.round(ms / 60000);
@@ -70,6 +71,8 @@ export function Profile() {
           {stat(t.prof.multi, s.multiElims)}
           {stat(t.prof.playTime, dur(s.playMs))}
         </div>
+
+        <ModeStatsTable />
 
         <h3>{t.prof.records}</h3>
         <div className="precords">
