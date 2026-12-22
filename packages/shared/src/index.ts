@@ -20,3 +20,4 @@ export * from './showdown';
 export * from './ceremony';
 export * from './lookDelta';
 export * from './cosmetics';
+export * from './sim';
