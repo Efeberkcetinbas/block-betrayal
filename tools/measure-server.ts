@@ -2,10 +2,10 @@
  * Server-side cost measurement on the real GameEngine (virtual clock, real CPU time):
  *  - simulation tick duration (MOVEMENT, 20 Hz) and phase-transition handler duration
  *  - bytes per client per second (JSON payload size; Socket.IO framing adds a few bytes per message)
- * Usage: npx tsx tools/measure-server.ts [--matches 20] [--players 10]
+ * Usage: npx tsx tools/measure-server.ts [--matches 20] [--players 10] [--mode classic|chaos|team|…] [--team-size 5]
  */
 import { performance } from 'node:perf_hooks';
-import { GameEngine, LookDelta, type PublicRoomState, type Scheduler, type TimerHandle } from '../packages/shared/src/index';
+import { GameEngine, LookDelta, roomPatch, type PublicRoomState, type Scheduler, type TimerHandle } from '../packages/shared/src/index';
 
 const arg = (name: string, def: string) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -13,6 +13,10 @@ const arg = (name: string, def: string) => {
 };
 const MATCHES = Number(arg('matches', '20'));
 const PLAYERS = Number(arg('players', '10'));
+/** P15: any game mode (Classic sends no mode field, exactly like the client). */
+const MODE = arg('mode', 'classic');
+const TEAM_SIZE = Number(arg('team-size', String(Math.floor(PLAYERS / 2))));
+const modeSettings = MODE === 'classic' ? {} : { mode: MODE, ...(MODE === 'team' ? { teamSize: TEAM_SIZE } : {}) };
 
 const tickMs: number[] = [];
 const phaseMs: number[] = [];
@@ -22,6 +26,9 @@ let publicBytesTotal = 0;
 let publicMsgs = 0;
 /** P14.12: the same broadcasts as sent on the wire (unchanged looks omitted, see LookDelta). */
 let publicBytesWire = 0;
+/** P15.19: the same for P15 clients (brawl windows sent as patches). */
+let publicBytesP15 = 0;
+let patchMsgs = 0;
 let privateBytes = 0;
 let moveBytes = 0;
 let moveMsgs = 0;
@@ -71,9 +78,10 @@ for (let m = 0; m < MATCHES; m++) {
   let phase = 'LOBBY';
   clock.phase = () => phase;
   const delta = new LookDelta();
+  let lastWire: PublicRoomState | null = null;
   const engine = new GameEngine({
     code: 'MEAS',
-    settings: { gridSize: 'auto', map: 'grass', suddenDeath: true, moveSeconds: 0 },
+    settings: { gridSize: 'auto', map: 'grass', suddenDeath: true, moveSeconds: 0, ...modeSettings } as never,
     scheduler: clock,
     rng,
     output: {
@@ -81,7 +89,13 @@ for (let m = 0; m < MATCHES; m++) {
         phase = s.phase;
         const b = JSON.stringify(s).length;
         publicBytesTotal += b;
-        publicBytesWire += JSON.stringify(delta.strip(s)).length;
+        const wire = delta.strip(s);
+        const wb = JSON.stringify(wire).length;
+        publicBytesWire += wb;
+        const patch = lastWire && lastWire.phase === 'FINAL_DUEL' && wire.phase === 'FINAL_DUEL' && wire.round === lastWire.round ? roomPatch(lastWire, wire) : null;
+        publicBytesP15 += patch ? JSON.stringify(patch).length : wb;
+        if (patch) patchMsgs++;
+        lastWire = wire;
         publicMsgs++;
         if (s.phase === 'MOVEMENT') publicBytesInMovement += b;
       },
@@ -98,7 +112,8 @@ for (let m = 0; m < MATCHES; m++) {
   engine.addMember('human', 'Human', false);
   for (let i = 1; i < PLAYERS; i++) engine.addMember(`bot-${i}`, `BOT ${i}`, true);
   engine.startMatch('human');
-  clock.runUntil(() => engine.phase === 'GAME_OVER', 3_600_000);
+  // A tournament keeps going after a GAME_OVER: stop at its end (the last match's results).
+  clock.runUntil(() => engine.phase === 'GAME_OVER' && (MODE !== 'tournament' || !!engine.tournamentState()?.done), 3_600_000);
   matchMs += clock.t;
   engine.dispose?.();
 }
@@ -110,11 +125,14 @@ const q = (xs: number[], p: number) => {
 const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
 const f = (n: number) => n.toFixed(3);
 const sec = matchMs / 1000;
-console.log(`# Server measurement — ${MATCHES} matches × ${PLAYERS} players (1 human + ${PLAYERS - 1} bots), Node ${process.version}`);
+console.log(
+  `# Server measurement — ${MATCHES} ${MODE === 'tournament' ? 'tournaments' : 'matches'} × ${PLAYERS} players (1 human + ${PLAYERS - 1} bots), mode ${MODE}${MODE === 'team' ? ` ${TEAM_SIZE}v${TEAM_SIZE}` : ''}, Node ${process.version}`,
+);
 console.log(`simulation tick (MOVEMENT): n=${tickMs.length} avg ${f(avg(tickMs))} ms · p99 ${f(q(tickMs, 0.99))} ms · max ${f(Math.max(...tickMs))} ms (budget 50 ms)`);
 console.log(`phase handlers: n=${phaseMs.length} avg ${f(avg(phaseMs))} ms · p99 ${f(q(phaseMs, 0.99))} ms · max ${f(Math.max(...phaseMs))} ms`);
 console.log(`public state: ${publicMsgs} msgs, avg ${(publicBytesTotal / publicMsgs).toFixed(0)} B/msg, ${(publicBytesTotal / sec).toFixed(0)} B/s per client over the match`);
 console.log(`public state on the wire (P14.12 look delta): avg ${(publicBytesWire / publicMsgs).toFixed(0)} B/msg, ${(publicBytesWire / sec).toFixed(0)} B/s per client (newcomers get one full state)`);
+console.log(`P15 clients (P15.19 brawl patches): ${patchMsgs} of ${publicMsgs} msgs as patches, ${(publicBytesP15 / sec).toFixed(0)} B/s per client`);
 console.log(`public state during MOVEMENT: ${(publicBytesInMovement / (movementMs / 1000)).toFixed(1)} B/s per client`);
 console.log(`own movement snapshots: ${(moveBytes / Math.max(1, moveMsgs)).toFixed(0)} B/msg, ${(moveBytes / (movementMs / 1000)).toFixed(0)} B/s for a moving player`);
 console.log(`private state: ${(privateBytes / sec).toFixed(1)} B/s`);

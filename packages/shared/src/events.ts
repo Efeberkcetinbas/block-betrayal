@@ -4,6 +4,7 @@
  */
 import type { AckResult, JoinResult, MoveSnapshot, PrivateState, PublicRoomState, RoomSummary } from './types';
 import type { CosmeticPayload, MoveBatchPayload, PushPayload, SettingsPatch, TargetPayload } from './schemas';
+import type { RoomPatch } from './roomPatch';
 
 export const C2S = {
   createRoom: 'room:create',
@@ -33,6 +34,8 @@ export const C2S = {
 
 export const S2C = {
   roomState: 'room:state',
+  /** P15.19: changed fields of the room state during a running brawl (protocol ≥ 2, see roomPatch.ts). */
+  roomPatch: 'room:patch',
   privateState: 'player:private',
   moveState: 'player:move',
   kicked: 'room:kicked',
@@ -71,6 +74,7 @@ export interface ClientToServerEvents {
 
 export interface ServerToClientEvents {
   [S2C.roomState]: (s: PublicRoomState) => void;
+  [S2C.roomPatch]: (p: RoomPatch) => void;
   [S2C.privateState]: (s: PrivateState) => void;
   [S2C.moveState]: (s: MoveSnapshot) => void;
   [S2C.kicked]: (p: { reason: string }) => void;

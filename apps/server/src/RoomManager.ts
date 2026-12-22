@@ -20,6 +20,8 @@ export class RoomManager {
   constructor(
     private readonly outputFor: (code: string) => EngineOutput,
     private readonly timings?: Partial<PhaseTimings>,
+    /** Called once a room is disposed (the server drops its per-room transport state). */
+    private readonly onClosed?: (code: string) => void,
   ) {}
 
   create(settings?: Partial<RoomSettings>): GameEngine {
@@ -72,6 +74,7 @@ export class RoomManager {
     if (r && r.humanCount === 0) {
       r.dispose();
       this.rooms.delete(code);
+      this.onClosed?.(code);
       log.info('room closed', code);
     }
   }
@@ -81,7 +84,10 @@ export class RoomManager {
   }
 
   disposeAll() {
-    for (const r of this.rooms.values()) r.dispose();
+    for (const r of this.rooms.values()) {
+      r.dispose();
+      this.onClosed?.(r.code);
+    }
     this.rooms.clear();
   }
 }

@@ -25,9 +25,11 @@ import {
   type ErrorCode,
   type GameEngine,
   type JoinResult,
+  type PublicRoomState,
   type RoomSettings,
   type ServerToClientEvents,
   LookDelta,
+  roomPatch,
   MODES,
   MODE_IDS,
   PROTOCOL_VERSION,
@@ -88,18 +90,45 @@ export function createGameServer(overrides: Partial<ServerConfig> = {}): GameSer
     allowRequest: (req, cb) => cb(null, isAllowedOrigin(req.headers.origin)),
   });
 
+  /** P15.19: per room, the sockets that received its previous broadcast (the base a patch applies to). */
+  const primedByRoom = new Map<string, Set<string>>();
+  /** A socket that just got a direct FULL state has a different base than the last broadcast: no patch next time. */
+  const unprime = (code: string, socketId: string) => primedByRoom.get(code)?.delete(socketId);
   const rooms = new RoomManager(
     (code) => {
       // P14.12: unchanged looks are not repeated in every room broadcast (see LookDelta).
       const looks = new LookDelta();
+      let last: PublicRoomState | null = null;
+      const primed = new Set<string>();
+      primedByRoom.set(code, primed);
       return {
-      toAll: (state) => io.to(roomChannel(code)).emit(S2C.roomState, looks.strip(state)),
+      toAll: (state) => {
+        const channel = roomChannel(code);
+        const wire = looks.strip(state);
+        const ids = [...(io.sockets.adapter.rooms.get(channel) ?? [])];
+        // P15.19: during a running brawl, P15 clients that saw the previous broadcast get only what changed.
+        const patch = last && last.phase === 'FINAL_DUEL' && wire.phase === 'FINAL_DUEL' && wire.round === last.round ? roomPatch(last, wire) : null;
+        if (patch) {
+          const fast: string[] = [];
+          const full: string[] = [];
+          for (const id of ids) {
+            const sock = io.sockets.sockets.get(id);
+            (sock && primed.has(id) && protocolOf(sock) >= PROTOCOL_VERSION ? fast : full).push(id);
+          }
+          if (fast.length) io.to(fast).emit(S2C.roomPatch, patch);
+          if (full.length) io.to(full).emit(S2C.roomState, wire);
+        } else io.to(channel).emit(S2C.roomState, wire);
+        last = wire;
+        primed.clear();
+        for (const id of ids) primed.add(id);
+      },
       toPlayer: (id, state) => io.to(playerChannel(id)).emit(S2C.privateState, state),
       // Live position goes ONLY to its owner's private channel.
       toPlayerMove: (id, snap) => io.to(playerChannel(id)).emit(S2C.moveState, snap),
       };
     },
     config.timings,
+    (code) => primedByRoom.delete(code),
   );
   const players = new PlayerManager(config.reconnectGraceMs);
 
@@ -162,6 +191,7 @@ export function createGameServer(overrides: Partial<ServerConfig> = {}): GameSer
     // room broadcasts only repeat looks that changed (LookDelta).
     socket.join(roomChannel(engine.code));
     socket.emit(S2C.roomState, engine.publicState());
+    unprime(engine.code, socket.id);
     return ok({ playerId: s.playerId, token: s.token, code: engine.code });
   };
 
@@ -244,6 +274,7 @@ export function createGameServer(overrides: Partial<ServerConfig> = {}): GameSer
       socket.join(playerChannel(s.playerId));
       engine.setConnected(s.playerId, true);
       socket.emit(S2C.roomState, engine.publicState());
+      unprime(engine.code, socket.id);
       socket.emit(S2C.privateState, engine.privateState(s.playerId));
       const snap = engine.moveSnapshot(s.playerId);
       if (snap) socket.emit(S2C.moveState, snap);

@@ -20,8 +20,10 @@ import {
   type PrivateState,
   type PublicRoomState,
   type Vec2,
+  type RoomPatch,
   LookCache,
   PROTOCOL_VERSION,
+  applyRoomPatch,
 } from '@bb/shared';
 import { createGameServer, type GameServer } from '../../apps/server/src/createServer';
 
@@ -71,20 +73,35 @@ export class TestClient {
   seq = 0;
   predicted: MoveState | null = null;
   private looks = new LookCache();
+  private wire: PublicRoomState | null = null;
+  /** P15.19: room patches received (brawl windows). */
+  patches = 0;
 
   constructor(
     readonly url: string,
     readonly name: string,
+    /** Handshake protocol (default: the current one); 1 = a pre-P15 client (no `v` sent). */
+    readonly protocol: number = PROTOCOL_VERSION,
   ) {
     // Like the real client (P15): the protocol version in the handshake.
-    this.socket = io(url, { transports: ['websocket'], forceNew: true, reconnection: false, query: { v: String(PROTOCOL_VERSION) } });
+    this.socket = io(url, { transports: ['websocket'], forceNew: true, reconnection: false, ...(protocol > 1 ? { query: { v: String(protocol) } } : {}) });
     this.attach();
   }
 
   private attach() {
     this.socket.onAny((event, payload) => this.received.push({ event, payload, at: Date.now() }));
-    // Like the real client (P14.12): restore unchanged looks (lookSame) before anything else reads the state.
-    this.socket.on(S2C.roomState, (s: PublicRoomState) => this.states.push(this.looks.fillInPlace(s)));
+    this.socket.on(S2C.roomState, (s: PublicRoomState) => {
+      this.wire = structuredClone(s);
+      // Like the real client (P14.12): restore unchanged looks (lookSame) before anything else reads the state.
+      this.pushState(this.looks.fillInPlace(s));
+    });
+    // P15.19: brawl patches are rebuilt exactly like the real client does (base = the last message as received).
+    this.socket.on(S2C.roomPatch, (p: RoomPatch) => {
+      this.patches++;
+      if (!this.wire) throw new Error(`${this.name}: patch without a base`);
+      this.wire = applyRoomPatch(this.wire, p);
+      this.pushState(this.looks.fill(this.wire));
+    });
     this.socket.on(S2C.privateState, (p: PrivateState) => this.privates.push(p));
     this.socket.on(S2C.moveState, (m: MoveSnapshot) => {
       this.moves.push(m);
@@ -121,7 +138,7 @@ export class TestClient {
 
   async reconnect() {
     this.socket.disconnect();
-    this.socket = io(this.url, { transports: ['websocket'], forceNew: true, reconnection: false, query: { v: String(PROTOCOL_VERSION) } });
+    this.socket = io(this.url, { transports: ['websocket'], forceNew: true, reconnection: false, ...(this.protocol > 1 ? { query: { v: String(this.protocol) } } : {}) });
     this.attach();
     await this.connected();
     return this.emit<JoinResult>(C2S.resume, { token: this.token });
@@ -213,21 +230,28 @@ export class TestClient {
     throw new Error(`${this.name}: settle timeout`);
   }
 
+  /** Every room state (full or rebuilt from a patch), in order, with looks restored. */
+  private stateListeners = new Set<(s: PublicRoomState) => void>();
+  private pushState(s: PublicRoomState) {
+    this.states.push(s);
+    for (const l of [...this.stateListeners]) l(s);
+  }
+
   waitFor(pred: (s: PublicRoomState) => boolean, timeout = 15_000): Promise<PublicRoomState> {
     return new Promise((resolve, reject) => {
       if (this.state && pred(this.state)) return resolve(this.state);
       const t = setTimeout(() => {
-        this.socket.off(S2C.roomState, h);
+        this.stateListeners.delete(h);
         reject(new Error(`${this.name}: timeout waiting (last phase ${this.state?.phase})`));
       }, timeout);
       const h = (s: PublicRoomState) => {
         if (pred(s)) {
           clearTimeout(t);
-          this.socket.off(S2C.roomState, h);
+          this.stateListeners.delete(h);
           resolve(s);
         }
       };
-      this.socket.on(S2C.roomState, h);
+      this.stateListeners.add(h);
     });
   }
 

@@ -1,5 +1,5 @@
 import { io, type Socket } from 'socket.io-client';
-import { PROTOCOL_VERSION, C2S, LookCache, S2C, type AckResult, type ClientToServerEvents, type JoinResult, type ServerToClientEvents } from '@bb/shared';
+import { PROTOCOL_VERSION, C2S, LookCache, S2C, applyRoomPatch, type AckResult, type ClientToServerEvents, type JoinResult, type PublicRoomState, type ServerToClientEvents } from '@bb/shared';
 import type { Transport, TransportHandlers } from './transport';
 
 const TOKEN_KEY = 'bb-session';
@@ -39,6 +39,8 @@ export class SocketTransport implements Transport {
   readonly kind = 'online' as const;
   private socket: Socket<ServerToClientEvents, ClientToServerEvents>;
   private looks = new LookCache();
+  /** P15.19: the last room state as received (looks may be omitted) — the base of the next patch. */
+  private wire: PublicRoomState | null = null;
   private everConnected = false;
 
   constructor(
@@ -77,7 +79,16 @@ export class SocketTransport implements Transport {
       if (!this.everConnected) h.onStatus('connecting');
     });
     // P14.12: room broadcasts omit unchanged looks (lookSame); restore them from the last full look seen.
-    this.socket.on(S2C.roomState, (s) => h.onState(this.looks.fill(s)));
+    this.socket.on(S2C.roomState, (s) => {
+      this.wire = s;
+      h.onState(this.looks.fill(s));
+    });
+    // P15.19: during a brawl the server sends only what changed since its previous broadcast (which we received).
+    this.socket.on(S2C.roomPatch, (p) => {
+      if (!this.wire) return;
+      this.wire = applyRoomPatch(this.wire, p);
+      h.onState(this.looks.fill(this.wire));
+    });
     this.socket.on(S2C.privateState, (p) => h.onPrivate(p));
     this.socket.on(S2C.moveState, (m) => h.onMove(m));
     this.socket.on(S2C.kicked, ({ reason }) => {

@@ -302,6 +302,98 @@ test.describe('P14 benchmark', () => {
     await ctx.close();
   });
 
+  // ───────────── P15 game modes (practice matches through the mode screen; SwiftShader, not GPU numbers) ─────────────
+  async function modePractice(page: Page, mode: string, bots: number, teamSize?: number) {
+    await page.getByTestId('btn-play').click();
+    await page.getByTestId(`mode-${mode}`).click();
+    if (teamSize) await page.getByTestId('mode-team-size').getByRole('button', { name: `${teamSize}v${teamSize}` }).click();
+    else if (await page.getByTestId('mode-bots').count()) await page.getByTestId('mode-bots').fill(String(bots));
+    await page.getByTestId('mode-practice').click();
+  }
+  const dangerOrCollapse = (page: Page) => expect(page.getByTestId('danger-flash')).toBeVisible({ timeout: 120_000 });
+
+  test('P15 modes: Chaos 10 (movement + three attacks with kill effects)', async ({ browser }) => {
+    const { ctx, page } = await player(browser);
+    await page.goto('./');
+    await modePractice(page, 'chaos', 9);
+    await inMovement(page);
+    await page.waitForTimeout(600);
+    out.chaos10 = await windowed(page, WINDOW_MS);
+    await dangerOrCollapse(page);
+    out.chaos10_break = await windowed(page, 3500);
+    save();
+    await ctx.close();
+  });
+
+  test('P15 modes: Brawl Royale 10 (arena)', async ({ browser }) => {
+    const { ctx, page } = await player(browser);
+    await page.goto('./');
+    await modePractice(page, 'brawl_royale', 9);
+    await expect(page.getByTestId('showdown')).toBeVisible({ timeout: 60_000 });
+    await page.waitForTimeout(3500);
+    out.brawlRoyale10 = await windowed(page, WINDOW_MS, async () => {
+      await page.keyboard.press('Space');
+      await page.waitForTimeout(150);
+    });
+    save();
+    await ctx.close();
+  });
+
+  test('P15 modes: Team 5v5 movement + reveal', async ({ browser }) => {
+    const { ctx, page } = await player(browser);
+    await page.goto('./');
+    await modePractice(page, 'team', 9, 5);
+    await inMovement(page);
+    await page.waitForTimeout(600);
+    out.team5v5 = await windowed(page, WINDOW_MS);
+    await dangerOrCollapse(page);
+    out.team5v5_break = await windowed(page, 3500);
+    save();
+    await ctx.close();
+  });
+
+  test('P15 modes: Speed 10, Power-Up 10, Madness 10, Infection 10 (one round each)', async ({ browser }) => {
+    for (const mode of ['speed', 'powerup', 'madness', 'infection']) {
+      const { ctx, page } = await player(browser);
+      await page.goto('./');
+      await modePractice(page, mode, 9);
+      await inMovement(page);
+      await page.waitForTimeout(400);
+      out[`${mode}10`] = await windowed(page, Math.min(WINDOW_MS, 4000));
+      save();
+      await ctx.close();
+    }
+  });
+
+  test('P15 modes: 10-match tournament (Lab, fast-forwarded local engine, low): resources after each match', async ({ browser }) => {
+    const { ctx, page } = await player(browser, 'low', { width: 1280, height: 720 });
+    await page.goto('./?lab');
+    await page.getByTestId('polish-lab').waitFor();
+    await page.getByTestId('lab-q-low').click();
+    await page.getByTestId('lab-scn-tour10').click();
+    const info = page.getByTestId('lab-mode-info');
+    const per: unknown[] = [];
+    let seen = '';
+    const t0 = Date.now();
+    while (Date.now() - t0 < 1_500_000) {
+      const tour = (await info.getAttribute('data-tour').catch(() => '')) ?? '';
+      const phase = (await info.getAttribute('data-phase').catch(() => '')) ?? '';
+      if (phase === 'GAME_OVER' && tour && tour !== seen) {
+        seen = tour;
+        await page.waitForTimeout(600);
+        await page.evaluate(() => (globalThis as unknown as { gc?: () => void }).gc?.());
+        const s = (await perfOf(page)) as Perf;
+        per.push({ match: per.length + 1, geometries: s.geometries, textures: s.textures, programs: s.programs, heapMB: s.heapMB });
+        out.tournament10 = per;
+        save();
+        if (tour.endsWith('/done') || per.length >= 10) break;
+      }
+      await page.waitForTimeout(400);
+    }
+    expect(per.length).toBeGreaterThanOrEqual(10);
+    await ctx.close();
+  });
+
   test('emulated phone 390×844 (low): menu + 6-player match', async ({ browser }) => {
     const { ctx, page } = await player(browser, 'low', { width: 390, height: 844 }, { isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
     await page.goto('./');

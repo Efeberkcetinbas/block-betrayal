@@ -1,0 +1,89 @@
+# Server measurement — 10 matches × 10 players (1 human + 9 bots), mode classic, Node v22.23.5
+simulation tick (MOVEMENT): n=25142 avg 0.038 ms · p99 0.209 ms · max 5.426 ms (budget 50 ms)
+phase handlers: n=1116 avg 0.461 ms · p99 4.512 ms · max 17.071 ms
+public state: 1226 msgs, avg 6212 B/msg, 3193 B/s per client over the match
+public state on the wire (P14.12 look delta): avg 4262 B/msg, 2191 B/s per client (newcomers get one full state)
+P15 clients (P15.19 brawl patches): 0 of 1226 msgs as patches, 2191 B/s per client
+public state during MOVEMENT: 782.3 B/s per client
+own movement snapshots: 105 B/msg, 3 B/s for a moving player
+private state: 42.8 B/s
+
+# Server measurement — 10 matches × 10 players (1 human + 9 bots), mode chaos, Node v22.23.5
+simulation tick (MOVEMENT): n=21192 avg 0.043 ms · p99 0.227 ms · max 5.512 ms (budget 50 ms)
+phase handlers: n=906 avg 0.529 ms · p99 5.353 ms · max 13.810 ms
+public state: 1016 msgs, avg 6149 B/msg, 3156 B/s per client over the match
+public state on the wire (P14.12 look delta): avg 4208 B/msg, 2160 B/s per client (newcomers get one full state)
+P15 clients (P15.19 brawl patches): 0 of 1016 msgs as patches, 2160 B/s per client
+public state during MOVEMENT: 747.6 B/s per client
+own movement snapshots: 105 B/msg, 3 B/s for a moving player
+private state: 43.2 B/s
+
+# Server measurement — 10 matches × 10 players (1 human + 9 bots), mode brawl_royale, Node v22.23.5
+simulation tick (MOVEMENT): n=0 avg 0.000 ms · p99 0.000 ms · max -Infinity ms (budget 50 ms)
+phase handlers: n=1030 avg 0.219 ms · p99 0.987 ms · max 4.396 ms
+public state: 1140 msgs, avg 6794 B/msg, 29562 B/s per client over the match
+public state on the wire (P14.12 look delta): avg 4915 B/msg, 21386 B/s per client (newcomers get one full state)
+P15 clients (P15.19 brawl patches): 1000 of 1140 msgs as patches, 9416 B/s per client
+public state during MOVEMENT: NaN B/s per client
+own movement snapshots: 0 B/msg, NaN B/s for a moving player
+private state: 16.8 B/s
+
+# Server measurement — 10 matches × 10 players (1 human + 9 bots), mode team 5v5, Node v22.23.5
+simulation tick (MOVEMENT): n=23251 avg 0.034 ms · p99 0.212 ms · max 7.472 ms (budget 50 ms)
+phase handlers: n=1053 avg 0.438 ms · p99 4.280 ms · max 13.115 ms
+public state: 1163 msgs, avg 6448 B/msg, 3366 B/s per client over the match
+public state on the wire (P14.12 look delta): avg 4495 B/msg, 2346 B/s per client (newcomers get one full state)
+P15 clients (P15.19 brawl patches): 0 of 1163 msgs as patches, 2346 B/s per client
+public state during MOVEMENT: 829.2 B/s per client
+own movement snapshots: 105 B/msg, 2 B/s for a moving player
+private state: 43.3 B/s
+
+# Server measurement — 10 matches × 10 players (1 human + 9 bots), mode speed, Node v22.23.5
+simulation tick (MOVEMENT): n=12908 avg 0.046 ms · p99 0.440 ms · max 6.002 ms (budget 50 ms)
+phase handlers: n=872 avg 0.467 ms · p99 4.805 ms · max 12.018 ms
+public state: 982 msgs, avg 6214 B/msg, 4609 B/s per client over the match
+public state on the wire (P14.12 look delta): avg 4284 B/msg, 3178 B/s per client (newcomers get one full state)
+P15 clients (P15.19 brawl patches): 75 of 982 msgs as patches, 2909 B/s per client
+public state during MOVEMENT: 1070.1 B/s per client
+own movement snapshots: 105 B/msg, 7 B/s for a moving player
+private state: 56.9 B/s
+
+# Server measurement — 10 matches × 10 players (1 human + 9 bots), mode powerup, Node v22.23.5
+simulation tick (MOVEMENT): n=24004 avg 0.035 ms · p99 0.195 ms · max 6.121 ms (budget 50 ms)
+phase handlers: n=1102 avg 0.406 ms · p99 3.587 ms · max 12.997 ms
+public state: 1238 msgs, avg 6263 B/msg, 3350 B/s per client over the match
+public state on the wire (P14.12 look delta): avg 4323 B/msg, 2312 B/s per client (newcomers get one full state)
+P15 clients (P15.19 brawl patches): 0 of 1238 msgs as patches, 2312 B/s per client
+public state during MOVEMENT: 816.9 B/s per client
+own movement snapshots: 105 B/msg, 4 B/s for a moving player
+private state: 65.0 B/s
+
+# Server measurement — 10 matches × 10 players (1 human + 9 bots), mode madness, Node v22.23.5
+simulation tick (MOVEMENT): n=22527 avg 0.041 ms · p99 0.254 ms · max 8.320 ms (budget 50 ms)
+phase handlers: n=941 avg 0.472 ms · p99 5.374 ms · max 14.674 ms
+public state: 1051 msgs, avg 6170 B/msg, 3117 B/s per client over the match
+public state on the wire (P14.12 look delta): avg 4245 B/msg, 2144 B/s per client (newcomers get one full state)
+P15 clients (P15.19 brawl patches): 0 of 1051 msgs as patches, 2144 B/s per client
+public state during MOVEMENT: 734.2 B/s per client
+own movement snapshots: 105 B/msg, 3 B/s for a moving player
+private state: 48.6 B/s
+
+# Server measurement — 10 matches × 10 players (1 human + 9 bots), mode infection, Node v22.23.5
+simulation tick (MOVEMENT): n=21000 avg 0.073 ms · p99 0.380 ms · max 5.287 ms (budget 50 ms)
+phase handlers: n=710 avg 0.799 ms · p99 5.709 ms · max 22.205 ms
+public state: 820 msgs, avg 6136 B/msg, 2835 B/s per client over the match
+public state on the wire (P14.12 look delta): avg 4253 B/msg, 1965 B/s per client (newcomers get one full state)
+P15 clients (P15.19 brawl patches): 0 of 820 msgs as patches, 1965 B/s per client
+public state during MOVEMENT: 588.0 B/s per client
+own movement snapshots: 105 B/msg, 10 B/s for a moving player
+private state: 46.0 B/s
+
+# Server measurement — 2 tournaments × 10 players (1 human + 9 bots), mode tournament, Node v22.23.5
+simulation tick (MOVEMENT): n=12591 avg 0.042 ms · p99 0.265 ms · max 7.189 ms (budget 50 ms)
+phase handlers: n=633 avg 0.565 ms · p99 5.919 ms · max 16.968 ms
+public state: 655 msgs, avg 7749 B/msg, 3820 B/s per client over the match
+public state on the wire (P14.12 look delta): avg 5822 B/msg, 2870 B/s per client (newcomers get one full state)
+P15 clients (P15.19 brawl patches): 0 of 655 msgs as patches, 2870 B/s per client
+public state during MOVEMENT: 1071.8 B/s per client
+own movement snapshots: 105 B/msg, 4 B/s for a moving player
+private state: 43.7 B/s
