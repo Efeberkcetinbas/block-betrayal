@@ -87,7 +87,7 @@ export function ModeStrip() {
       );
   }
   return (
-    <div className="mode-strip" style={{ '--mc': def.color } as React.CSSProperties} data-testid="mode-strip">
+    <div className="mode-strip" style={{ '--mc': def.color } as React.CSSProperties} data-testid="mode-strip" data-mode={mode}>
       <span className="ms-mode">
         {def.icon} {def.text[lang].name}
       </span>

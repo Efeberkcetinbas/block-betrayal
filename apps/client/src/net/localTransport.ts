@@ -21,6 +21,7 @@ import {
   type AckResult,
   type ErrorCode,
   type RoomSettings,
+  type Scheduler,
 } from '@bb/shared';
 import type { Transport, TransportHandlers } from './transport';
 
@@ -31,11 +32,11 @@ export class LocalTransport implements Transport {
   readonly engine: GameEngine;
   readonly playerId = LOCAL_ID;
 
-  constructor(h: TransportHandlers, name: string, bots: number, settings: Partial<RoomSettings>) {
+  constructor(h: TransportHandlers, name: string, bots: number, settings: Partial<RoomSettings>, scheduler: Scheduler = realScheduler) {
     this.engine = new GameEngine({
       code: 'PRACTICE',
       settings: { ...settings, isPrivate: true, maxPlayers: 10 },
-      scheduler: realScheduler,
+      scheduler,
       rng: cryptoRng,
       output: {
         // structuredClone mimics the network boundary (no shared mutable references).

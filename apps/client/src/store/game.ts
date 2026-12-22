@@ -1,6 +1,6 @@
 import { processGameOver } from './rewards';
 import { create } from 'zustand';
-import { modifierMove, edgeFallingFor,
+import { type Scheduler, modifierMove, edgeFallingFor,
   loadoutIds,
   killFxOfLook,
   publicLook,
@@ -108,7 +108,8 @@ interface GameState {
   createRoom(settings?: Partial<RoomSettings>): Promise<void>;
   joinRoom(code: string): Promise<boolean>;
   quickPlay(): Promise<void>;
-  startPractice(bots: number, settings: Partial<RoomSettings>): void;
+  /** `scheduler`: Polish Lab only (fast-forwarded local matches); default = real time. */
+  startPractice(bots: number, settings: Partial<RoomSettings>, scheduler?: Scheduler): void;
   leave(): Promise<void>;
   request<T = null>(event: string, payload?: unknown, quiet?: boolean): Promise<AckResult<T>>;
   toast(text: string, kind?: Toast['kind']): void;
@@ -436,11 +437,11 @@ export const useGame = create<GameState>((set, get) => {
       await join(() => get().transport!.request<JoinResult>(C2S.quickPlay, { name }));
     },
 
-    startPractice(bots, settings) {
+    startPractice(bots, settings, scheduler) {
       get().transport?.close();
       sessionStore.clear();
       set({ mode: 'practice', room: null, priv: null, transport: null, connectError: null });
-      const t = new LocalTransport(handlers, useSettings.getState().name, bots, settings);
+      const t = new LocalTransport(handlers, useSettings.getState().name, bots, settings, scheduler);
       set({ transport: t, playerId: t.playerId });
       void t.request(C2S.setCosmetics, { look: loadoutIds(useProfile.getState().loadout) });
       t.request(C2S.startMatch, {});

@@ -27,6 +27,9 @@ import { ShowdownHUD } from '../ui/ShowdownHUD';
 import { pushOnce } from '../game/showdownInput';
 import { startShowdownLab, stopShowdownLab, type ShowdownLabOptions } from './showdownLab';
 import { labLook, lookForLab, RoyaleLabPanel, stopRoyaleLab } from './royaleLab';
+import { ModesLabPanel } from './modesLab';
+import { ModeStrip } from '../ui/modes/ModeHUD';
+import { PowerSlot } from '../ui/modes/PowerSlot';
 import { runEdgeLab, simulateRoles, startTargetingLab, stopLabTools } from './labTools';
 import { TouchControls } from '../ui/TouchControls';
 import { VictoryCeremony, useCeremonyActive } from '../ui/VictoryCeremony';
@@ -491,6 +494,12 @@ export function PolishLab() {
       <div className="ui">
         {hasRoom && <Overlays />}
         {hasRoom && <ShowdownHUD />}
+        {hasRoom && (
+          <div className="hud-tl lab-mode-hud">
+            <ModeStrip />
+          </div>
+        )}
+        {hasRoom && <PowerSlot touch={false} />}
         {hasRoom && <LabResults />}
         {touchPreview && (
           <div className="lab-touch">
@@ -730,6 +739,7 @@ export function PolishLab() {
             playShowdown({ fighters: n, local });
           }}
         />
+        <ModesLabPanel />
         <label>Quality · accessibility</label>
         <div className="lab-grid">
           {(['low', 'medium', 'high', 'ultra'] as Quality[]).map((q) => (
