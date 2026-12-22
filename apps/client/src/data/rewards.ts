@@ -1,4 +1,4 @@
-import { ACHIEVEMENTS, CATALOG, DAILY_QUESTS, ECONOMY, itemById, LEVEL_REWARDS, levelFromXp, WEEKLY_QUESTS, type GameOverData, type Metric, type QuestDef } from '@bb/shared';
+import { ACHIEVEMENTS, CATALOG, DAILY_QUESTS, ECONOMY, itemById, LEVEL_REWARDS, levelFromXp, matchRewardLines, WEEKLY_QUESTS, type GameOverData, type Metric, type QuestDef } from '@bb/shared';
 import type { DataLayer } from './repositories';
 import { MAX_HISTORY, MAX_PROCESSED, type DemoSave, type QuestPeriod } from './save';
 
@@ -187,26 +187,16 @@ export function computeAndApply(d: DemoSave, r: MatchReport): RewardSummary {
   const now = r.serverNow;
   refreshQuests(d, now);
 
-  const won = go.winnerId === r.meId;
+  // Mode-aware lines (Classic: exactly the original lines; see shared modeRewards.ts).
+  const rl = matchRewardLines(go, r.meId)!;
+  const won = rl.won;
   const st = me.stats;
-  const brawls = go.brawls ?? [];
-  const localBrawlWins = brawls.filter((b) => !b.final && b.winnerId === r.meId).length;
-  const finalWin = brawls.some((b) => b.final && b.winnerId === r.meId);
+  const localBrawlWins = rl.localBrawlWins;
+  const finalWin = rl.finalWin;
   const multi = go.destroyerHistory.filter((h) => h.playerId === r.meId && (h.eliminated?.length ?? 0) >= 3).length;
-  const complete = go.durationMs >= ECONOMY.minMatchMs && go.rounds >= ECONOMY.minRounds;
   const reduced = r.practice || r.humans < 2;
-
-  // Coins / XP lines (server-verified numbers only).
   const R = ECONOMY.rewards;
-  const X = ECONOMY.xp;
-  const lines: [string, number, number][] = [
-    ['matchComplete', complete ? R.matchComplete : 0, complete ? X.matchComplete : 0],
-    ['roundsSurvived', st.roundsSurvived * R.roundSurvived, st.roundsSurvived * X.roundSurvived],
-    ['eliminations', st.eliminationsCaused * R.elimination, st.eliminationsCaused * X.elimination],
-    ['brawlWins', localBrawlWins * R.localBrawlWin, localBrawlWins * X.localBrawlWin],
-    ['finalWin', 0, finalWin ? X.finalWin : 0],
-    ['matchWin', won ? R.matchWin : 0, won ? X.matchWin : 0],
-  ];
+  const lines = rl.lines;
   let coins = Math.min(ECONOMY.matchCoinCap, lines.reduce((a, l) => a + l[1], 0));
   let xp = Math.min(ECONOMY.matchXpCap, lines.reduce((a, l) => a + l[2], 0));
   if (reduced) {

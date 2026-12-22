@@ -1,3 +1,4 @@
+import { ModeStrip } from './modes/ModeHUD';
 import { useEffect, useRef, useState } from 'react';
 import { MOVE_CONFIG, attackSize, pickPlacement } from '@bb/shared';
 import { useT } from '../i18n';
@@ -292,6 +293,7 @@ export function GameHUD() {
           )}
           {room.suddenDeath && <span className="sd-chip">⚠ {t.suddenDeathTitle}</span>}
         </div>
+        <ModeStrip />
       </div>
       <div className="hud-tr">
         {showFps && <FpsMeter />}

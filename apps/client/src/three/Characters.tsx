@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { brawlVisualScale, CEREMONY, DEFAULT_KILL_FX, edgeDistance, type BrawlState, type KillEvent, type Loadout, type PublicPlayer, type PublicRoomState } from '@bb/shared';
+import { brawlArenaScale, brawlVisualScale, CEREMONY, DEFAULT_KILL_FX, DUEL_GAP, edgeDistance, type BrawlState, type KillEvent, type Loadout, type PublicPlayer, type PublicRoomState } from '@bb/shared';
 import { avatarGeometry, lookFromIds, releaseAvatar, retainAvatar } from '../cosmetics/avatar';
 import { movement } from '../game/movement';
 import { serverNow, useGame } from '../store/game';
@@ -15,6 +15,7 @@ import { legGaitFor, motionFor } from '../cosmetics/motion';
 import { gaitAmp, PoseBlend, strideRate } from './gait';
 import { VictoryRig } from './victoryRig';
 import { NameTagDom } from './nameTag';
+import { INFECTED_RING_MAT, TEAM_RING_MATS, castStage, teamRingGeo } from './modeVisuals';
 import { COSTUMES } from '../cosmetics/costumes';
 import { avatarHook, flashAura, HandAura } from './handAura';
 import { CostumeAmbient, costumeGlowGeometry, glowMat } from './costumeExtras';
@@ -316,6 +317,15 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
       sprinting = animPreview.state === 'sprint';
       if (animPreview.state === 'fall') fallT = (now % 2500) / 1000;
     }
+    // P15 multi-winner stage (team / infection win, tournament podium): the cast stands in a row on the board.
+    const stage = room.phase === 'GAME_OVER' ? castStage(room, size) : null;
+    const onStage = stage?.slots.get(player.id);
+    let stageLift = 0;
+    if (onStage) {
+      px = onStage.x;
+      py = onStage.y;
+      stageLift = onStage.lift;
+    }
     // Stepped off during the secret phase: falls as soon as the reveal shows them.
     if (room.phase === 'REVEAL' && room.reveal?.fellDuringMove.includes(player.id)) fallT = elapsed / 1000;
     // Losing support: panic during DANGER, fall exactly at the break.
@@ -362,7 +372,21 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
       // P14.6 crowded ring brawls (5+): the fighters stand on a slightly larger visual ring so they do not pile up in
       // the middle (presentation only — the server positions and hitboxes are untouched); at progress 1 the visual
       // position is exactly the server's edge position, so how close someone is to the edge reads the same.
-      if (br.stage !== 'duel' && !bf.out) [px, py] = brawlRingVisual(br.cell, bf.angle, bf.progress, br.fighters.length, px, py);
+      const S = brawlArenaScale(room.matchMode, br.fighters.length);
+      if (S > 1) {
+        // Brawl Royale arena: the same server ring / duel, drawn S× larger around the block centre (the loser of a
+        // duel at |offset| = 1 ends just past the island's edge, like on a single block).
+        const duelPair = dd ?? (br.fighters.length === 2 ? { a: br.fighters[0].id, offset: 0 } : null);
+        if (duelPair) {
+          const travel = 0.5 * S - DUEL_GAP / 2 + 0.06;
+          px = br.cell[0] + duelPair.offset * travel + (player.id === duelPair.a ? -DUEL_GAP / 2 : DUEL_GAP / 2);
+          py = br.cell[1];
+        } else {
+          const [rx, ry] = brawlRingVisual(br.cell, bf.angle, bf.progress, Math.max(5, br.fighters.length), px, py);
+          px = br.cell[0] + (rx - br.cell[0]) * S;
+          py = br.cell[1] + (ry - br.cell[1]) * S;
+        }
+      } else if (br.stage !== 'duel' && !bf.out) [px, py] = brawlRingVisual(br.cell, bf.angle, bf.progress, br.fighters.length, px, py);
       if (a.duelKey !== br.id) {
         a.duelKey = br.id;
         a.dx = px;
@@ -412,13 +436,13 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
       // toward it (everyone sees everyone's danger; it only shows public brawl state).
       if (edgeBar.current && lost < 0 && room.phase !== 'FINAL_RESULT') {
         const ang = Math.atan2(outY, outX);
-        const d = edgeDistance(ang) - 0.035;
+        const d = edgeDistance(ang) * brawlArenaScale(room.matchMode, br.fighters.length) - 0.035;
         const [cx, , cz] = cellToWorld(br.cell, size);
         const danger = Math.max(0, Math.min(1, against));
         edgeBar.current.visible = true;
         edgeBar.current.position.set(cx + outX * d, 0.018, cz + outY * d);
         edgeBar.current.rotation.set(0, -(ang + Math.PI / 2), 0);
-        edgeBar.current.scale.set(br.stage === 'duel' ? 1.6 : 1, 1, 1 + danger * 0.6);
+        edgeBar.current.scale.set((br.stage === 'duel' ? 1.6 : 1) * (brawlArenaScale(room.matchMode, br.fighters.length) > 1 ? 1.8 : 1), 1, 1 + danger * 0.6);
         edgeMat.color.copy(EDGE_SAFE).lerp(EDGE_DANGER, danger);
         edgeMat.opacity = (0.22 + 0.7 * danger) * (danger > 0.7 && !reduced ? 0.75 + 0.25 * Math.sin(t * 14) : 1);
         edgeShown = true;
@@ -473,14 +497,16 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
     if (fallT >= 0) pose = 'fall';
     // Victory Ceremony: the winner stands facing the camera, then plays the equipped victory clip from its
     // start at CEREMONY.clipStartMs (same timeline on every client; the server sends the clip length).
-    const cer = room.phase === 'GAME_OVER' && room.gameOver?.winnerId === player.id ? room.gameOver.ceremony : undefined;
+    // (A team / podium stage: every character on it plays their OWN victory on the same timeline.)
+    const stageWinner = stage ? !!onStage : room.gameOver?.winnerId === player.id;
+    const cer = room.phase === 'GAME_OVER' && stageWinner ? room.gameOver!.ceremony : undefined;
     const clipT = cer ? (elapsed - CEREMONY.clipStartMs) / 1000 : 0;
     const victory =
-      (room.phase === 'GAME_OVER' && room.gameOver?.winnerId === player.id && (!cer || clipT >= 0)) || (room.phase === 'FINAL_RESULT' && !!br?.result?.winnerId && br.result.winnerId === player.id && elapsed > 600);
+      (room.phase === 'GAME_OVER' && stageWinner && (!cer || clipT >= 0)) || (room.phase === 'FINAL_RESULT' && !!br?.result?.winnerId && br.result.winnerId === player.id && elapsed > 600);
     const camFace = Math.atan2(-viewState.forward.x, -viewState.forward.z);
     if (cer && clipT < 0) a.facing += angleDiff(a.facing, camFace) * Math.min(1, dt * 8);
     // Brawl-only presentation scale so 3–10 characters fit on one block (hitboxes are untouched), eased back after.
-    const vsTarget = br ? brawlVisualScale(br.fighters.length) : 1;
+    const vsTarget = br ? (brawlArenaScale(room.matchMode, br.fighters.length) > 1 ? 1 : brawlVisualScale(br.fighters.length)) : 1;
     a.vs += (vsTarget - a.vs) * Math.min(1, dt * 4);
     if (victory) pose = 'victory';
 
@@ -523,7 +549,7 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
     // Push: lean hard into the rival (more on each shove, more when being driven back); teeter: thrown back over the
     // rim. Move: forward with speed + acceleration, a burst at the sprint start, back on a hard stop.
     // Crowded ring brawls (5+): much less lean so the heads do not meet in the middle of the block.
-    const crowdLean = br && br.stage !== 'duel' && br.fighters.length >= 5 ? 0.3 : 1;
+    const crowdLean = br && br.stage !== 'duel' && br.fighters.length >= 5 && brawlArenaScale(room.matchMode, br.fighters.length) === 1 ? 0.3 : 1;
     const leanTarget =
       pose === 'push'
         ? (0.2 + duelJab * 0.12 + pushAgainst * 0.1) * crowdLean
@@ -575,7 +601,7 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
       }
       scale *= 0.55 + 0.45 * showK + Math.sin(showK * Math.PI) * 0.14;
     }
-    g.position.set(wx, y, wz);
+    g.position.set(wx, y + stageLift, wz);
     if (blob.current) {
       blob.current.position.set(wx, 0.012, wz);
       blob.current.visible = !shadows && fallT < 0 && g.visible !== false;
@@ -616,6 +642,8 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
     // Someone who already fell during the reveal stays gone for the rest of the round.
     const goneEarly = room.phase !== 'REVEAL' && room.phase !== 'MOVEMENT' && room.phase !== 'FREEZE' && !!room.reveal?.fellDuringMove.includes(player.id);
     g.visible = y > -14 && !goneEarly && !(a.fxOn && fallT >= 0);
+    // During a stage ceremony only the cast is on the board (nobody hides a winner).
+    if (stage && !onStage && room.gameOver?.ceremony && elapsed < room.gameOver.ceremony.ms) g.visible = false;
     // Crowded brawls (5+): only my own name tag above the block — the HUD lists every fighter.
     const crowded = !!br && br.fighters.length > 4 && !isMe;
     // Ceremony: the banner names the winner; floating name tags would sit on the crown / props.
@@ -640,6 +668,9 @@ export function PlayerAvatar({ player, size, isMe, shadows }: { player: PublicPl
     <mesh ref={edgeBar} geometry={edgeBarGeo} material={edgeMat} visible={false} renderOrder={2} />
     <group ref={group}>
       <mesh ref={meRing} geometry={meRingGeo} material={ringMat} position={[0, 0.02, 0]} visible={false} renderOrder={2} />
+      {/* P15: team colour / infected ring (public; avatars of others are never drawn during the secret phase). */}
+      {player.team && <mesh geometry={teamRingGeo} material={TEAM_RING_MATS[player.team]} position={[0, 0.016, 0]} renderOrder={2} />}
+      {player.infected && <mesh geometry={teamRingGeo} material={INFECTED_RING_MAT} position={[0, 0.018, 0]} renderOrder={2} />}
       <group ref={body}>
         <CharacterModel color={player.color} look={look} refs={refs} shadows={shadows} auraKey={player.id} />
       </group>

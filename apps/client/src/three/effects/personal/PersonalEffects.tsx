@@ -22,6 +22,15 @@ export function PersonalEffects({ quality, shadows }: { quality: Quality; shadow
   }, [manager, gl, scene, camera]);
   const matchKey = useGame((s) => s.room?.matchId ?? -1);
   useEffect(() => manager.reset(), [manager, matchKey]);
+  // P15: fast modes (Speed) and respawns (Infection) — a new round's observation starts with a clear board, so a
+  // kill effect of the previous round never covers the play area or a respawned player.
+  const roundStart = useGame((s) => {
+    const r = s.room;
+    return r && r.phase === 'ROLE_ASSIGNMENT' && (r.matchMode === 'speed' || r.matchMode === 'infection') ? `${r.matchId}:${r.round}` : '';
+  });
+  useEffect(() => {
+    if (roundStart) manager.reset();
+  }, [manager, roundStart]);
   // Preload the chunks of the kill effects in this match (the server sends them as an unordered set from the
   // match start — public looks don't carry the kill effect) plus kill events already announced.
   const fxKey = useGame((s) => [...(s.room?.killFx ?? []), ...(s.room?.destruction?.kills ?? []).map((k) => k.fx), ...(s.room?.brawls ?? []).flatMap((b) => (b.kills ?? []).map((k) => k.fx))].sort().join('|'));

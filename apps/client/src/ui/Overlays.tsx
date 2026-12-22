@@ -1,3 +1,5 @@
+import { useMT } from './modes/modeText';
+import { RoundBanner } from './modes/ModeHUD';
 import { useEffect, useRef } from 'react';
 import { WORLDS } from '@bb/shared';
 import { useT } from '../i18n';
@@ -69,6 +71,7 @@ function resultTitle(t: ReturnType<typeof useT>, count: number, alive: number, m
 
 export function Overlays() {
   const t = useT();
+  const mt = useMT();
   const room = useGame((s) => s.room)!;
   const priv = useGame((s) => s.priv);
   const playerId = useGame((s) => s.playerId);
@@ -82,6 +85,8 @@ export function Overlays() {
   const iFell = !!me && fallen.includes(me.id);
   const meSurvived = !!me && me.inMatch && !iFell && me.alive;
   const shrinkSoon = room.shrink.length > 0 && (room.phase === 'ROLE_ASSIGNMENT' || room.phase === 'MOVEMENT');
+  // P15: several hidden destroyers this round (the count is public, never who).
+  const many = (room.roundInfo?.destroyers ?? 1) > 1 ? room.roundInfo!.destroyers : 0;
 
   return (
     <>
@@ -99,18 +104,21 @@ export function Overlays() {
               <h1>💀 {t.youAreDestroyer}</h1>
               <p>
                 {priv.attackType && <b>{t.attacks[priv.attackType]} · </b>}
-                {t.destroyerSub}
+                {many ? mt.destroyerMany(many, priv.attackCap ?? null) : t.destroyerSub}
               </p>
+              <RoundBanner />
             </div>
           ) : priv?.role === 'runner' ? (
             <div className="role-banner runner" data-testid="role-banner" data-role="runner">
               <h1>🧭 {t.chooseYourPath}</h1>
-              <p>{t.runnerSub}</p>
+              <p>{many ? mt.runnerMany(many) : t.runnerSub}</p>
+              <RoundBanner />
             </div>
           ) : (
             <div className="role-banner spec" data-testid="role-banner" data-role="spectator">
               <h1>👁 {t.spectating}</h1>
               <p>{t.spectatingSub}</p>
+              <RoundBanner />
             </div>
           )}
           <div className="memo-hint">{t.memorize}</div>

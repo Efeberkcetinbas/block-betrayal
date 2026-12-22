@@ -9,6 +9,10 @@ import { useGame } from '../store/game';
 import { graphics, useSettings, type Quality } from '../store/settings';
 import { useShallow } from 'zustand/react/shallow';
 import { currentCeremony } from '../game/ceremony';
+import { castStage } from './modeVisuals';
+import { brawlArenaScale } from '@bb/shared';
+import { Podium } from './Podium';
+import { AttackGroups } from './AttackGroups';
 import { PROP_VICTORIES } from './victoryRig';
 import { ErrorBoundary } from '../ui/ErrorBoundary';
 import { reportError } from '../diag';
@@ -223,10 +227,15 @@ function CameraRig({ framing, autoRotate, game = false }: { framing: Framing; au
         if (cinematicOk && cells.length === 1) zoomMul *= room.phase === 'FINAL_COUNTDOWN' ? 0.9 + 0.15 * Math.min(1, elapsed / 3) : 1.05;
         // P14.6: a crowded ring (5+) is framed closer (with the top-down view below) so every fighter is readable.
         const one = mine ?? (room.brawls.length === 1 ? room.brawls[0] : undefined);
-        if (cells.length === 1 && one && one.stage !== 'duel' && one.fighters.filter((f) => !f.out).length >= 5) zoomMul *= 1.32;
+        if (cells.length === 1 && one && one.stage !== 'duel' && one.fighters.filter((f) => !f.out).length >= 5 && brawlArenaScale(room.matchMode, one.fighters.length) === 1) zoomMul *= 1.32;
       }
-      // Winner focus at the end (static framing when Reduced Motion is on).
-      if (room.phase === 'GAME_OVER' && room.gameOver?.winnerId) {
+      // Winner focus at the end (static framing when Reduced Motion is on). A team / podium stage: its centre.
+      const stage = room.phase === 'GAME_OVER' ? castStage(room, size) : null;
+      if (stage) {
+        const [wx, , wz] = cellToWorld(stage.center, size);
+        fx = wx;
+        fz = wz;
+      } else if (room.phase === 'GAME_OVER' && room.gameOver?.winnerId) {
         const p = room.players.find((q) => q.id === room.gameOver!.winnerId)?.position;
         if (p) {
           const [wx, , wz] = cellToWorld(p, size);
@@ -283,7 +292,11 @@ function CameraRig({ framing, autoRotate, game = false }: { framing: Framing; au
     // P14.5: closer ceremony framing (the winner ~40 % of the screen height, props still in frame) with a slow
     // dolly-in over the clip; Reduced Motion keeps a fixed framing.
     const dolly = cerOn && cer && !reducedMotion ? Math.min(1, cer.t / cer.ms) : 0;
-    const targetZoom = cerOn ? Math.min(view.height / 4.0, view.width / 3.0) * (1 + 0.07 * dolly) : fit * userZoom.current * zoomMul;
+    // A stage of several winners is framed so every one of them (and their props) stays in the picture.
+    const stageN = cerOn ? castStage(useGame.getState().room, useGame.getState().room?.gridSize ?? 7)?.n ?? 0 : 0;
+    const targetZoom = cerOn
+      ? (stageN > 1 ? Math.min(view.height / 4.6, view.width / (stageN * 1.1 + 1.9)) : Math.min(view.height / 4.0, view.width / 3.0)) * (1 + 0.07 * dolly)
+      : fit * userZoom.current * zoomMul;
     cam.zoom += (targetZoom - cam.zoom) * Math.min(1, dt * (cerOn && reducedMotion ? 2 : 6));
     cam.updateProjectionMatrix();
     c.update();
@@ -376,7 +389,7 @@ function VictoryFx({ size }: { size: number }) {
     const st = useGame.getState();
     const room = st.room;
     const go = room?.phase === 'GAME_OVER' ? room.gameOver : null;
-    if (!room || !go || !go.winnerId) return;
+    if (!room || !go || (!go.winnerId && !go.ceremony?.cast)) return;
     const k = `${room.matchId}`;
     if (key.current !== k) {
       key.current = k;
@@ -390,7 +403,8 @@ function VictoryFx({ size }: { size: number }) {
     const max = reduced || own ? 1 : 6;
     const now = Date.now();
     if (count.current >= max || now - last.current < 700) return;
-    const p = room.players.find((q) => q.id === go.winnerId)?.position;
+    const stage = castStage(room, size);
+    const p = stage ? stage.center : room.players.find((q) => q.id === go.winnerId)?.position;
     if (!p) return;
     last.current = now;
     count.current++;
@@ -475,20 +489,22 @@ function GameContent({ shadows, particleScale, quality }: { shadows: boolean; pa
   const myBr = room.phase.startsWith('FINAL_') ? room.brawls.find((b) => b.fighters.some((f) => f.id === playerId)) : undefined;
   const duelCells = room.phase.startsWith('FINAL_') ? (myBr ? [myBr.cell] : room.brawls.map((b) => b.cell)) : [];
   const duelKey = duelCells.map((c) => `${c[0]},${c[1]}`).join('|');
+  // Brawl Royale: the arena around the brawl block is framed (3×3 island).
+  const arena = (brawlArenaScale(room.matchMode, myBr?.fighters.length ?? room.brawls[0]?.fighters.length ?? 2) - 1) / 2;
   const framing = useMemo(
     () => ({
       bounds: duelCells.length
         ? {
-            minX: Math.min(...duelCells.map((c) => c[0])),
-            maxX: Math.max(...duelCells.map((c) => c[0])),
-            minY: Math.min(...duelCells.map((c) => c[1])),
-            maxY: Math.max(...duelCells.map((c) => c[1])),
+            minX: Math.min(...duelCells.map((c) => c[0])) - arena,
+            maxX: Math.max(...duelCells.map((c) => c[0])) + arena,
+            minY: Math.min(...duelCells.map((c) => c[1])) - arena,
+            maxY: Math.max(...duelCells.map((c) => c[1])) + arena,
           }
         : boundsOf(size, room.holes),
       size,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [size, room.holes, duelKey],
+    [size, room.holes, duelKey, arena],
   );
 
   const visible = room.players.filter((p) => {
@@ -496,6 +512,8 @@ function GameContent({ shadows, particleScale, quality }: { shadows: boolean; pa
     // Secret movement + freeze: other players are not rendered at all (no model, shadow, name or sound).
     if (phase === 'MOVEMENT' || phase === 'FREEZE') return p.id === playerId && p.alive;
     if (p.alive) return true;
+    // A team / podium ceremony puts its cast on the stage, eliminated members included.
+    if (phase === 'GAME_OVER' && room.gameOver?.ceremony?.cast?.some((c) => c.id === p.id)) return true;
     // Block Brawl: fighters who are out stay drawn while being pushed off and falling (the fall hides them).
     if (phase.startsWith('FINAL_') && room.brawls.some((b) => b.fighters.some((f) => f.id === p.id))) return true;
     // Eliminated players are only drawn while they fall.
@@ -523,6 +541,8 @@ function GameContent({ shadows, particleScale, quality }: { shadows: boolean; pa
         ))}
         <TargetOverlay size={size} />
         <VictoryFx size={size} />
+        <Podium size={size} />
+        <AttackGroups size={size} />
       </Shake>
       <CameraRig framing={framing} autoRotate={phase === 'GAME_OVER'} game />
     </>

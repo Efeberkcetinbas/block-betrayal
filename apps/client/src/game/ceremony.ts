@@ -33,11 +33,15 @@ export interface CeremonyInfo {
 
 export function ceremonyInfo(room: PublicRoomState | null, phaseStartLocal: number, now = Date.now()): CeremonyInfo | null {
   const go = room?.phase === 'GAME_OVER' ? room.gameOver : null;
-  if (!go || go.draw || !go.winnerId || !go.ceremony) return null;
+  if (!go || !go.ceremony) return null;
+  // A stage ceremony (team win, tournament podium) has a cast even when this match itself had no single winner.
+  const cast = go.ceremony.cast;
+  if (!cast?.length && (go.draw || !go.winnerId)) return null;
   const key = go.matchKey ?? `${room!.code}-${room!.matchId}`;
   const t = now - phaseStartLocal;
   const skipped = useCeremony.getState().skipped === key;
-  return { key, winnerId: go.winnerId, victory: go.ceremony.victory, ms: go.ceremony.ms, t, clipT: t - CEREMONY.clipStartMs, skipped, active: !skipped && t < go.ceremony.ms };
+  const winnerId = go.ceremony.kind === 'podium' && cast?.length ? cast[0].id : go.winnerId ?? cast![0].id;
+  return { key, winnerId, victory: go.ceremony.victory, ms: go.ceremony.ms, t, clipT: t - CEREMONY.clipStartMs, skipped, active: !skipped && t < go.ceremony.ms };
 }
 
 /** Current ceremony from the game store. */

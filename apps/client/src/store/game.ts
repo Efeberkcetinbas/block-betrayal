@@ -527,14 +527,15 @@ export const useGame = create<GameState>((set, get) => {
 
     aimN() {
       const s = get();
-      const cap = s.priv?.attackType ? attackSize(s.priv.attackType) : 1;
+      // P15: several destroyers share a budget — the server tells me my own cap (never more than the shape).
+      const cap = s.priv?.attackType ? Math.min(attackSize(s.priv.attackType), s.priv.attackCap ?? Infinity) : 1;
       return Math.max(1, Math.min(cap, s.aimCount ?? cap));
     },
 
     changeAimCount(delta) {
       const s = get();
       if (!s.canTarget() || !s.priv?.attackType) return;
-      const cap = attackSize(s.priv.attackType);
+      const cap = Math.min(attackSize(s.priv.attackType), s.priv.attackCap ?? Infinity);
       const n = Math.max(1, Math.min(cap, s.aimN() + delta));
       if (n === s.aimN()) return audio.play('deny');
       set({ aimCount: n === cap ? null : n, aimCycle: 0 });

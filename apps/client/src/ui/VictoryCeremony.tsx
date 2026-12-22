@@ -6,6 +6,8 @@ import { currentCeremony, skipCeremony, useCeremony } from '../game/ceremony';
 import { useGame } from '../store/game';
 import { useSettings } from '../store/settings';
 import { usePT } from './royale/progressText';
+import { useMT } from './modes/modeText';
+import { TEAM_COLORS } from '../three/modeVisuals';
 
 /**
  * Victory Ceremony overlay: WINNER banner + name (0.5 s), the winner's victory animation in the 3D scene
@@ -14,6 +16,7 @@ import { usePT } from './royale/progressText';
  */
 export function VictoryCeremony() {
   const t = usePT();
+  const mt = useMT();
   const room = useGame((s) => s.room)!;
   const [, force] = useState(0);
   const played = useRef<{ key: string; fanfare: boolean; clip: boolean }>({ key: '', fanfare: false, clip: false });
@@ -47,13 +50,35 @@ export function VictoryCeremony() {
   if (!c || !c.active) return null;
   const winner = room.players.find((p) => p.id === c.winnerId);
   const banner = c.t >= CEREMONY.bannerAtMs;
+  // P15: the title follows the mode (team, infection side, series, tournament podium); the name is the winner / MVP.
+  const go = room.gameOver;
+  const champions = go?.tournament?.final ? go.tournament.standings.filter((s) => s.rank === 1) : [];
+  const title = go?.teams?.winner
+    ? mt.teamWins(mt.teamName[go.teams.winner])
+    : go?.infection
+      ? go.infection.winner === 'survivors'
+        ? mt.survivorsWin
+        : mt.infectedWin
+      : go?.ceremony?.kind === 'podium'
+        ? champions.length > 1
+          ? mt.coChampions
+          : mt.champion
+        : go?.series && go.series.of > 1
+          ? mt.seriesWinner
+          : t.ceremony.winner;
+  const titleColor = go?.teams?.winner ? TEAM_COLORS[go.teams.winner] : undefined;
+  const sub = go?.teams?.winner || go?.infection ? `${mt.mvp}: ` : '';
+  const shownName = champions.length ? champions.map((s) => s.name.replace(/^BOT /, '')).join(' · ') : (winner?.name.replace(/^BOT /, '') ?? '—');
   return (
     <div className={`ceremony${reduced ? ' still' : ''}`} data-testid="ceremony" data-victory={c.victory} data-t={Math.round(c.t)} data-ms={c.ms}>
       {banner && (
         <div className="ceremony-banner" data-testid="ceremony-banner">
-          <div className="ceremony-title">{t.ceremony.winner}</div>
+          <div className="ceremony-title" style={titleColor ? { color: titleColor } : undefined} data-testid="ceremony-title">
+            {title}
+          </div>
           <div className="ceremony-name" style={{ color: winner?.color }}>
-            {winner?.name.replace(/^BOT /, '') ?? '—'}
+            {sub && <small className="ceremony-sub">{sub}</small>}
+            {shownName}
           </div>
         </div>
       )}

@@ -1050,3 +1050,40 @@ body.lab-phone .scene { position: fixed !important; left: auto !important; right
 .team-col.blue h4 { color: #8cc0ff; }
 .team-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 @media (max-width: 520px) { .team-cols { grid-template-columns: 1fr; } }
+/* P15 in-match mode strip + round banner */
+.mode-strip { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; max-width: min(300px, 40vw); pointer-events: none; }
+.ms-mode, .ms-chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 99px; font-size: 12px; font-weight: 900; letter-spacing: 0.3px; background: rgba(12, 10, 36, 0.78); box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.18); white-space: nowrap; }
+.ms-mode { background: color-mix(in srgb, var(--mc) 55%, rgba(12, 10, 36, 0.85)); box-shadow: inset 0 0 0 1.5px var(--mc); }
+.ms-chip.danger { color: #ff8a96; box-shadow: inset 0 0 0 1.5px rgba(255, 59, 79, 0.7); }
+.ms-chip.mod { color: #ffb6f0; box-shadow: inset 0 0 0 1.5px rgba(255, 79, 216, 0.7); }
+.ms-chip.gold { color: #ffe27a; box-shadow: inset 0 0 0 1.5px rgba(255, 210, 63, 0.7); }
+.ms-chip.team, .ms-chip.infection { color: var(--tc, #7dff4f); box-shadow: inset 0 0 0 1.5px var(--tc, #7dff4f); }
+.ms-chip.team.mine { background: color-mix(in srgb, var(--tc) 30%, rgba(12, 10, 36, 0.85)); color: white; }
+.round-banner { display: flex; flex-direction: column; align-items: center; gap: 4px; margin-top: 8px; pointer-events: none; text-align: center; animation: rb-in 0.35s ease-out both; }
+.round-banner.still { animation: none; }
+.rb-line { padding: 6px 16px; border-radius: 12px; font-size: clamp(16px, 2.6vw, 26px); font-weight: 900; letter-spacing: 1px; background: rgba(12, 10, 36, 0.82); text-shadow: 0 2px 0 rgba(0, 0, 0, 0.5); }
+.rb-line small { display: block; font-size: 12px; font-weight: 700; letter-spacing: 0; opacity: 0.85; }
+.rb-line.danger { color: #ff6b7d; box-shadow: inset 0 0 0 2px rgba(255, 59, 79, 0.7), 0 0 24px rgba(255, 59, 79, 0.35); }
+.rb-line.mod { color: #ffb6f0; box-shadow: inset 0 0 0 2px rgba(255, 79, 216, 0.7); }
+.rb-line.small { font-size: 13px; font-weight: 800; letter-spacing: 0; color: #d9ffcf; }
+@keyframes rb-in { from { opacity: 0; transform: translateY(-8px) scale(0.96); } to { opacity: 1; transform: none; } }
+@media (max-height: 520px) { .rb-line { font-size: 15px; padding: 4px 10px; } }
+.prow.team-red { box-shadow: inset 3px 0 0 #ff3b4f; }
+.prow.team-blue { box-shadow: inset 3px 0 0 #3e8cff; }
+.badge.infected { background: rgba(125, 255, 79, 0.2); }
+.ceremony-sub { display: block; font-size: 0.45em; opacity: 0.85; letter-spacing: 1px; }
+/* P15 results */
+.mode-results { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; }
+.mr-mode { align-self: center; padding: 3px 12px; border-radius: 99px; font-weight: 900; background: color-mix(in srgb, var(--mc) 40%, transparent); box-shadow: inset 0 0 0 1.5px var(--mc); }
+.mr-teams { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.mr-team { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 12px; box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--tc) 60%, transparent); background: color-mix(in srgb, var(--tc) 12%, transparent); }
+.mr-team.won { background: color-mix(in srgb, var(--tc) 28%, transparent); }
+.mr-team b { color: var(--tc); font-weight: 900; }
+.mr-team span, .mr-team small, .mr-inf span { font-size: 12px; font-weight: 700; color: var(--muted); }
+.mr-mvp { grid-column: span 2; text-align: center; font-weight: 900; color: #ffd23f; }
+.mr-inf { display: flex; flex-direction: column; gap: 2px; text-align: center; }
+.mr-inf b { font-size: 18px; font-weight: 900; }
+.mr-series { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.mr-bout { padding: 3px 10px; border-radius: 99px; background: rgba(255, 176, 46, 0.16); font-size: 12px; font-weight: 800; }
+.mr-tour h3 { margin: 0 0 6px; font-size: 14px; color: #ffe27a; }
+@media (max-width: 520px) { .mr-teams { grid-template-columns: 1fr; } .mr-mvp { grid-column: auto; } }

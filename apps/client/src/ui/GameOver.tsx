@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react';
-import { C2S } from '@bb/shared';
+import { C2S, wonMatch } from '@bb/shared';
+import { ModeResults } from './modes/ModeResults';
+import { useMT } from './modes/modeText';
+import { TEAM_COLORS } from '../three/modeVisuals';
 import { useT } from '../i18n';
 import { serverNow, useGame } from '../store/game';
 import { EmoteButton } from './royale/EmoteButton';
@@ -16,6 +19,7 @@ const fmt = (ms: number) => {
 export function GameOver() {
   const t = useT();
   const pt = usePT();
+  const mt = useMT();
   const room = useGame((s) => s.room)!;
   const playerId = useGame((s) => s.playerId);
   const request = useGame((s) => s.request);
@@ -43,14 +47,19 @@ export function GameOver() {
   if (!go) return null;
   const winner = room.players.find((p) => p.id === go.winnerId) ?? go.rankings.find((r) => r.playerId === go.winnerId);
   const isHost = room.hostId === playerId;
-  const iWon = go.winnerId === playerId;
+  // P15: "won" follows the mode (my team, my side, the series).
+  const iWon = !!playerId && wonMatch(go, playerId);
+  const tourRunning = !!room.tournament && !room.tournament.done;
+  const heroTitle = go.teams?.winner ? mt.teamWins(mt.teamName[go.teams.winner]) : go.infection ? (go.infection.winner === 'survivors' ? mt.survivorsWin : mt.infectedWin) : go.draw ? t.draw : t.winnerBanner;
 
   return (
     <div className="gameover" data-testid="game-over">
       <div className="panel">
         <div className={`go-hero${go.draw ? ' draw' : ''}`} data-testid="go-hero">
           <div className="go-tag">{go.draw ? '🤝' : '🏆'}</div>
-          <h1 className="go-title">{go.draw ? t.draw : t.winnerBanner}</h1>
+          <h1 className="go-title" style={go.teams?.winner ? { color: TEAM_COLORS[go.teams.winner] } : undefined}>
+            {heroTitle}
+          </h1>
           {!go.draw && (
             <div className="go-name" style={{ color: winner && 'color' in winner ? winner.color : undefined }}>
               {iWon ? t.youWin : winner?.name.replace(/^BOT /, '')}
@@ -68,6 +77,7 @@ export function GameOver() {
               .join(' – ')}
           </div>
         )}
+        <ModeResults room={room} go={go} me={playerId} />
         <Highlights />
         <MatchRewards />
         <div className="go-grid">
@@ -93,7 +103,7 @@ export function GameOver() {
               {go.destroyerHistory.map((h) => {
                 const p = room.players.find((x) => x.id === h.playerId) ?? go.rankings.find((x) => x.playerId === h.playerId);
                 return (
-                  <div key={h.round} className="rank-row">
+                  <div key={`${h.round}-${h.playerId}`} className="rank-row">
                     <span className="place">{h.round}</span>
                     <span className="chip" style={{ width: 14, height: 14, borderRadius: 4, background: p?.color ?? '#888', display: 'inline-block' }} />
                     <span>💀 {h.name}</span>
@@ -143,11 +153,14 @@ export function GameOver() {
             <>
               {waitMs <= 0 && <EmoteButton />}
               <Btn variant="orange" size="big" disabled={waitMs > 0} onClick={() => request(C2S.playAgain, {})} data-testid="play-again">
-                ↻ {waitMs > 0 ? pt.ceremony.rematchIn(Math.ceil(waitMs / 1000)) : pt.rematch}
+                ↻ {waitMs > 0 ? pt.ceremony.rematchIn(Math.ceil(waitMs / 1000)) : tourRunning ? mt.nextMatch : pt.rematch}
               </Btn>
-              <Btn variant="blue" disabled={waitMs > 0} onClick={() => request(C2S.toLobby, {})} data-testid="to-lobby">
-                {t.returnLobby}
-              </Btn>
+              {/* A running tournament goes on by itself (the server refuses the lobby until it is over). */}
+              {!tourRunning && (
+                <Btn variant="blue" disabled={waitMs > 0} onClick={() => request(C2S.toLobby, {})} data-testid="to-lobby">
+                  {t.returnLobby}
+                </Btn>
+              )}
             </>
           ) : (
             <span className="hint">{t.hostDecides}</span>

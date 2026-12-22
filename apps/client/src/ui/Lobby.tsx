@@ -32,7 +32,7 @@ export function PlayerRow({ p, me, children, profile = false }: { p: PublicPlaye
   const bannerId = profile ? p.look?.find((x) => x.startsWith('banner.')) : undefined;
   const title = titleId ? itemById(titleId)?.name : undefined;
   return (
-    <div className={`prow${me ? ' me' : ''}${p.inMatch && !p.alive && p.eliminatedRound ? ' out' : ''}`} data-testid="player-row">
+    <div className={`prow${me ? ' me' : ''}${p.inMatch && !p.alive && p.eliminatedRound ? ' out' : ''}${p.team ? ` team-${p.team}` : ''}`} data-testid="player-row">
       {bannerId && <span className="prow-banner" style={bannerStyle(bannerId)} />}
       <span className="chip" style={{ background: p.color }} />
       <span className="nm">
@@ -40,6 +40,7 @@ export function PlayerRow({ p, me, children, profile = false }: { p: PublicPlaye
         {me && <span style={{ color: 'var(--muted)', fontWeight: 600 }}> ({t.you})</span>}
         {title && <small className="prow-title">{title}</small>}
       </span>
+      {p.infected && <span className="badge infected" title="Infected">🧟</span>}
       {p.isBot && <span className="badge bot">{t.bot}</span>}
       {p.isHost && <span className="badge host">👑</span>}
       {!p.connected && <span className="badge dc">⚡</span>}
