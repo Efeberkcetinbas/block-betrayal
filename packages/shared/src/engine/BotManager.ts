@@ -8,6 +8,7 @@ import { cellKey, parseKey, reachable, shortestPath, walkableCells, DIRS, type B
 import { TICK_MS, MOVE_CONFIG, type MoveInput, type MoveState } from '../movement';
 import { attackSize, validPlacements, type AttackType } from '../attacks';
 import type { BotDifficulty, Cell, PublicRoomState, Role, Vec2 } from '../types';
+import { modifierMove } from '../modifiers';
 
 export type BotProfile = 'aggressive' | 'defensive' | 'trickster' | 'camper' | 'survivor' | 'unpredictable';
 export const BOT_PROFILES: BotProfile[] = ['aggressive', 'defensive', 'trickster', 'camper', 'survivor', 'unpredictable'];
@@ -16,8 +17,8 @@ export interface BotView {
   selfId: string;
   role: Role;
   board: BoardInfo;
-  /** Publicly known start positions of the other living players. */
-  others: { id: string; pos: Vec2 }[];
+  /** Publicly known start positions of the other living players (`avoid`: how much to keep away; default 1). */
+  others: { id: string; pos: Vec2; avoid?: number }[];
   self: Vec2;
   attackType: AttackType;
   /** Announced sudden-death shrink: these blocks will collapse. */
@@ -25,6 +26,8 @@ export interface BotView {
   /** Distances each player was seen moving in previous reveals (public). */
   observedMoves: ReadonlyMap<string, number[]>;
   speed: number;
+  /** P15: hidden destroyers this round (public count) — more attacks, more spread. Default 1. */
+  destroyers?: number;
 }
 
 export function botViewFromPublic(
@@ -40,11 +43,16 @@ export function botViewFromPublic(
     role,
     board: { size: state.gridSize, holes: new Set(state.holes) },
     self: me.position,
-    others: state.players.filter((p) => p.alive && p.inMatch && p.id !== selfId && p.position).map((p) => ({ id: p.id, pos: p.position! })),
+    others: state.players
+      .filter((p) => p.alive && p.inMatch && p.id !== selfId && p.position)
+      // P15 Infection: a survivor keeps further away from the infected (public team), nothing else changes.
+      .map((p) => ({ id: p.id, pos: p.position!, ...(me.infected === false && p.infected ? { avoid: 1.6 } : {}) })),
     attackType: state.attackType,
     shrink: state.shrink.map((c) => [c[0], c[1]] as const),
     observedMoves,
-    speed: MOVE_CONFIG.speeds[state.settings.moveSpeed] ?? MOVE_CONFIG.speeds.normal,
+    // Random Madness (public rule): the round's real speed.
+    speed: (MOVE_CONFIG.speeds[state.settings.moveSpeed] ?? MOVE_CONFIG.speeds.normal) * modifierMove(state.roundInfo?.modifier).speedMul,
+    ...(state.roundInfo && state.roundInfo.destroyers > 1 ? { destroyers: state.roundInfo.destroyers } : {}),
   };
 }
 
@@ -174,7 +182,8 @@ export class BotBrain {
       const safety = Math.min(4, this.danger.get(k) ?? 0);
       if (safety === 0) continue; // announced shrink
       // Destroyers aim where people stood; big attacks punish clustering even more.
-      const crowd = this.view.others.reduce((a, o) => a + Math.max(0, 3 - manh(c, toCell(o.pos))), 0) * (big ? 1.4 : 1);
+      const many = 1 + 0.3 * ((this.view.destroyers ?? 1) - 1);
+      const crowd = this.view.others.reduce((a, o) => a + Math.max(0, 3 - manh(c, toCell(o.pos))) * (o.avoid ?? 1), 0) * (big ? 1.4 : 1) * many;
       let score = this.tune.safety * safety - this.tune.spread * crowd + this.tune.awayFromStart * Math.min(steps, 4);
       if (this.difficulty === 'hard' && steps === 0) score -= 1.2; // standing still is predictable
       if (this.profile === 'survivor' && safety < 2) score -= 3;
