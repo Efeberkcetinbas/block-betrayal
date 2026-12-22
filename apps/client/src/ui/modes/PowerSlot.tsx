@@ -64,14 +64,14 @@ export async function activatePower(cell?: Cell) {
     if (!r.ok) {
       audio.play('deny');
       g.toast(getT().errors[r.error] ?? getT().errors.INVALID_POWER, 'error');
-    } else audio.play('select');
+    } else audio.modeCue('power');
     return;
   }
   if (room.phase !== 'MOVEMENT' || !movement.active) return audio.play('deny');
   // Two inputs ahead: the request always reaches the server before that input does (same socket, in order).
   const fromSeq = movement.nextSeq + 2;
   movement.power = { id: p.id, fromSeq };
-  audio.play('sprint');
+  audio.modeCue('power');
   const r = await g.request(C2S.usePower, { round: room.round, seq: fromSeq });
   if (!r.ok) {
     if (movement.power?.fromSeq === fromSeq) movement.power = null;

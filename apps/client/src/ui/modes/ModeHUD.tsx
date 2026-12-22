@@ -3,12 +3,13 @@
  * round banner (Chaos destroyer count, Random Madness rule). Everything shown is public room state — the number of
  * destroyers, never who.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { MODES, type PublicRoomState } from '@bb/shared';
 import { useGame } from '../../store/game';
 import { useSettings } from '../../store/settings';
 import { modifierText, useMT } from './modeText';
 import { TEAM_COLORS, INFECTED_COLOR } from '../../three/modeVisuals';
+import { audio } from '../../audio/AudioManager';
 
 const ROUND_PHASES = ['ROLE_ASSIGNMENT', 'MOVEMENT', 'FREEZE', 'REVEAL', 'DANGER', 'COLLAPSE', 'ROUND_RESULT'];
 
@@ -18,6 +19,15 @@ export function ModeStrip() {
   const room = useGame((s) => s.room)!;
   const playerId = useGame((s) => s.playerId);
   const mode = room.matchMode;
+  // Infection: a public conversion (published at the round result) gets its own sting.
+  const infectedNow = room.infection ? room.players.filter((p) => p.inMatch && p.infected).length : 0;
+  const seen = useRef({ match: -1, n: 0 });
+  useEffect(() => {
+    if (!room.infection) return;
+    const prev = seen.current;
+    if (prev.match === room.matchId && infectedNow > prev.n) audio.modeCue('infect');
+    seen.current = { match: room.matchId, n: infectedNow };
+  }, [infectedNow, room.matchId, room.infection]);
   if (!mode || (mode === 'classic' && !room.tournament)) return null;
   const def = MODES[mode];
   const me = room.players.find((p) => p.id === playerId);
@@ -109,8 +119,11 @@ export function RoundBanner() {
   // (The number of destroyers is already in the role card's text; this adds the round's rule / goal.)
   const active = room.phase === 'ROLE_ASSIGNMENT' && !!ri && (!!ri.modifier || !!room.infection);
   useEffect(() => {
-    if (active && shownKey !== key) setShownKey(key);
-  }, [active, key, shownKey]);
+    if (active && shownKey !== key) {
+      setShownKey(key);
+      if (ri?.modifier) audio.modeCue('modifier');
+    }
+  }, [active, key, shownKey, ri?.modifier]);
   if (!active || !ri) return null;
   const mod = ri.modifier ? modifierText(ri.modifier, lang) : null;
   const me = room.players.find((p) => p.id === playerId);
@@ -143,6 +156,10 @@ export function ModeIntro() {
     (room.phase === 'COUNTDOWN' || (room.phase === 'FINAL_COUNTDOWN' && mode === 'brawl_royale' && room.round <= 1)) &&
     !!mode &&
     (mode !== 'classic' || !!room.tournament);
+  const introKey = show ? `${room.matchId}:${mode}` : '';
+  useEffect(() => {
+    if (introKey) audio.modeCue('intro', mode ?? undefined);
+  }, [introKey]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!show || !mode) return null;
   const def = MODES[mode];
   const tr = room.tournament;

@@ -32,5 +32,13 @@ test.describe('P14.8 audio measurements', () => {
     const rms = kill.map((v) => v.rmsDb);
     expect(Math.max(...rms) - Math.min(...rms)).toBeLessThan(9);
     for (const v of Object.values(after.stats.stress)) expect(v.peakDb).toBeLessThan(-0.2);
+    // P15.15 mode cues: present, audible, not louder than the existing announcer sounds.
+    const mode = Object.entries(after.stats.mode ?? {});
+    expect(mode.length).toBe(12);
+    const announcerMax = Math.max(...['role', 'fight', 'showdown', 'winner'].map((k) => after.stats.sfx[k].peakDb));
+    for (const [k, v] of mode) {
+      expect(v.peakDb, k).toBeGreaterThan(-40);
+      expect(v.peakDb, k).toBeLessThanOrEqual(announcerMax + 1);
+    }
   });
 });

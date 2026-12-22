@@ -331,6 +331,44 @@ class AudioManager {
     }
   }
 
+  /**
+   * P15.15 mode identity (procedural, announcer bus). Only PUBLIC moments — the mode intro, the announced Madness
+   * rule, a public infection — plus 'power', which plays only on the user's own device (like 'target').
+   */
+  modeCue(kind: 'intro' | 'modifier' | 'infect' | 'power', mode?: string) {
+    if (!this.ctx || (this.ctx.state !== 'running' && !this.offline)) return;
+    this.stats.effectSounds++;
+    const an = (f: number, d: number, o: ToneOpts = {}) => this.tone(f, d, { bus: 'announcer', priority: 3, ...o });
+    if (kind === 'intro') {
+      // A short signature motif per mode (rising = energy, minor = threat, fifths = teams).
+      const motif: Record<string, [number[], OscillatorType]> = {
+        chaos: [[311, 370, 466, 622], 'sawtooth'],
+        brawl_royale: [[196, 262, 392, 523], 'square'],
+        team: [[392, 587, 392, 587], 'square'],
+        speed: [[659, 784, 988, 1319], 'triangle'],
+        powerup: [[523, 659, 784, 1047], 'triangle'],
+        madness: [[440, 622, 370, 740], 'square'],
+        tournament: [[523, 659, 784, 1047], 'square'],
+        infection: [[220, 208, 196, 147], 'sawtooth'],
+      };
+      const [notes, type] = motif[mode ?? ''] ?? [[523, 659, 784, 1047], 'triangle'];
+      notes.forEach((f, i) => an(f, 0.16, { type, vol: type === 'sawtooth' ? 0.05 : 0.07, at: i * 0.09 }));
+      return;
+    }
+    if (kind === 'modifier') {
+      an(880, 0.12, { type: 'square', vol: 0.07 });
+      an(1175, 0.12, { type: 'square', vol: 0.07, at: 0.1, detune: 20 });
+      return this.noiseBurst(0.3, { bus: 'announcer', freq: 2400, q: 2, vol: 0.06, slideTo: 600, at: 0.18, priority: 3 });
+    }
+    if (kind === 'infect') {
+      an(185, 0.45, { type: 'sawtooth', vol: 0.06, slideTo: 92 });
+      return this.noiseBurst(0.4, { bus: 'announcer', freq: 500, q: 3, vol: 0.12, type: 'bandpass', slideTo: 180, priority: 3 });
+    }
+    // Own power: a light rising zap on the character bus.
+    this.tone(660, 0.14, { bus: 'character', type: 'triangle', vol: 0.1, slideTo: 1320, priority: 1 });
+    this.noiseBurst(0.18, { bus: 'character', freq: 3000, q: 1, vol: 0.07, type: 'highpass', priority: 1 });
+  }
+
   /** Briefly lowers the music under a big moment so nothing drowns. */
   duck(seconds: number, depth = 0.3) {
     if (!this.ctx) return;

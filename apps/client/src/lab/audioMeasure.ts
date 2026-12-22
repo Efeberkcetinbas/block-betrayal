@@ -99,8 +99,18 @@ const render = async (seconds: number, fn: () => void) => analyse(await audio.re
 export async function measureAudio(o: { clipper?: boolean } = {}) {
   clipper = o.clipper !== false;
   await ensureFx(PERSONAL_FX_IDS);
-  const out: Record<string, Record<string, AudioStats>> = { sfx: {}, destruction: {}, kill: {}, victory: {}, stress: {} };
+  const out: Record<string, Record<string, AudioStats>> = { sfx: {}, destruction: {}, kill: {}, victory: {}, stress: {}, mode: {} };
   for (const s of SFX) out.sfx[s] = await render(3, () => audio.play(s));
+  // P15.15 mode cues.
+  for (const m of ['classic', 'chaos', 'brawl_royale', 'team', 'speed', 'powerup', 'madness', 'tournament', 'infection']) out.mode[`intro.${m}`] = await render(2, () => audio.modeCue('intro', m));
+  for (const k of ['modifier', 'infect', 'power'] as const) out.mode[k] = await render(2, () => audio.modeCue(k));
+  out.stress.modeRound = await render(3, () => {
+    audio.modeCue('intro', 'madness');
+    audio.modeCue('modifier');
+    audio.play('role');
+    audio.modeCue('infect');
+    audio.modeCue('power');
+  });
   for (const id of DESTRUCTION_EFFECTS) out.destruction[id] = await render(4, () => STAGES.forEach((st, i) => audio.effect(id, st, i * 0.5, 1)));
   for (const id of PERSONAL_FX_IDS) out.kill[id] = await render(3, () => PERSONAL_FX[id].sound({ rand: seeded(3) } as never));
   for (const [id, steps] of Object.entries(VICTORY_SOUNDS)) out.victory[id] = await render(4, () => audio.synth(steps, 1.3));
