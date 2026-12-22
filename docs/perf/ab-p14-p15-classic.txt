@@ -5,3 +5,11 @@ P15 grass  fps 18.9 / 18.7  draw calls 13  triangles 7984
 P14 lava   fps 18.9 / 20.3  draw calls 13  triangles 3486
 P15 lava   fps 20.2 / 20.4  draw calls 13  triangles 3486
 # Same draw calls and triangles; the fps differences (-9 % grass, +3 % lava) are within this machine's run-to-run noise.
+
+# Classic 2-player round on ULTRA, frames from FREEZE to the round result (the destruction effect), same machine,
+# same fixed map, alternating builds (SwiftShader). Checked after a CI failure of the Low-vs-Ultra effects test.
+P14 grass  fps 7.3 / 6.9   p95 200 / 183 ms   long tasks 9458 / 9396 ms
+P15 grass  fps 7.6 / 7.0   p95 167 / 183 ms   long tasks 9412 / 9045 ms
+P14 lava   fps 6.4 / 7.7   p95 217 / 200 ms   long tasks 9689 / 9071 ms
+P15 lava   fps 6.3 / 7.6   p95 217 / 167 ms   long tasks 9508 / 9171 ms
+# No difference: the Ultra destruction phase costs the same in both builds.

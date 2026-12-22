@@ -313,6 +313,27 @@ tools; mode strip and power slot in the Lab; FPS / draw calls in the existing st
 - Bot simulations: 15 900 mode matches (P15-SIMULATION.md) + the 3000-match Classic baseline (identical).
 - Multiplayer means real Socket.IO clients or independent browser contexts; none of it is a test with people.
 
+## Release verification
+
+- Pushed to `main` (`bb19211` for the game, then this documentation commit). GitHub Pages and Render deployed
+  `bb19211` (GitHub deployment statuses: both `success`). Live `/health`: `commit: bb19211`, `protocol: 2`, all nine
+  modes.
+- Live check on the published site (built-in browser, two independent tabs = two real clients): a Team Betrayal
+  2v2 room created on the Render server, joined by its invite link from the second tab (red / blue columns), filled
+  with bots, started: both clients got their own role card (one hidden destroyer per team), the team HUD
+  (RED 2/2 · BLUE 2/2), the secret movement and the freeze — no client errors. Not a full match, and not on a phone.
+- CI for `bb19211`: unit / build job ✅; Playwright job: 55 passed, 1 failed in both attempts — the Low-vs-Ultra
+  effects test (`effects.spec.ts`): once its 20 s wait missed the short round-result phase, once the two browsers
+  rendered the same banner 1.8 s apart. The test passes locally (6 / 6) and a same-machine A/B of the Ultra
+  destruction phase shows no difference between P14 and P15 (`docs/perf/ab-p14-p15-classic.txt`): a slow,
+  software-rendered Ultra page on the CI runner. The round result is now recorded the moment it renders (like the
+  banners already were) instead of being polled; the 1.5 s banner tolerance is unchanged. Re-run of the same job: **55 passed + 1 flaky (the same test,
+  green on its retry)**. The same test was already flaky / failing on earlier CI runs of P14 (runs `50911461145`,
+  `50907614474`, `50894988022`), so this is not new in P15; it is still a flaky test on the CI runner.
+- Deploy window: during the minutes in which Pages and Render are on different versions, Classic keeps working in
+  both directions (an old client sends no `v`; a new client sends no `mode` field for Classic); other modes need both
+  sides on P15.
+
 ## Not done / not verified
 
 - No real players, phones or GPUs: all checks are bots, emulated viewports and SwiftShader.

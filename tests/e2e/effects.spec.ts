@@ -33,15 +33,24 @@ test.describe('destruction effects in real multiplayer', () => {
     // MutationObserver and the FIRST one of each client is compared.
     const record = (p: Player) =>
       p.page.evaluate(() => {
-        const w = window as unknown as { __banners: { text: string; at: number }[] };
+        const w = window as unknown as { __banners: { text: string; at: number }[]; __results: string[] };
         w.__banners = [];
+        w.__results = [];
         const seen = new WeakSet<Element>();
-        const scan = () =>
+        const scan = () => {
           document.querySelectorAll('[data-testid="announcer"][data-kind="destroyed"]').forEach((el) => {
             if (seen.has(el)) return;
             seen.add(el);
             w.__banners.push({ text: el.textContent ?? '', at: Date.now() });
           });
+          // The round result is shown for a short phase only; record it the moment it is rendered (a polling
+          // assertion on a slow software-rendered Ultra page can miss the whole phase).
+          document.querySelectorAll('[data-testid="round-result"]').forEach((el) => {
+            if (seen.has(el)) return;
+            seen.add(el);
+            w.__results.push(el.getAttribute('data-count') ?? '');
+          });
+        };
         new MutationObserver(scan).observe(document.body, { childList: true, subtree: true, attributes: true });
         scan();
       });
@@ -56,9 +65,8 @@ test.describe('destruction effects in real multiplayer', () => {
     expect(Math.abs(ba.at - bb.at)).toBeLessThan(1500);
     // Same round result on both.
     const result = async (p: Player) => {
-      const el = p.page.getByTestId('round-result');
-      await expect(el).toBeVisible({ timeout: 20_000 });
-      return el.getAttribute('data-count');
+      await expect.poll(() => p.page.evaluate(() => (window as unknown as { __results: string[] }).__results.length), { timeout: 30_000 }).toBeGreaterThan(0);
+      return p.page.evaluate(() => (window as unknown as { __results: string[] }).__results[0]);
     };
     const [ra, rb] = await Promise.all([result(a), result(b)]);
     expect(ra).toBe(rb);
