@@ -83,6 +83,9 @@ export function tournamentBonus(go: GameOverData, meId: string): { coins: number
     [180, 250],
     [120, 160],
   ];
-  const [coins, xp] = table[me.rank - 1] ?? [60, 80];
+  // Proportional to the tournament's length (a 10-match tournament = the full table), so short tournaments are not a
+  // faster way to earn than the matches themselves.
+  const share = Math.min(1, Math.max(1, t.total) / 10);
+  const [coins, xp] = (table[me.rank - 1] ?? [60, 80]).map((v) => Math.round(v * share));
   return { coins, xp, rank: me.rank };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ECONOMY, matchRewardLines, MODE_IDS, type GameOverData, type RankingEntry } from '@bb/shared';
+import { ECONOMY, matchRewardLines, MODE_IDS, tournamentBonus, type GameOverData, type RankingEntry } from '@bb/shared';
 import { MemoryStore } from './storage';
 import { createLocalDataLayer } from './repositories';
 import { createRewards, type MatchReport } from './rewards';
@@ -104,6 +104,18 @@ describe('P15.13 rewards per mode', () => {
     const s2 = d.tx.snapshot();
     expect(s2.modeStats.tournament.tournamentWins).toBe(1);
     expect(s2.modeStats.speed.matches).toBe(2);
+  });
+
+  it('the tournament bonus grows with the tournament length (short tournaments are not a faster way to earn)', () => {
+    const standings = [{ playerId: 'me', name: 'me', color: '#fff', points: 45, places: [3], matches: 3, left: false, rank: 1 }];
+    const go = (total: number) => ({ tournament: { index: total - 1, total, final: true, standings, key: 'T', points: {} } }) as unknown as GameOverData;
+    const b3 = tournamentBonus(go(3), 'me')!;
+    const b10 = tournamentBonus(go(10), 'me')!;
+    expect(b10.coins).toBe(300);
+    expect(b3.coins).toBe(90);
+    // Per match of the tournament the bonus is the same.
+    expect(b3.coins / 3).toBeCloseTo(b10.coins / 10, 5);
+    expect(tournamentBonus({ tournament: { ...go(3).tournament!, final: false } } as GameOverData, 'me')).toBeNull();
   });
 });
 
