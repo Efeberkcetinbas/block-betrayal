@@ -153,7 +153,7 @@ export const GameBalanceConfig = {
       maxBlocksShare: 0.16,
     },
     speed: {
-      phases: { countdownMs: 2500, observeMs: 1500, freezeMs: 500, revealMs: 650, dangerMs: 700, collapseMs: 1400, roundResultMs: 900 },
+      phases: { countdownMs: 2500, observeMs: 1500, freezeMs: 450, revealMs: 650, dangerMs: 700, collapseMs: 1400, roundResultMs: 900 },
       roundTime: {
         byAlive: [
           { maxAlive: 3, seconds: 5 },

@@ -194,6 +194,11 @@ export interface BrawlOptions {
    * the same team (teammates never have to push each other off), and a duel is only ever between two teams.
    */
   teamOf?: (id: string) => TeamId | null | undefined;
+  /**
+   * P15 Brawl Royale: a final brawl that must produce a champion — an exact tie at the end is resolved like a
+   * local brawl (total presses → tie-break window → announced server draw) instead of a draw.
+   */
+  decisive?: boolean;
 }
 
 /** Brawl clock: final = SHOWDOWN.duelMs; local = 10–15 s by group size (central config). */
@@ -260,6 +265,7 @@ export class Brawl {
   /** Team brawl: the team that kept the block. */
   winnerTeam: TeamId | null = null;
   private readonly teamOf: ((id: string) => TeamId | null | undefined) | null;
+  private readonly decisive: boolean;
   /** Bumped whenever something visible changes (the server only broadcasts then). */
   rev = 0;
   private committedWindow = -1;
@@ -275,6 +281,7 @@ export class Brawl {
     this.final = opts.final;
     this.rng = opts.rng;
     this.teamOf = opts.teamOf ?? null;
+    this.decisive = opts.decisive ?? false;
     this.windowMs = opts.windowMs ?? SHOWDOWN.windowMs;
     this.cap = windowCap(opts.rate ?? SHOWDOWN.maxPressRate, this.windowMs);
     this.durationMs = opts.durationMs ?? brawlDurationMs(ids.length, this.final);
@@ -491,7 +498,7 @@ export class Brawl {
       const [a, b] = [this.fighter(d.a.id)!, this.fighter(d.b.id)!];
       const diff = d.a.presses - d.b.presses;
       if (diff !== 0) return this.decide(diff > 0 ? a : b, diff > 0 ? b : a, 'time', now);
-      if (this.final) {
+      if (this.final && !this.decisive) {
         // Final: the existing Final Showdown rule — an exact tie at the hard end is a draw.
         this.result = { winnerId: null, reason: 'draw' };
         return;
@@ -523,7 +530,7 @@ export class Brawl {
       return;
     }
     let winner: Fighter | null = top[0];
-    if (top.length > 1) winner = this.final ? null : top[this.rng(top.length)];
+    if (top.length > 1) winner = this.final && !this.decisive ? null : top[this.rng(top.length)];
     for (const f of act) if (f !== winner && !(winner === null && top.includes(f))) this.eliminate(f, 'time', now);
     this.result = winner ? { winnerId: winner.id, reason: top.length > 1 ? 'random' : 'time' } : { winnerId: null, reason: 'draw' };
   }

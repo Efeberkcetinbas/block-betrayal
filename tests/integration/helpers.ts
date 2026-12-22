@@ -21,6 +21,7 @@ import {
   type PublicRoomState,
   type Vec2,
   LookCache,
+  PROTOCOL_VERSION,
 } from '@bb/shared';
 import { createGameServer, type GameServer } from '../../apps/server/src/createServer';
 
@@ -75,7 +76,8 @@ export class TestClient {
     readonly url: string,
     readonly name: string,
   ) {
-    this.socket = io(url, { transports: ['websocket'], forceNew: true, reconnection: false });
+    // Like the real client (P15): the protocol version in the handshake.
+    this.socket = io(url, { transports: ['websocket'], forceNew: true, reconnection: false, query: { v: String(PROTOCOL_VERSION) } });
     this.attach();
   }
 
@@ -119,7 +121,7 @@ export class TestClient {
 
   async reconnect() {
     this.socket.disconnect();
-    this.socket = io(this.url, { transports: ['websocket'], forceNew: true, reconnection: false });
+    this.socket = io(this.url, { transports: ['websocket'], forceNew: true, reconnection: false, query: { v: String(PROTOCOL_VERSION) } });
     this.attach();
     await this.connected();
     return this.emit<JoinResult>(C2S.resume, { token: this.token });

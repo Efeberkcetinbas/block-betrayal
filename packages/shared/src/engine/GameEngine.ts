@@ -52,7 +52,7 @@ import { reachableArea, supportingCell } from '../movement';
 import { exteriorCells } from '../movement';
 import { computeMoments, pickEffect, type DestructionEffectId } from '../presentation';
 import { StateSerializer } from './StateSerializer';
-import { MODES, TOURNAMENT_MODES, TEAM_IDS, chaosDestroyers, modeOf, type ModeDef, type ModeId, type TeamId } from '../modes';
+import { MODES, TOURNAMENT_MODES, TEAM_IDS, brawlArenaScale, chaosDestroyers, modeOf, type ModeDef, type ModeId, type TeamId } from '../modes';
 import { POWERS, POWER_IDS, MOVEMENT_POWERS, type PowerId } from '../powers';
 import { edgeFallingFor, modifierMove, pickModifier, type ModifierId } from '../modifiers';
 import { addMatch, rankStandings, tournamentSchedule, type TournamentScore, type TournamentState } from '../tournament';
@@ -200,6 +200,11 @@ export class GameEngine {
   /** Evaluates closed press windows during FINAL_DUEL (not a phase timer; may only END the brawls early via setPhase). */
   private duelTimer: TimerHandle | null = null;
   private botSeq = new Map<string, number>();
+  /**
+   * P15.12: each bot's press rate for the current brawl (new modes only — Classic keeps its fixed rates). Easy /
+   * Normal / Hard set the centre, every bot gets its own ±25 % "performance"; never above the human cap.
+   */
+  private botRates = new Map<string, number>();
   /** The FINAL brawl (everyone alive stranded together) can start at most once per match. */
   private showdownDone = false;
 
@@ -620,10 +625,15 @@ export class GameEngine {
 
   // ───────────────────────────── Brawl Royale ─────────────────────────────
 
-  /** Brawl Royale: no secret phase — everyone straight onto one block (an island), bouts until the series ends. */
+  /**
+   * Brawl Royale: no secret phase — everyone straight onto the arena (the middle block; drawn as a 3×3 island, see
+   * brawlArenaScale), bouts until the series ends.
+   */
   private startBrawlRoyale(participants: Member[]): null {
     const c = Math.floor(this.board.size / 2);
-    for (let x = 0; x < this.board.size; x++) for (let y = 0; y < this.board.size; y++) if (x !== c || y !== c) this.board.holes.add(`${x},${y}`);
+    const half = (brawlArenaScale('brawl_royale', participants.length) - 1) / 2;
+    for (let x = 0; x < this.board.size; x++) for (let y = 0; y < this.board.size; y++) if (Math.abs(x - c) > half || Math.abs(y - c) > half) this.board.holes.add(`${x},${y}`);
+    for (let x = c - half; x <= c + half; x++) for (let y = c - half; y <= c + half; y++) this.board.holes.delete(`${x},${y}`);
     const of = this.matchMode === 'brawl_royale' && this.settings.mode !== 'tournament' ? this.settings.series : 1;
     this.series = { needed: Math.ceil(of / 2), of, bout: 0, wins: new Map(participants.map((m) => [m.id, 0])), bouts: [] };
     this.matchStartedAt = this.scheduler.now();
@@ -913,7 +923,7 @@ export class GameEngine {
       case 'FREEZE':
         return this.beginReveal();
       case 'REVEAL':
-        return this.setPhase('DANGER', this.timings.danger);
+        return this.setPhase('DANGER', this.ms('danger'));
       case 'DANGER':
         return this.beginCollapse();
       case 'COLLAPSE':
@@ -1229,7 +1239,7 @@ export class GameEngine {
     cur.effect = pickEffect(this.effectHistory, this.fxRng);
     this.effectHistory.push(cur.effect.id);
     cur.movementEndedAt = this.scheduler.now();
-    this.setPhase('FREEZE', this.timings.freeze);
+    this.setPhase('FREEZE', this.ms('freeze'));
   }
 
   /**
@@ -1298,7 +1308,7 @@ export class GameEngine {
       }
       m.position = pos;
     }
-    this.setPhase('REVEAL', this.timings.reveal);
+    this.setPhase('REVEAL', this.ms('reveal'));
   }
 
   private beginCollapse() {
@@ -1308,7 +1318,7 @@ export class GameEngine {
     for (const t of d.shrink) this.attackHoles.delete(`${t[0]},${t[1]}`);
     const breakAt = this.scheduler.now() + COLLAPSE_BREAK_MS;
     for (const k of d.kills ?? []) k.at = breakAt;
-    this.setPhase('COLLAPSE', this.timings.collapse);
+    this.setPhase('COLLAPSE', this.ms('collapse'));
   }
 
   /** Apply eliminations, stats and history, then show the round result. */
@@ -1422,7 +1432,7 @@ export class GameEngine {
       fellDuringMove: reveal.fellDuringMove,
       blocksDestroyed: destruction.targets.length + destruction.shrink.length,
     });
-    this.setPhase('ROUND_RESULT', this.timings.roundResult);
+    this.setPhase('ROUND_RESULT', this.ms('roundResult'));
   }
 
   private nextRoundOrEnd() {
@@ -1495,8 +1505,14 @@ export class GameEngine {
       });
       const durationMs = this.brawlMs(final, ids.length);
       const teamOf = this.rules.brawls === 'team' ? (id: string) => this.members.get(id)?.team : undefined;
-      return new Brawl(`${this.matchId}-${++this.brawlSeq}`, g.cell, ids, { final, rng: this.rng, durationMs, teamOf });
+      return new Brawl(`${this.matchId}-${++this.brawlSeq}`, g.cell, ids, { final, rng: this.rng, durationMs, teamOf, decisive: this.matchMode === 'brawl_royale' });
     });
+    this.botRates.clear();
+    if (this.matchMode !== 'classic') {
+      const base = SHOWDOWN.botRate[this.settings.botDifficulty] ?? SHOWDOWN.botRate.normal;
+      for (const b of this.brawls)
+        for (const f of b.fighters) if (this.members.get(f.id)?.isBot) this.botRates.set(f.id, Math.min(SHOWDOWN.maxPressRate, base * (0.75 + this.rng(51) / 100)));
+    }
     this.placeBrawlers();
     this.setPhase('FINAL_COUNTDOWN', this.brawlIntroMs(final));
   }
@@ -1590,7 +1606,7 @@ export class GameEngine {
     for (const f of b.active()) {
       const m = this.members.get(f.id);
       if (!m?.isBot) continue;
-      const rate = SHOWDOWN.botRate[this.settings.botDifficulty] ?? SHOWDOWN.botRate.normal;
+      const rate = this.botRates.get(f.id) ?? SHOWDOWN.botRate[this.settings.botDifficulty] ?? SHOWDOWN.botRate.normal;
       const expected = (rate * SHOWDOWN.windowMs) / 1000;
       const n = Math.floor(expected) + (this.rng(1000) < (expected % 1) * 1000 ? 1 : 0);
       for (let i = 0; i < n; i++) {
@@ -1692,12 +1708,13 @@ export class GameEngine {
         stats: { ...stats },
       });
     });
-    const draw = side ? !side.team && !side.infection : !winner;
+    // Team: a draw only when both teams went out together; Infection always has a winning side.
+    const draw = side ? (side.team ? !side.team.winner : false) : !winner;
     this.gameOver = {
       // Unique per finished match (rewards are processed once per key — never twice for the same match).
       matchKey: `${this.code}-${this.matchId}-${this.matchStartedAt ?? 0}-${this.fxRng(1e9).toString(36)}`,
       winnerId: winner?.id ?? null,
-      draw: side ? draw : !winner,
+      draw,
       rounds: this.round,
       durationMs: Math.round(this.matchSeconds() * 1000),
       rankings,
