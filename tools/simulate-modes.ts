@@ -345,7 +345,7 @@ export interface ModeEstimate {
   matches: number;
 }
 
-export const MODE_ESTIMATES: Partial<Record<ModeId, ModeEstimate>> = ${JSON.stringify(est, null, 2)};
+export const MODE_ESTIMATES: Partial<Record<ModeId, ModeEstimate>> = ${JSON.stringify(est, null, 2).replace(/"/g, "'")};
 `;
   writeFileSync(new URL('../packages/shared/src/modeEstimates.ts', import.meta.url), file);
 }
