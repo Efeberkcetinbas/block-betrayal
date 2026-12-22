@@ -297,3 +297,32 @@ describe('Power-Up / Madness / Infection with real clients', () => {
     for (const c of cs) if (c !== zero) expect((await c.waitPrivate((x) => x.round === s.round && x.role !== null)).role).toBe('runner');
   });
 });
+
+describe('Tournament with real clients', () => {
+  it('matches follow each other in the same room; only the server scores; lobby / rematch can’t break the flow', async () => {
+    const cs = await makeRoom(url, 3, { mode: 'tournament', tournamentLength: 3, tournamentModes: ['classic'] });
+    all.push(...cs);
+    setMoveSeconds(server, cs[0].code, 1);
+    expect(await cs[0].emit(C2S.startMatch, {})).toEqual({ ok: true, data: null });
+    const first = await Promise.all(cs.map((c) => c.waitFor((s) => s.phase === 'GAME_OVER', 120_000)));
+    const t = first[0].gameOver!.tournament!;
+    expect(t.index).toBe(0);
+    expect(t.final).toBe(false);
+    // Everyone receives the same standings (the server's).
+    expect(new Set(first.map((s) => JSON.stringify(s.gameOver!.tournament!.standings))).size).toBe(1);
+    expect(await cs[1].emit(C2S.toLobby, {})).toEqual({ ok: false, error: 'NOT_HOST' });
+    // The host may start the next match once the ceremony is over — never return to the lobby halfway.
+    const host = cs[0];
+    let r = await host.emit(C2S.toLobby, {});
+    expect(['CEREMONY_RUNNING', 'TOURNAMENT_RUNNING']).toContain(r.ok ? 'ok' : r.error);
+    const until = Date.now() + 10_000;
+    do {
+      r = await host.emit(C2S.playAgain, {});
+      if (r.ok) break;
+      await new Promise((res) => setTimeout(res, 250));
+    } while (Date.now() < until);
+    expect(r.ok).toBe(true);
+    const second = await cs[2].waitFor((s) => s.phase !== 'GAME_OVER' && s.tournament?.index === 1, 10_000);
+    expect(second.code).toBe(cs[0].code); // same room, no new code
+  }, 120_000);
+});

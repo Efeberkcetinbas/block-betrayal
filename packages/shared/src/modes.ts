@@ -391,7 +391,7 @@ export const MODES: Record<ModeId, ModeDef> = {
   },
   tournament: {
     id: 'tournament',
-    ready: false,
+    ready: true,
     icon: '🏆',
     color: '#ffd23f',
     minPlayers: 3,
