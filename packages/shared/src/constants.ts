@@ -4,6 +4,11 @@ export const GAME_NAME = 'Block Betrayal';
 export const MIN_PLAYERS = 2;
 export const MAX_PLAYERS = 10;
 export const ROOM_CODE_LENGTH = 6;
+/**
+ * Client ↔ server protocol (sent by the client in the Socket.IO handshake query `v`). 1 = before P15 (no `v`):
+ * such a client can still play Classic, but may not join a room in another mode (it would not understand it).
+ */
+export const PROTOCOL_VERSION = 2;
 /** Unambiguous alphabet (no 0/O, 1/I/L). */
 export const ROOM_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export const NAME_MIN = 2;

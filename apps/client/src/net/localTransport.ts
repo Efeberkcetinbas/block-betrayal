@@ -15,6 +15,9 @@ import {
   targetSchema,
   pushSchema,
   cosmeticSchema,
+  teamSetSchema,
+  teamAutoSchema,
+  powerUseSchema,
   type AckResult,
   type ErrorCode,
   type RoomSettings,
@@ -92,6 +95,18 @@ export class LocalTransport implements Transport {
         return res(e.emote(LOCAL_ID));
       case C2S.toLobby:
         return res(e.toLobby(LOCAL_ID));
+      case C2S.setTeam: {
+        const p = parse<{ team: 'red' | 'blue' }>(teamSetSchema);
+        return p ? res(e.setTeam(LOCAL_ID, p.team)) : res('BAD_PAYLOAD');
+      }
+      case C2S.autoTeams: {
+        const p = parse<{ random: boolean }>(teamAutoSchema);
+        return p ? res(e.autoTeams(LOCAL_ID, p.random)) : res('BAD_PAYLOAD');
+      }
+      case C2S.usePower: {
+        const p = parse<{ round: number; seq?: number; cell?: [number, number] }>(powerUseSchema);
+        return p ? res(e.usePower(LOCAL_ID, p.round, p.seq, p.cell)) : res('BAD_PAYLOAD');
+      }
       case C2S.leaveRoom:
         this.close();
         return res(null);

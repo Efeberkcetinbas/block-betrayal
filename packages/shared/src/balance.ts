@@ -136,6 +136,87 @@ export const GameBalanceConfig = {
     maxRounds: 40,
     maxMatchSeconds: 600,
   },
+
+  /**
+   * P15 Game Modes — every mode-specific number. Classic uses none of these (it keeps the values above).
+   * Starting values, checked with `npx tsx tools/simulate-modes.ts` (bots only, see docs/P15-GAME-MODES.md).
+   */
+  modes: {
+    chaos: {
+      /** Hidden destroyers by LIVING players (first row whose maxAlive ≥ alive). */
+      destroyersByAlive: [
+        { maxAlive: 4, destroyers: 1 },
+        { maxAlive: 7, destroyers: 2 },
+        { maxAlive: 10, destroyers: 3 },
+      ],
+      /** Total blocks all attacks of a round may destroy: max(destroyers, walkable × share), split evenly (cap per destroyer). */
+      maxBlocksShare: 0.16,
+    },
+    speed: {
+      phases: { countdownMs: 2500, observeMs: 1500, freezeMs: 500, revealMs: 650, dangerMs: 700, collapseMs: 1400, roundResultMs: 900 },
+      roundTime: {
+        byAlive: [
+          { maxAlive: 3, seconds: 5 },
+          { maxAlive: 6, seconds: 6 },
+          { maxAlive: 10, seconds: 7 },
+        ],
+        suddenDeathSeconds: 5,
+        minSeconds: 5,
+        stallRoundsForFaster: 99,
+        crampedBlocksPerPlayer: 0,
+        lateMatchSeconds: 9999,
+      },
+      suddenDeath: { afterStallRounds: 3, afterMatchSeconds: 100, afterRound: 9 },
+      match: { maxRounds: 30, maxMatchSeconds: 240 },
+      brawl: { introMs: 3000, duelMs: 15_000, resultMs: 2500, localIntroMs: 2000, localResultMs: 1800, localBaseMs: 6000, localPerPlayerMs: 400, localMaxMs: 9000 },
+    },
+    brawlRoyale: {
+      /** Choices offered in the room settings (seconds per bout). */
+      boutSeconds: [15, 20, 30],
+      defaultBoutSeconds: 20,
+      series: [1, 3, 5],
+      introMs: 3000,
+      resultMs: 3000,
+      /** Pause between bouts of a series (scores shown). */
+      betweenBoutsMs: 2500,
+    },
+    team: {
+      sizes: [2, 3, 4, 5],
+      /** One destroyer per team while both teams have at least this many players alive; else one for everyone. */
+      perTeamDestroyersMinAlive: 2,
+    },
+    powerup: {
+      /** Every N rounds survived, everyone alive without a power gets a new one (same chance for all). */
+      grantEveryRounds: 2,
+      /** A power can be activated at most this many inputs ahead of the last applied one (~1 s). */
+      maxLeadInputs: 20,
+    },
+    madness: {
+      shortTimerDelta: -3,
+      longTimerDelta: 4,
+      longTimerMax: 16,
+      fastFeetMul: 1.2,
+      lowStaminaMax: 1.5,
+      superStaminaMax: 5,
+      doubleDestroyerMinAlive: 4,
+      brawlRoundMul: 0.6,
+      heavyStrikeTypes: ['triple', 'square', 'cross'] as AttackType[],
+    },
+    tournament: {
+      lengths: [3, 5, 10],
+      randomLength: 5,
+      /** Points by place (index 0 = 1st); shared places get the average of the places they cover. */
+      points: [15, 12, 10, 8, 6, 5, 4, 3, 2, 1],
+      /** After a match's results: the next one starts automatically (host can start it earlier). */
+      nextMatchMs: 20_000,
+    },
+    infection: {
+      rounds: [8, 10, 12],
+      defaultRounds: 10,
+      /** At most this many infected attack per round (attack strength does not grow with the infected team). */
+      maxAttackers: 2,
+    },
+  },
 } as const;
 
 export type BalanceConfig = typeof GameBalanceConfig;

@@ -44,7 +44,8 @@ export class RoomManager {
 
   findQuickPlay(): GameEngine | undefined {
     return [...this.rooms.values()]
-      .filter((r) => !r.settings.isPrivate && r.phase === 'LOBBY' && r.members.size < r.settings.maxPlayers && r.connectedHumans.length > 0)
+      // Quick Play is Classic matchmaking: other modes are joined by code / invite link only.
+      .filter((r) => !r.settings.isPrivate && r.settings.mode === 'classic' && r.phase === 'LOBBY' && r.members.size < r.settings.maxPlayers && r.connectedHumans.length > 0)
       .sort((a, b) => b.members.size - a.members.size)[0];
   }
 
@@ -59,6 +60,7 @@ export class RoomManager {
         phase: r.phase,
         mapId: r.settings.map,
         inGame: r.phase !== 'LOBBY',
+        ...(r.settings.mode !== 'classic' ? { mode: r.settings.mode } : {}),
       }))
       .sort((a, b) => Number(a.inGame) - Number(b.inGame) || b.playerCount - a.playerCount)
       .slice(0, 50);

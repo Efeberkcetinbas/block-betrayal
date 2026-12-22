@@ -28,6 +28,13 @@ import {
   type RoomSettings,
   type ServerToClientEvents,
   LookDelta,
+  MODES,
+  MODE_IDS,
+  PROTOCOL_VERSION,
+  powerUseSchema,
+  teamAutoSchema,
+  teamSetSchema,
+  validateNewRoom,
 } from '@bb/shared';
 import { loadConfig, type ServerConfig } from './config';
 import { log } from './logger';
@@ -98,7 +105,17 @@ export function createGameServer(overrides: Partial<ServerConfig> = {}): GameSer
 
   app.get('/health', (_req, res) => {
     // `commit`: the deployed git commit (Render sets RENDER_GIT_COMMIT) — public anyway (public repo), lets us verify deploys.
-    res.json({ ok: true, name: 'block-betrayal-server', version: VERSION, commit: process.env.RENDER_GIT_COMMIT?.slice(0, 7) ?? null, uptime: Math.round(process.uptime()), rooms: rooms.size, players: players.count });
+    res.json({
+      ok: true,
+      name: 'block-betrayal-server',
+      version: VERSION,
+      commit: process.env.RENDER_GIT_COMMIT?.slice(0, 7) ?? null,
+      protocol: PROTOCOL_VERSION,
+      modes: MODE_IDS.filter((m) => MODES[m].ready),
+      uptime: Math.round(process.uptime()),
+      rooms: rooms.size,
+      players: players.count,
+    });
   });
   app.get('/', (_req, res) => {
     res.type('text/plain').send('Block Betrayal game server is running. See /health.');
@@ -121,9 +138,14 @@ export function createGameServer(overrides: Partial<ServerConfig> = {}): GameSer
     expire(s);
   };
 
+  /** Protocol of a connection (handshake query `v`; missing = a client from before P15). */
+  const protocolOf = (socket: ClientSocket) => Number(socket.handshake.query?.v ?? 1) || 1;
+
   const joinEngine = (socket: ClientSocket, engine: GameEngine, rawName: string): AckResult<JoinResult> => {
     const name = sanitizeName(rawName);
     if (!name) return fail('BAD_NAME');
+    // An older client only understands Classic rooms.
+    if (engine.settings.mode !== 'classic' && protocolOf(socket) < PROTOCOL_VERSION) return fail('CLIENT_OUTDATED');
     if (engine.members.size >= engine.settings.maxPlayers) return fail('ROOM_FULL');
     leaveCurrent(socket);
     const s = players.create(engine.code, socket.id);
@@ -179,8 +201,12 @@ export function createGameServer(overrides: Partial<ServerConfig> = {}): GameSer
 
     on(C2S.createRoom, createRoomSchema, ({ name, settings }) => {
       if (!sanitizeName(name)) return fail('BAD_NAME');
+      const bad = validateNewRoom(settings as Partial<RoomSettings> | undefined);
+      if (bad) return fail(bad);
       const engine = rooms.create(settings as Partial<RoomSettings> | undefined);
-      return joinEngine(socket, engine, name);
+      const res = joinEngine(socket, engine, name);
+      if (!res.ok) rooms.cleanup(engine.code);
+      return res;
     });
 
     on(C2S.joinRoom, joinRoomSchema, ({ code, name }) => {
@@ -240,6 +266,10 @@ export function createGameServer(overrides: Partial<ServerConfig> = {}): GameSer
     on(C2S.playAgain, emptySchema, () => withRoom(({ s, engine }) => engine.playAgain(s.playerId)));
     on(C2S.toLobby, emptySchema, () => withRoom(({ s, engine }) => engine.toLobby(s.playerId)));
     on(C2S.emote, emptySchema, () => withRoom(({ s, engine }) => engine.emote(s.playerId)));
+    // P15 Game Modes — every rule check is the engine's.
+    on(C2S.setTeam, teamSetSchema, ({ team }) => withRoom(({ s, engine }) => engine.setTeam(s.playerId, team)));
+    on(C2S.autoTeams, teamAutoSchema, ({ random }) => withRoom(({ s, engine }) => engine.autoTeams(s.playerId, random)));
+    on(C2S.usePower, powerUseSchema, (p) => withRoom(({ s, engine }) => engine.usePower(s.playerId, p.round, p.seq, p.cell)));
 
     socket.on('disconnect', () => {
       const s = players.detach(socket.id, expire);

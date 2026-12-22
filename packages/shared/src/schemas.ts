@@ -3,6 +3,7 @@ import { SLOTS } from './cosmetics/types';
 import { z } from 'zod';
 import { MAX_PLAYERS, MIN_PLAYERS, NAME_MAX, ROOM_CODE_LENGTH } from './constants';
 import { MOVE_CONFIG } from './movement';
+import { MODE_IDS, TOURNAMENT_MODES, type ModeId } from './modes';
 
 const coord = z.number().int().min(0).max(15);
 export const cellSchema = z.tuple([coord, coord]);
@@ -29,6 +30,19 @@ export const settingsPatchSchema = z
     targetLock: z.boolean(),
     edgeFalling: z.boolean(),
     botDifficulty: z.enum(['easy', 'normal', 'hard']),
+    // P15 Game Modes (the server checks the mode is playable and fits the room).
+    mode: z.enum(MODE_IDS as [ModeId, ...ModeId[]]),
+    teamSize: z.number().int().min(2).max(5),
+    series: z.union([z.literal(1), z.literal(3), z.literal(5)]),
+    boutSeconds: z.union([z.literal(15), z.literal(20), z.literal(30)]),
+    infectionRounds: z.union([z.literal(8), z.literal(10), z.literal(12)]),
+    madnessEdge: z.boolean(),
+    tournamentLength: z.union([z.literal(3), z.literal(5), z.literal(10), z.literal('random')]),
+    tournamentModes: z
+      .array(z.enum(TOURNAMENT_MODES as [ModeId, ...ModeId[]]))
+      .min(1)
+      .max(TOURNAMENT_MODES.length)
+      .refine((a) => new Set(a).size === a.length, 'duplicate'),
   })
   .partial()
   .strict();
@@ -84,6 +98,18 @@ export const pushSchema = z.object({ brawl: z.string().min(1).max(40), seq: z.nu
 /** Equipped cosmetics as a list of catalog ids (one per slot; validated against the catalog by the server). */
 export const cosmeticSchema = z
   .object({ look: z.array(z.string().min(3).max(40).regex(/^[a-zA-Z]+\.[a-z0-9_]+$/)).max(SLOTS.length) })
+  .strict();
+
+/** Team Betrayal (lobby): pick my team. */
+export const teamSetSchema = z.object({ team: z.enum(['red', 'blue']) }).strict();
+/** Team Betrayal (host, lobby): balance the teams (`random` = shuffle everyone). */
+export const teamAutoSchema = z.object({ random: z.boolean() }).strict();
+/**
+ * Power-Up: use my power. Movement powers name the first movement input they apply to (`seq`); the Repair Token
+ * names the destroyed block to rebuild (`cell`).
+ */
+export const powerUseSchema = z
+  .object({ round: roundSchema, seq: z.number().int().min(1).max(1_000_000).optional(), cell: cellSchema.optional() })
   .strict();
 
 export const emptySchema = z.object({}).strict().optional();

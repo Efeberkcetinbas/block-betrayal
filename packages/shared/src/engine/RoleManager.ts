@@ -49,11 +49,8 @@ export class RoleManager {
     return open.length ? open : sorted;
   }
 
-  /** Draws the destroyer for `round` among the living players and updates the counters. */
-  pickDestroyer(aliveIds: readonly string[], round = 0): string {
-    if (!aliveIds.length) throw new Error('No living players');
-    const pool = this.eligible(aliveIds);
-    // Integer draw over scaled weights (works with any `rng(max)` — crypto in production, seeded in tests).
+  /** One weighted draw from `pool` (integer draw over scaled weights — works with any `rng(max)`). */
+  private draw(pool: readonly string[]): string {
     const scaled = pool.map((id) => Math.round(this.weight(id) * 1000));
     const total = scaled.reduce((a, b) => a + b, 0);
     let r = this.rng(total);
@@ -65,9 +62,13 @@ export class RoleManager {
       }
       r -= scaled[i];
     }
+    return chosen;
+  }
+
+  private record(aliveIds: readonly string[], chosen: readonly string[], round: number) {
     for (const id of aliveIds) {
       const rec = this.rec(id);
-      if (id === chosen) {
+      if (chosen.includes(id)) {
         rec.total++;
         rec.lastRound = round;
         rec.wait = 0;
@@ -77,6 +78,29 @@ export class RoleManager {
         rec.streak = 0;
       }
     }
+  }
+
+  /** Draws the destroyer for `round` among the living players and updates the counters. */
+  pickDestroyer(aliveIds: readonly string[], round = 0): string {
+    if (!aliveIds.length) throw new Error('No living players');
+    const chosen = this.draw(this.eligible(aliveIds));
+    this.record(aliveIds, [chosen], round);
+    return chosen;
+  }
+
+  /**
+   * P15: several destroyers in one round — one weighted draw per pool, never the same player twice (Chaos: the
+   * same pool k times; Team Betrayal: one pool per team; Infection: the infected). The streak cap and the waiting
+   * weights work as for one destroyer; `counted` = the players whose counters advance this round.
+   */
+  pickMany(pools: readonly (readonly string[])[], counted: readonly string[], round = 0): string[] {
+    const chosen: string[] = [];
+    for (const pool of pools) {
+      const open = pool.filter((id) => !chosen.includes(id));
+      if (!open.length) continue;
+      chosen.push(this.draw(this.eligible(open)));
+    }
+    if (chosen.length) this.record(counted, chosen, round);
     return chosen;
   }
 

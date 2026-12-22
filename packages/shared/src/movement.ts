@@ -9,6 +9,7 @@
  */
 import type { BoardInfo } from './rules';
 import { GameBalanceConfig } from './balance';
+import { modsAt, type MoveMods, type PowerId } from './powers';
 
 /** Movement configuration — an alias of GameBalanceConfig.movement (single source of truth). */
 export const MOVE_CONFIG = GameBalanceConfig.movement;
@@ -48,6 +49,16 @@ export interface MoveRules {
    * holes are never part of it, so players still fall there. null/undefined = Edge Falling ON.
    */
   barrier?: ReadonlySet<string> | null;
+  /** P15 Random Madness (LOW / SUPER STAMINA): stamina maximum of this round. Absent = MOVE_CONFIG.staminaMax. */
+  staminaMax?: number;
+  /** P15 Power-Up: modifiers of an active power for THIS input (see powers.ts). */
+  mods?: MoveMods | null;
+}
+
+/** Rules for one input of a player with an active power (same on server and client). */
+export function rulesForInput(rules: MoveRules, power: { id: PowerId; fromSeq: number } | null | undefined, seq: number): MoveRules {
+  const mods = modsAt(power, seq);
+  return mods ? { ...rules, mods } : rules;
 }
 
 /**
@@ -74,12 +85,12 @@ const blockedBy = (barrier: ReadonlySet<string>, size: number, x: number, y: num
   return cx < 0 || cy < 0 || cx >= size || cy >= size || barrier.has(`${cx},${cy}`);
 };
 
-export const initialMoveState = (x: number, y: number): MoveState => ({
+export const initialMoveState = (x: number, y: number, staminaMax: number = MOVE_CONFIG.staminaMax): MoveState => ({
   x,
   y,
   vx: 0,
   vy: 0,
-  stamina: MOVE_CONFIG.staminaMax,
+  stamina: staminaMax,
   regenDelay: 0,
   sprinting: false,
   fallen: false,
@@ -164,27 +175,40 @@ export function stepMovement(s: MoveState, input: MoveInput, rules: MoveRules, d
   const [ix, iy] = normalizeInput(input.x, input.y);
   const amount = Math.hypot(ix, iy);
   const moving = amount > 0.05;
-  const sprinting = rules.sprintEnabled && input.r && moving && s.stamina > 0;
+  const mods = rules.mods ?? null;
+  const smax = rules.staminaMax ?? MOVE_CONFIG.staminaMax;
+  // Phase Step: a short dash in the input direction (or the current one) — never off a block (see below).
+  const dash = mods?.dashMul ?? 0;
+  let dx = ix;
+  let dy = iy;
+  if (dash && !moving) {
+    const v = Math.hypot(s.vx, s.vy);
+    dx = v > 0.01 ? s.vx / v : 0;
+    dy = v > 0.01 ? s.vy / v : 0;
+  }
+  const dashing = dash > 0 && Math.hypot(dx, dy) > 0.05;
+  const sprinting = !dashing && rules.sprintEnabled && input.r && moving && s.stamina > 0;
 
-  let stamina = s.stamina;
+  let stamina = mods?.staminaAdd ? Math.min(smax, s.stamina + mods.staminaAdd * smax) : s.stamina;
   let regenDelay = s.regenDelay;
   if (sprinting) {
-    stamina = Math.max(0, stamina - dt);
+    stamina = Math.max(0, stamina - dt * (mods?.drainMul ?? 1));
     regenDelay = MOVE_CONFIG.staminaRegenDelay;
   } else if (regenDelay > 0) {
     regenDelay = Math.max(0, regenDelay - dt);
   } else {
-    stamina = Math.min(MOVE_CONFIG.staminaMax, stamina + MOVE_CONFIG.staminaRegenPerSec * dt);
+    stamina = Math.min(smax, stamina + MOVE_CONFIG.staminaRegenPerSec * dt);
   }
 
-  const max = rules.speed * (sprinting ? MOVE_CONFIG.sprintMultiplier : 1);
-  const tx = moving ? ix * max : 0;
-  const ty = moving ? iy * max : 0;
+  const sprintMul = MOVE_CONFIG.sprintMultiplier * (mods?.sprintSpeedMul ?? 1);
+  const max = dashing ? rules.speed * dash : rules.speed * (sprinting ? sprintMul : 1);
+  const tx = dashing ? (dx / Math.max(1, Math.hypot(dx, dy))) * max : moving ? ix * max : 0;
+  const ty = dashing ? (dy / Math.max(1, Math.hypot(dx, dy))) * max : moving ? iy * max : 0;
   let dvx = tx - s.vx;
   let dvy = ty - s.vy;
   const dvLen = Math.hypot(dvx, dvy);
   const speeding = Math.hypot(tx, ty) > Math.hypot(s.vx, s.vy);
-  const limit = (speeding ? MOVE_CONFIG.acceleration : MOVE_CONFIG.deceleration) * dt;
+  const limit = dashing ? Infinity : (speeding ? MOVE_CONFIG.acceleration : MOVE_CONFIG.deceleration) * dt;
   if (dvLen > limit) {
     dvx = (dvx / dvLen) * limit;
     dvy = (dvy / dvLen) * limit;
@@ -192,7 +216,7 @@ export function stepMovement(s: MoveState, input: MoveInput, rules: MoveRules, d
   let vx = s.vx + dvx;
   let vy = s.vy + dvy;
   // Hard cap: never faster than the allowed top speed for this tick.
-  const cap = rules.speed * MOVE_CONFIG.sprintMultiplier;
+  const cap = dashing ? rules.speed * dash : rules.speed * sprintMul;
   const vLen = Math.hypot(vx, vy);
   if (vLen > cap) {
     vx = (vx / vLen) * cap;
@@ -210,6 +234,9 @@ export function stepMovement(s: MoveState, input: MoveInput, rules: MoveRules, d
   let fallen = false;
   const barrier = rules.barrier;
   const EDGE = 0.5 - 1e-3;
+  // A dash treats every missing block (destroyed, layout hole, outside the map) as a wall: it can't carry anyone
+  // over a gap or off the platform.
+  const solid = dashing ? (cx: number, cy: number) => !walkable(Math.round(cx), Math.round(cy), rules.board) : null;
   for (let i = 0; i < steps && !fallen; i++) {
     let nx = x + (vx * dt) / steps;
     let ny = y + (vy * dt) / steps;
@@ -224,9 +251,27 @@ export function stepMovement(s: MoveState, input: MoveInput, rules: MoveRules, d
         vy = 0;
       }
     }
+    if (solid) {
+      if (solid(nx, y)) {
+        nx = Math.round(x) + (nx > x ? EDGE : -EDGE);
+        vx = 0;
+      }
+      if (solid(nx, ny)) {
+        ny = Math.round(y) + (ny > y ? EDGE : -EDGE);
+        vy = 0;
+      }
+    }
     x = nx;
     y = ny;
     fallen = !isSupported(x, y, rules.board);
+  }
+  if (dashing) {
+    // The dash speed is not kept: afterwards the character has (at most) walking momentum.
+    const v = Math.hypot(vx, vy);
+    if (v > rules.speed) {
+      vx = (vx / v) * rules.speed;
+      vy = (vy / v) * rules.speed;
+    }
   }
   // Quantize the state itself so server and client predictions are bit-identical
   // (no reconciliation jitter caused by rounding on the wire).

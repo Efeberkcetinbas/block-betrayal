@@ -2,6 +2,10 @@ import type { DestructionEffectId, GameplayMoment, RoundEffect } from './present
 import type { GridSize } from './constants';
 import type { SpeedPreset } from './movement';
 import type { AttackMode, AttackType } from './attacks';
+import type { ModeId, TeamId } from './modes';
+import type { PowerId } from './powers';
+import type { ModifierId } from './modifiers';
+import type { TournamentState } from './tournament';
 
 /** Integer block coordinates. */
 export type Cell = readonly [x: number, y: number];
@@ -53,6 +57,25 @@ export interface RoomSettings {
    * Older room configs without the field behave as ON (`edgeFalling !== false`).
    */
   edgeFalling: boolean;
+  /**
+   * P15 Game Mode (server-validated; missing in old configs = 'classic'). The fields below only matter for the
+   * modes that list them in their ModeDef.settings.
+   */
+  mode: ModeId;
+  /** Team Betrayal: players per team (2v2 … 5v5). */
+  teamSize: number;
+  /** Brawl Royale: 1 = single bout, 3 / 5 = best of 3 / 5. */
+  series: number;
+  /** Brawl Royale: bout clock (seconds). */
+  boutSeconds: number;
+  /** Infection: round limit (survivors win if one is standing at the end). */
+  infectionRounds: number;
+  /** Random Madness: the host allows modifiers that change the Edge Falling setting for one round. */
+  madnessEdge: boolean;
+  /** Tournament: number of matches (or 'random' = random modes). */
+  tournamentLength: number | 'random';
+  /** Tournament: individual modes played in turn. */
+  tournamentModes: ModeId[];
 }
 
 export type BotDifficulty = 'easy' | 'normal' | 'hard';
@@ -79,6 +102,10 @@ export interface PublicPlayer {
   look?: string[];
   /** Network only (P14.12): the look is unchanged since the last broadcast — clients keep the one they have. */
   lookSame?: true;
+  /** Team Betrayal: the player's team (public). */
+  team?: TeamId;
+  /** Infection: infected (public — the team, never who attacks this round). */
+  infected?: boolean;
 }
 
 /** Public reveal data. Only present from the REVEAL phase on. */
@@ -120,6 +147,11 @@ export interface DestructionData {
   eliminated: string[];
   /** One kill event per eliminated player (which effect every client plays). */
   kills?: KillEvent[];
+  /**
+   * Several attacks in one round (Chaos, Team Betrayal, Infection, Double Destroyer): the blocks of each attack,
+   * in a random order — so every client can show the separate target areas. Never says whose attack it is.
+   */
+  groups?: Cell[][];
 }
 
 /** Public summary of a finished round (no destroyer identity until GAME_OVER). */
@@ -147,6 +179,12 @@ export interface PlayerStats {
   fellOffEdge: number;
   /** Server-verified close calls / last-second escapes. */
   closeCalls: number;
+  /** P15 (only in the modes that use them; absent in Classic). */
+  teamKills?: number;
+  powersUsed?: number;
+  /** Infection: survivors this player turned (as an attacker). */
+  infections?: number;
+  respawns?: number;
 }
 
 export interface RankingEntry {
@@ -169,10 +207,12 @@ export interface DestroyerHistoryEntry {
   autoTarget: boolean;
   /** Players this attack eliminated (filled when the round resolves; public at GAME_OVER only). */
   eliminated?: string[];
+  /** Several destroyers in the round (P15). */
+  destroyers?: number;
 }
 
 export type BrawlOutReason = 'push' | 'weakest' | 'tiebreak' | 'random' | 'time' | 'forfeit';
-export type BrawlEndReason = 'push' | 'time' | 'draw' | 'forfeit' | 'random' | 'last';
+export type BrawlEndReason = 'push' | 'time' | 'draw' | 'forfeit' | 'random' | 'last' | 'team';
 
 /**
  * Public Block Brawl / Final Showdown state (visible to everyone, spectators included). `final` = everyone
@@ -196,6 +236,8 @@ export interface BrawlState {
   result: { winnerId: string | null; reason: BrawlEndReason } | null;
   /** Kill events of the players knocked off so far (winner of a two-player duel = killer). */
   kills?: KillEvent[];
+  /** Team brawl: the team that kept the block (every remaining fighter is on it). */
+  winnerTeam?: TeamId;
 }
 
 export interface GameOverData {
@@ -212,9 +254,29 @@ export interface GameOverData {
   rankings: RankingEntry[];
   destroyerHistory: DestroyerHistoryEntry[];
   /** Server attribution of every elimination of the match (killer = null: edge fall, shrink, self-hit, collective / random brawl out). */
-  kills?: { round: number; victimId: string; killerId: string | null; reason: KillReason | 'edge'; fx: string }[];
-  /** Victory Ceremony shown before the results (absent for a draw): the winner's victory animation and its length. */
-  ceremony?: { victory: string; ms: number };
+  kills?: { round: number; victimId: string; killerId: string | null; reason: KillReason | 'edge'; fx: string; friendly?: true }[];
+  /**
+   * Victory Ceremony shown before the results (absent for a draw): the winner's victory animation and its length.
+   * `cast` (team wins, tournament podium): every character on the stage with their own victory (ms = the longest).
+   */
+  ceremony?: { victory: string; ms: number; cast?: { id: string; victory: string; slot: number }[]; kind?: 'team' | 'podium' };
+  /** P15: the mode this match was played in. */
+  mode?: ModeId;
+  teams?: {
+    winner: TeamId | null;
+    mvp: string | null;
+    members: Record<TeamId, string[]>;
+    stats: Record<TeamId, { eliminations: number; teamKills: number; survivors: number }>;
+  };
+  infection?: {
+    winner: 'infected' | 'survivors';
+    survivors: string[];
+    infected: string[];
+    /** How each infected player joined (patient zero = 'start'); `self` = fell without an attack. */
+    converts: { id: string; round: number; how: 'start' | 'attack' | 'self' }[];
+  };
+  series?: { needed: number; of: number; bouts: { winnerId: string | null; reason: BrawlEndReason }[]; wins: Record<string, number> };
+  tournament?: { index: number; total: number; final: boolean; standings: TournamentState['standings']; key: string; points: Record<string, number> };
 }
 
 export interface PublicRoomState {
@@ -261,6 +323,15 @@ export interface PublicRoomState {
   matchId: number;
   /** Block Brawls / Final Showdown (only during FINAL_* phases; empty otherwise). */
   brawls: BrawlState[];
+  /** P15: mode of the current match (differs from settings.mode inside a tournament). Absent = classic. */
+  matchMode?: ModeId;
+  /** P15: announced at the start of a round — how many hidden destroyers (never who) and Random Madness' rule. */
+  roundInfo?: { destroyers: number; modifier: ModifierId | null };
+  /** Brawl Royale series score. */
+  series?: { bout: number; needed: number; of: number; wins: Record<string, number> };
+  tournament?: TournamentState;
+  /** Infection: round limit of the match. */
+  infection?: { limit: number };
 }
 
 /** State only ever sent to one specific player. */
@@ -271,6 +342,10 @@ export interface PrivateState {
   /** Destroyer only: attack shape and the currently selected placement. */
   attackType: AttackType | null;
   target: { anchor: Cell; rotation: number; cells: Cell[] } | null;
+  /** P15: most blocks MY attack may take (several destroyers share a budget); absent = the shape's size. */
+  attackCap?: number;
+  /** Power-Up: my power (only I know it) and its running activation. */
+  power?: { id: PowerId; active: { fromSeq: number; toSeq: number } | null; temporary?: boolean } | null;
   /** My own equipped kill effect as the server stored it (public looks omit this slot). */
   killFx?: string | null;
 }
@@ -301,6 +376,7 @@ export interface RoomSummary {
   phase: Phase;
   mapId: MapChoice;
   inGame: boolean;
+  mode?: ModeId;
 }
 
 export type AckResult<T = null> = { ok: true; data: T } | { ok: false; error: ErrorCode };
@@ -326,6 +402,15 @@ export type ErrorCode =
   | 'BAD_TOKEN'
   | 'BOT_LIMIT'
   | 'INVALID_COSMETIC'
+  | 'MODE_UNAVAILABLE'
+  | 'MODE_PLAYERS'
+  | 'TEAMS_UNEVEN'
+  | 'TEAM_FULL'
+  | 'NO_POWER'
+  | 'POWER_ACTIVE'
+  | 'INVALID_POWER'
+  | 'TOURNAMENT_RUNNING'
+  | 'CLIENT_OUTDATED'
   | 'INTERNAL';
 
 export interface JoinResult {

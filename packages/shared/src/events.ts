@@ -25,6 +25,10 @@ export const C2S = {
   playAgain: 'match:playAgain',
   toLobby: 'match:toLobby',
   ping: 'time:ping',
+  // P15
+  setTeam: 'team:set',
+  autoTeams: 'team:auto',
+  usePower: 'power:use',
 } as const;
 
 export const S2C = {
@@ -60,6 +64,9 @@ export interface ClientToServerEvents {
   [C2S.playAgain]: (p: Record<string, never> | undefined, ack: Ack) => void;
   [C2S.toLobby]: (p: Record<string, never> | undefined, ack: Ack) => void;
   [C2S.ping]: (p: Record<string, never> | undefined, ack: Ack<{ serverNow: number }>) => void;
+  [C2S.setTeam]: (p: { team: 'red' | 'blue' }, ack: Ack) => void;
+  [C2S.autoTeams]: (p: { random: boolean }, ack: Ack) => void;
+  [C2S.usePower]: (p: { round: number; seq?: number; cell?: [number, number] }, ack: Ack) => void;
 }
 
 export interface ServerToClientEvents {

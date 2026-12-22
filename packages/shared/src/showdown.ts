@@ -13,6 +13,7 @@
  */
 import { GameBalanceConfig } from './balance';
 import type { BrawlEndReason, BrawlOutReason, BrawlState, Cell, ErrorCode, Vec2 } from './types';
+import type { TeamId } from './modes';
 
 export const SHOWDOWN = GameBalanceConfig.showdown;
 /** Distance between the two characters' centres (they never pass through each other). */
@@ -188,6 +189,11 @@ export interface BrawlOptions {
   windowMs?: number;
   rate?: number;
   rng: (max: number) => number;
+  /**
+   * P15 Team Betrayal: the team of each fighter. The brawl ends as soon as every fighter left on the block is on
+   * the same team (teammates never have to push each other off), and a duel is only ever between two teams.
+   */
+  teamOf?: (id: string) => TeamId | null | undefined;
 }
 
 /** Brawl clock: final = SHOWDOWN.duelMs; local = 10–15 s by group size (central config). */
@@ -251,6 +257,9 @@ export class Brawl {
    * draws and forfeits belong to nobody.
    */
   readonly eliminations: { id: string; reason: BrawlOutReason; at: number; by?: string }[] = [];
+  /** Team brawl: the team that kept the block. */
+  winnerTeam: TeamId | null = null;
+  private readonly teamOf: ((id: string) => TeamId | null | undefined) | null;
   /** Bumped whenever something visible changes (the server only broadcasts then). */
   rev = 0;
   private committedWindow = -1;
@@ -265,6 +274,7 @@ export class Brawl {
     this.cell = [cell[0], cell[1]];
     this.final = opts.final;
     this.rng = opts.rng;
+    this.teamOf = opts.teamOf ?? null;
     this.windowMs = opts.windowMs ?? SHOWDOWN.windowMs;
     this.cap = windowCap(opts.rate ?? SHOWDOWN.maxPressRate, this.windowMs);
     this.durationMs = opts.durationMs ?? brawlDurationMs(ids.length, this.final);
@@ -302,7 +312,21 @@ export class Brawl {
     this.startedAt = now;
     this.endsAt = now + this.durationMs;
     this.nextElimAt = this.intervalMs ? now + this.intervalMs : null;
+    if (this.teamDecided()) return;
     if (this.active().length === 2) this.enterDuel(now);
+  }
+
+  /** Team brawl: everyone still on the block is on one team → that team keeps it, the brawl is over. */
+  private teamDecided(): boolean {
+    if (!this.teamOf || this.result) return !!this.result;
+    const act = this.active();
+    if (!act.length) return false;
+    const t = this.teamOf(act[0].id);
+    if (!t || act.some((f) => this.teamOf!(f.id) !== t)) return false;
+    this.winnerTeam = t;
+    this.result = { winnerId: act.length === 1 ? act[0].id : null, reason: act.length === 1 ? 'last' : 'team' };
+    this.rev++;
+    return true;
   }
 
   /** One press. Only active fighters, only while running; same gate as the Final Showdown. */
@@ -362,6 +386,7 @@ export class Brawl {
     const hadResult = !!this.result;
     if (this.duel) this.tickDuel(now);
     else this.tickRing(now);
+    if (!this.result) this.teamDecided();
     if (!this.result) {
       const act = this.active();
       if (act.length === 1) this.result = { winnerId: act[0].id, reason: 'last' };
@@ -484,6 +509,19 @@ export class Brawl {
     // Ring stage at the end of the clock (3+ left): best total presses wins, everyone else is out.
     const best = Math.max(...act.map((f) => f.presses + f.pending));
     const top = act.filter((f) => f.presses + f.pending === best);
+    if (this.teamOf) {
+      // Team brawl: the team with the most presses left on the block keeps it (teammates stay together).
+      const sum = new Map<string, number>();
+      for (const f of act) sum.set(String(this.teamOf(f.id)), (sum.get(String(this.teamOf(f.id))) ?? 0) + f.presses + f.pending);
+      const ranked = [...sum.entries()].sort((a, b) => b[1] - a[1]);
+      const tie = ranked.length > 1 && ranked[0][1] === ranked[1][1];
+      const keep = tie ? (ranked[this.rng(2)][0] as TeamId) : (ranked[0][0] as TeamId);
+      for (const f of act) if (String(this.teamOf(f.id)) !== keep) this.eliminate(f, tie ? 'random' : 'time', now);
+      this.winnerTeam = keep;
+      const left = this.active();
+      this.result = { winnerId: left.length === 1 ? left[0].id : null, reason: tie ? 'random' : 'team' };
+      return;
+    }
     let winner: Fighter | null = top[0];
     if (top.length > 1) winner = this.final ? null : top[this.rng(top.length)];
     for (const f of act) if (f !== winner && !(winner === null && top.includes(f))) this.eliminate(f, 'time', now);
@@ -535,6 +573,7 @@ export class Brawl {
       nextElimAt: this.tiebreak && !this.tiebreak.atTimeout ? this.tiebreak.until : this.nextElimAt,
       tiebreak: this.tiebreak ? { ids: [...this.tiebreak.ids], until: this.tiebreak.until } : null,
       result: this.result ? { ...this.result } : null,
+      ...(this.winnerTeam ? { winnerTeam: this.winnerTeam } : {}),
     };
   }
 
@@ -548,6 +587,7 @@ export class Brawl {
       this.result = { winnerId: other?.id ?? null, reason: 'forfeit' };
       return;
     }
+    if (this.teamDecided()) return;
     const act = this.active();
     if (act.length === 1) this.result = { winnerId: act[0].id, reason: 'forfeit' };
     else if (act.length === 2 && this.startedAt !== null) this.enterDuel(now);

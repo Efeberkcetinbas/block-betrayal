@@ -11,6 +11,8 @@
 import type { Phase, PrivateState, PublicPlayer, PublicRoomState } from '../types';
 import type { GameEngine } from './GameEngine';
 import { DEFAULT_KILL_FX, killFxOfLook, publicLook } from '../cosmetics/kill';
+import { attackSize } from '../attacks';
+import { POWERS } from '../powers';
 
 /** FREEZE is deliberately excluded: positions are locked but not yet public. */
 /** Rounds of history sent with every public state (traffic). */
@@ -41,6 +43,9 @@ export const StateSerializer = {
         eliminatedRound: m.eliminatedRound,
         // The kill effect slot is never public: an effect seen on a victim must not identify its owner.
         ...(m.look ? { look: publicLook(m.look) } : {}),
+        // P15 (public by design): the team, and whether a player is infected — never who attacks.
+        ...(m.team ? { team: m.team } : {}),
+        ...(m.infected !== undefined && m.inMatch ? { infected: m.infected } : {}),
       }));
 
     const outcome = cur?.outcome ?? null;
@@ -79,6 +84,13 @@ export const StateSerializer = {
       // All at once from the match start (never while people join / change looks in the lobby, which could
       // tie an effect to one player).
       killFx: engine.phase === 'LOBBY' ? [] : [...new Set([...engine.members.values()].filter((m) => m.inMatch).map((m) => killFxOfLook(m.look)))].filter((x) => x !== DEFAULT_KILL_FX).sort(),
+      // P15 — only outside Classic (Classic payloads stay exactly as they were).
+      ...(engine.matchMode !== 'classic' || engine.settings.mode !== 'classic' ? { matchMode: engine.matchMode } : {}),
+      // The NUMBER of hidden destroyers and Random Madness' rule are announced; never who.
+      ...(cur && engine.matchMode !== 'classic' && ROLE_VISIBLE.includes(engine.phase) ? { roundInfo: { destroyers: cur.destroyerIds.length, modifier: cur.modifier } } : {}),
+      ...(engine.series ? { series: { bout: engine.series.bout, needed: engine.series.needed, of: engine.series.of, wins: Object.fromEntries(engine.series.wins) } } : {}),
+      ...(engine.tour ? { tournament: engine.tournamentState()! } : {}),
+      ...(engine.rules.destroyers === 'infection' && engine.phase !== 'LOBBY' ? { infection: { limit: engine.settings.infectionRounds } } : {}),
     };
   },
 
@@ -86,14 +98,24 @@ export const StateSerializer = {
     const cur = engine.current;
     const m = engine.members.get(playerId);
     const participates = !!(cur && m && m.inMatch && cur.isParticipant(playerId) && ROLE_VISIBLE.includes(engine.phase));
-    const isDestroyer = participates && cur!.destroyerId === playerId;
+    const isDestroyer = participates && cur!.isDestroyer(playerId);
+    const own = isDestroyer ? cur!.targets.get(playerId) : undefined;
+    // Power-Up: my held power, or the activation running this round (nobody else's).
+    const active = cur?.movers.get(playerId)?.power;
+    const power = m?.power
+      ? { id: m.power.id, active: null, ...(m.power.temporary ? { temporary: true } : {}) }
+      : active && engine.phase === 'MOVEMENT'
+        ? { id: active.id, active: { fromSeq: active.fromSeq, toSeq: active.fromSeq + POWERS[active.id].ticks } }
+        : null;
     return {
       playerId,
       round: engine.round,
       role: participates ? (isDestroyer ? 'destroyer' : 'runner') : null,
       attackType: isDestroyer ? cur!.attackType : null,
-      target: isDestroyer && cur!.target ? structuredClone(cur!.target) : null,
+      target: own ? structuredClone(own) : null,
       killFx: m?.look ? killFxOfLook(m.look) : null,
+      ...(isDestroyer && cur!.attackCap < attackSize(cur!.attackType) ? { attackCap: cur!.attackCap } : {}),
+      ...(engine.rules.powers || engine.rules.modifiers || power ? { power } : {}),
     };
   },
 };

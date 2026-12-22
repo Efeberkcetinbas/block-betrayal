@@ -265,7 +265,16 @@ export class BotManager {
    * Destroyer bots predict where players will END from public observations only:
    * where they stood (observation phase) and how far they were seen moving in earlier reveals.
    */
-  pickTarget(view: BotView, attackType: AttackType, difficulty: BotDifficulty): { anchor: Cell; rotation: number } | null {
+  pickTarget(
+    view: BotView,
+    attackType: AttackType,
+    difficulty: BotDifficulty,
+    /**
+     * P15: `cap` = most blocks this attack may take (shared budget); `weightOf` = how much hitting a player is
+     * worth (Team Betrayal: teammates negative; Infection: only survivors). Both from public info only.
+     */
+    opts: { cap?: number; weightOf?: (playerId: string) => number } = {},
+  ): { anchor: Cell; rotation: number; cells: Cell[] } | null {
     const placements = validPlacements(attackType, view.board);
     if (!placements.length) return null;
     const danger = dangerDistance(view.board, view.shrink);
@@ -286,18 +295,23 @@ export class BotManager {
         local.set(k, w);
         total += w;
       }
-      for (const [k, w] of local) heat.set(k, (heat.get(k) ?? 0) + w / (total || 1));
+      const weight = opts.weightOf ? opts.weightOf(o.id) : 1;
+      for (const [k, w] of local) heat.set(k, (heat.get(k) ?? 0) + (w / (total || 1)) * weight);
     }
+    const cap = opts.cap ?? Infinity;
+    // A capped attack keeps its hottest blocks.
+    const capped = (cells: Cell[]) => (cells.length <= cap ? cells : [...cells].sort((a, b) => (heat.get(cellKey(b)) ?? 0) - (heat.get(cellKey(a)) ?? 0)).slice(0, cap));
     const selfKey = cellKey(toCell(view.self));
     const scored = placements.map((p) => {
-      let score = p.cells.reduce((a, c) => a + (heat.get(cellKey(c)) ?? 0), 0);
-      if (p.cells.some((c) => cellKey(c) === selfKey)) score *= 0.85;
-      return { p, score };
+      const cells = capped(p.cells);
+      let score = cells.reduce((a, c) => a + (heat.get(cellKey(c)) ?? 0), 0);
+      if (cells.some((c) => cellKey(c) === selfKey)) score *= 0.85;
+      return { p: { ...p, cells }, score };
     });
     scored.sort((a, b) => b.score - a.score);
     const pool = difficulty === 'hard' ? 1 : difficulty === 'normal' ? Math.min(4, scored.length) : Math.max(1, Math.ceil(scored.length * 0.5));
     const pick = scored[this.rng(pool)].p;
-    return { anchor: pick.anchor, rotation: pick.rotation };
+    return { anchor: pick.anchor, rotation: pick.rotation, cells: pick.cells };
   }
 
   brain(view: BotView, avoid: readonly Cell[], moveSeconds: number, profile: BotProfile, difficulty: BotDifficulty): BotBrain {

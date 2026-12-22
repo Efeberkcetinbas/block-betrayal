@@ -47,11 +47,17 @@ import { MapManager, type Board } from './MapManager';
 import { RoleManager } from './RoleManager';
 import { RoundManager } from './RoundManager';
 import { placeableType } from '../attacks';
-import { Brawl, SHOWDOWN } from '../showdown';
+import { Brawl, SHOWDOWN, brawlDurationMs } from '../showdown';
 import { reachableArea, supportingCell } from '../movement';
 import { exteriorCells } from '../movement';
 import { computeMoments, pickEffect, type DestructionEffectId } from '../presentation';
 import { StateSerializer } from './StateSerializer';
+import { MODES, TOURNAMENT_MODES, TEAM_IDS, chaosDestroyers, modeOf, type ModeDef, type ModeId, type TeamId } from '../modes';
+import { POWERS, POWER_IDS, MOVEMENT_POWERS, type PowerId } from '../powers';
+import { edgeFallingFor, modifierMove, pickModifier, type ModifierId } from '../modifiers';
+import { addMatch, rankStandings, tournamentSchedule, type TournamentScore, type TournamentState } from '../tournament';
+import { attackSize } from '../attacks';
+import { walkableCells } from '../rules';
 
 export interface Member {
   id: string;
@@ -69,6 +75,15 @@ export interface Member {
   joinOrder: number;
   /** Validated cosmetic ids (presentation only). */
   look: string[] | null;
+  /** Team Betrayal: Red / Blue (public). */
+  team?: TeamId | null;
+  /** Infection: infected (public) — how and when they joined the infected. */
+  infected?: boolean;
+  infectedHow?: 'start' | 'attack' | 'environment' | 'self';
+  /** Infection: respawned at the start of this round (not an attacker this round). */
+  respawnedRound?: number;
+  /** Power-Up: held power (server only; only its owner is told). `temporary` = POWER ROUND gift, gone at the end of the round. */
+  power?: { id: PowerId; temporary: boolean } | null;
 }
 
 export interface EngineOutput {
@@ -100,7 +115,31 @@ export const DEFAULT_SETTINGS: RoomSettings = {
   targetLock: false,
   botDifficulty: 'normal',
   edgeFalling: true,
+  mode: 'classic',
+  teamSize: 2,
+  series: 1,
+  boutSeconds: GameBalanceConfig.modes.brawlRoyale.defaultBoutSeconds,
+  infectionRounds: GameBalanceConfig.modes.infection.defaultRounds,
+  madnessEdge: false,
+  tournamentLength: 3,
+  tournamentModes: ['classic', 'chaos', 'speed', 'powerup', 'madness'],
 };
+
+/** Settings of a new room (unknown / unfinished modes are refused by `validateNewRoom`). */
+export function roomSettingsFor(patch: Partial<RoomSettings> | undefined): RoomSettings {
+  const s = { ...DEFAULT_SETTINGS, ...patch } as RoomSettings;
+  const mode = modeOf(s.mode);
+  if (mode.teams) s.maxPlayers = 2 * Math.max(2, Math.min(5, s.teamSize));
+  else s.maxPlayers = Math.max(Math.min(s.maxPlayers, mode.maxPlayers), MIN_PLAYERS);
+  return s;
+}
+
+/** Server check for createRoom: the mode must exist and be playable in this build. */
+export function validateNewRoom(patch: Partial<RoomSettings> | undefined): ErrorCode | null {
+  if (patch?.mode !== undefined && !(modeOf(patch.mode).id === patch.mode && MODES[patch.mode].ready)) return 'MODE_UNAVAILABLE';
+  if (patch?.tournamentModes?.some((m) => !MODES[m]?.ready || !TOURNAMENT_MODES.includes(m))) return 'MODE_UNAVAILABLE';
+  return null;
+}
 
 const emptyStats = (): PlayerStats => ({ roundsSurvived: 0, timesDestroyer: 0, eliminationsCaused: 0, blocksDestroyed: 0, selfHits: 0, fellOffEdge: 0, closeCalls: 0 });
 
@@ -166,6 +205,26 @@ export class GameEngine {
 
   /** Effects used this match (rotation). Presentation only. */
   effectHistory: DestructionEffectId[] = [];
+
+  // ───────────── P15 Game Modes (all server-side; the client only ever reads the public result) ─────────────
+  /** Mode of the running match (inside a tournament: the current match's mode). */
+  matchMode: ModeId = 'classic';
+  /** Brawl Royale series (bouts of the current match). */
+  series: { needed: number; of: number; bout: number; wins: Map<string, number>; bouts: { winnerId: string | null; reason: import('../types').BrawlEndReason }[] } | null = null;
+  /** Tournament of this room (kept between its matches; cleared back in the lobby). */
+  tour: (Omit<TournamentState, 'standings'> & { scores: Map<string, TournamentScore> }) | null = null;
+  /** Random Madness: rule of the previous round (never twice in a row). */
+  private lastModifier: ModifierId | null = null;
+  /** Infection: every conversion of the match. */
+  private converts: { id: string; round: number; how: 'start' | 'attack' | 'environment' | 'self' }[] = [];
+  /** Power-Up: blocks destroyed by ATTACKS (the only ones a Repair Token can rebuild). */
+  private attackHoles = new Set<string>();
+  /** Kill attribution of the current round's attack victims (victim → killer, null = nobody reliably). */
+  private roundKillers = new Map<string, string | null>();
+
+  get rules(): ModeDef {
+    return MODES[this.matchMode] ?? MODES.classic;
+  }
   /**
    * Separate generator for presentation choices so picking an effect never shifts the game RNG
    * stream (bots, roles, spawns stay exactly as before).
@@ -178,7 +237,8 @@ export class GameEngine {
 
   constructor(opts: EngineOptions) {
     this.code = opts.code;
-    this.settings = { ...DEFAULT_SETTINGS, ...opts.settings };
+    this.settings = roomSettingsFor(opts.settings);
+    this.matchMode = this.settings.mode === 'tournament' ? 'classic' : this.settings.mode;
     this.scheduler = opts.scheduler;
     this.rng = opts.rng;
     this.output = opts.output;
@@ -217,6 +277,7 @@ export class GameEngine {
       joinOrder: this.joinCounter++,
       look: isBot ? loadoutIds(randomLoadout(this.fxRng)) : null,
     };
+    if (modeOf(this.settings.mode).teams && inLobby) member.team = this.smallerTeam();
     this.members.set(id, member);
     if (!this.hostId && !isBot) this.hostId = id;
     if (inLobby) this.board = this.previewBoard();
@@ -244,7 +305,7 @@ export class GameEngine {
       }
     }
     // If too few living players remain before the round is resolved, end immediately.
-    if (['COUNTDOWN', 'ROLE_ASSIGNMENT', 'MOVEMENT'].includes(this.phase) && this.aliveIds().length <= 1) {
+    if (['COUNTDOWN', 'ROLE_ASSIGNMENT', 'MOVEMENT'].includes(this.phase) && this.matchOver()) {
       this.endMatch();
       return;
     }
@@ -282,9 +343,94 @@ export class GameEngine {
     if (byId !== this.hostId) return 'NOT_HOST';
     if (this.phase !== 'LOBBY') return 'WRONG_PHASE';
     const next = { ...this.settings, ...patch } as RoomSettings;
+    // P15: the mode must be playable and fit everyone already in the room; mode-only values are re-derived.
+    const mode = modeOf(next.mode);
+    if (!mode.ready || mode.id !== next.mode) return 'MODE_UNAVAILABLE';
+    if (patch.tournamentModes?.some((m) => !MODES[m]?.ready || !TOURNAMENT_MODES.includes(m))) return 'MODE_UNAVAILABLE';
+    if (this.members.size > mode.maxPlayers) return 'MODE_PLAYERS';
+    const modeChanged = next.mode !== this.settings.mode;
+    if (mode.teams) {
+      if (modeChanged && patch.teamSize === undefined) next.teamSize = Math.max(2, Math.min(5, Math.ceil(this.members.size / 2)));
+      if (2 * next.teamSize < this.members.size) return 'MODE_PLAYERS';
+      next.maxPlayers = 2 * next.teamSize;
+    } else if (next.maxPlayers > mode.maxPlayers) next.maxPlayers = mode.maxPlayers;
     if (next.maxPlayers < this.members.size) next.maxPlayers = Math.max(this.members.size, MIN_PLAYERS);
     this.settings = next;
+    this.matchMode = next.mode === 'tournament' ? 'classic' : next.mode;
+    if (modeChanged || patch.teamSize !== undefined) this.assignTeams(false);
     this.board = this.previewBoard();
+    this.broadcast();
+    return null;
+  }
+
+  // ───────────────────────────── teams (Team Betrayal) ─────────────────────────────
+
+  private teamCount(t: TeamId) {
+    return [...this.members.values()].filter((m) => m.team === t).length;
+  }
+
+  private smallerTeam(): TeamId {
+    return this.teamCount('blue') < this.teamCount('red') ? 'blue' : 'red';
+  }
+
+  /**
+   * Gives every member a team (team modes) or clears teams (other modes). `random` = shuffle everyone
+   * (server RNG); otherwise members keep their team unless it is over the size, then bots move first.
+   */
+  private assignTeams(random: boolean) {
+    const all = [...this.members.values()].sort((a, b) => a.joinOrder - b.joinOrder);
+    if (!modeOf(this.settings.mode).teams) {
+      for (const m of all) delete m.team;
+      return;
+    }
+    const size = this.settings.teamSize;
+    if (random) {
+      const order = [...all];
+      for (let i = order.length - 1; i > 0; i--) {
+        const j = this.rng(i + 1);
+        [order[i], order[j]] = [order[j], order[i]];
+      }
+      order.forEach((m, i) => (m.team = TEAM_IDS[i % 2]));
+      return;
+    }
+    for (const m of all) if (m.team !== 'red' && m.team !== 'blue') m.team = null;
+    // Too many on one side (team size lowered): move the latest bots first, then the latest humans.
+    for (const t of TEAM_IDS) {
+      const list = all.filter((m) => m.team === t).sort((a, b) => Number(b.isBot) - Number(a.isBot) || b.joinOrder - a.joinOrder);
+      while (list.length > size) list.shift()!.team = null;
+    }
+    // Then balance: everyone without a team (and extras) go to the smaller side.
+    for (const m of all) if (!m.team) m.team = this.smallerTeam();
+    for (;;) {
+      const r = all.filter((m) => m.team === 'red');
+      const b = all.filter((m) => m.team === 'blue');
+      const [big, small] = r.length > b.length + 1 ? [r, 'blue' as TeamId] : b.length > r.length + 1 ? [b, 'red' as TeamId] : [null, null];
+      if (!big || !small) break;
+      const mover = [...big].sort((x, y) => Number(y.isBot) - Number(x.isBot) || y.joinOrder - x.joinOrder)[0];
+      mover.team = small;
+    }
+  }
+
+  /** A player picks their own team (lobby; not over the team size). */
+  setTeam(id: string, team: TeamId): ErrorCode | null {
+    const m = this.members.get(id);
+    if (!m) return 'NOT_IN_ROOM';
+    if (this.phase !== 'LOBBY') return 'WRONG_PHASE';
+    if (!modeOf(this.settings.mode).teams) return 'WRONG_PHASE';
+    if (m.team === team) return null;
+    if (this.teamCount(team) >= this.settings.teamSize) return 'TEAM_FULL';
+    m.team = team;
+    m.lobbyReady = m.isBot;
+    this.broadcast();
+    return null;
+  }
+
+  /** Host: balance the teams, or shuffle everyone (Random Teams). */
+  autoTeams(byId: string, random: boolean): ErrorCode | null {
+    if (byId !== this.hostId) return 'NOT_HOST';
+    if (this.phase !== 'LOBBY') return 'WRONG_PHASE';
+    if (!modeOf(this.settings.mode).teams) return 'WRONG_PHASE';
+    this.assignTeams(random);
     this.broadcast();
     return null;
   }
@@ -332,8 +478,38 @@ export class GameEngine {
   startMatch(byId: string | null): ErrorCode | null {
     if (byId !== null && byId !== this.hostId) return 'NOT_HOST';
     if (this.phase !== 'LOBBY' && this.phase !== 'GAME_OVER') return 'WRONG_PHASE';
-    const participants = [...this.members.values()];
+    // P15: the room mode decides the match mode (a tournament plays its scheduled modes in turn).
+    const roomMode = modeOf(this.settings.mode);
+    if (!roomMode.ready) return 'MODE_UNAVAILABLE';
+    let participants = [...this.members.values()];
+    let nextMode: ModeId = roomMode.id;
+    let tourNext: (typeof this.tour & object) | null = null;
+    if (roomMode.id === 'tournament') {
+      const running = this.tour && !this.tour.done ? this.tour : null;
+      if (running) {
+        participants = participants.filter((m) => running.roster.includes(m.id));
+        nextMode = running.schedule[running.index + 1] ?? 'classic';
+        tourNext = running;
+      } else {
+        if (participants.length < roomMode.minPlayers) return 'NOT_ENOUGH_PLAYERS';
+        nextMode = 'classic';
+      }
+    }
     if (participants.length < MIN_PLAYERS) return 'NOT_ENOUGH_PLAYERS';
+    if (roomMode.id !== 'tournament' && participants.length < roomMode.minPlayers) return 'NOT_ENOUGH_PLAYERS';
+    if (roomMode.id !== 'tournament' && participants.length > roomMode.maxPlayers) return 'MODE_PLAYERS';
+    if (roomMode.teams) {
+      const red = participants.filter((m) => m.team === 'red').length;
+      const blue = participants.filter((m) => m.team === 'blue').length;
+      if (red !== blue || red < 2 || red + blue !== participants.length) return 'TEAMS_UNEVEN';
+    }
+    if (roomMode.id === 'tournament') {
+      if (tourNext) tourNext.index++;
+      else this.startTournament(participants);
+      nextMode = this.tour!.schedule[this.tour!.index];
+      this.tour!.nextAt = null;
+    }
+    this.matchMode = nextMode;
 
     this.matchId++;
     this.round = 0;
@@ -374,14 +550,109 @@ export class GameEngine {
       m.lobbyReady = m.isBot;
       m.position = [spawns[i][0], spawns[i][1]];
     });
-    this.matchStartedAt = this.scheduler.now() + this.timings.countdown;
-    this.setPhase('COUNTDOWN', this.timings.countdown);
+    for (const m of this.members.values()) if (!participants.includes(m)) m.inMatch = false;
+    this.setupModeMatch(participants);
+    if (this.rules.brawls === 'only') return this.startBrawlRoyale(participants);
+    this.matchStartedAt = this.scheduler.now() + this.ms('countdown');
+    this.setPhase('COUNTDOWN', this.ms('countdown'));
     return null;
+  }
+
+  /** Mode-specific state of a new match (nothing for Classic — no extra RNG draws, no new fields). */
+  private setupModeMatch(participants: Member[]) {
+    const r = this.rules;
+    this.series = null;
+    this.converts = [];
+    this.attackHoles.clear();
+    this.roundKillers.clear();
+    this.lastModifier = null;
+    for (const m of participants) {
+      delete m.infected;
+      delete m.infectedHow;
+      delete m.respawnedRound;
+      m.power = null;
+    }
+    if (r.destroyers === 'infection') {
+      const zero = participants[this.rng(participants.length)];
+      for (const m of participants) m.infected = m === zero;
+      zero.infectedHow = 'start';
+      this.converts.push({ id: zero.id, round: 0, how: 'start' });
+    }
+    if (r.powers) for (const m of participants) m.power = { id: POWER_IDS[this.rng(POWER_IDS.length)], temporary: false };
+    if (r.teams || r.destroyers !== 'single' || r.powers) for (const m of participants) Object.assign(this.stats.get(m.id)!, this.modeStatFields());
+  }
+
+  /** Extra per-player stats of a mode (absent in Classic, so its results stay byte-identical). */
+  private modeStatFields(): Partial<PlayerStats> {
+    const r = this.rules;
+    return {
+      ...(r.teams ? { teamKills: 0 } : {}),
+      ...(r.powers || r.modifiers ? { powersUsed: 0 } : {}),
+      ...(r.destroyers === 'infection' ? { infections: 0, respawns: 0 } : {}),
+    };
+  }
+
+  /** Phase length for the running mode (Speed: never longer than its own table). */
+  private ms(key: 'countdown' | 'roleAssignment' | 'freeze' | 'reveal' | 'danger' | 'collapse' | 'roundResult'): number {
+    const base = this.timings[key];
+    if (this.matchMode !== 'speed') return base;
+    const sp = GameBalanceConfig.modes.speed.phases;
+    const map = { countdown: sp.countdownMs, roleAssignment: sp.observeMs, freeze: sp.freezeMs, reveal: sp.revealMs, danger: sp.dangerMs, collapse: sp.collapseMs, roundResult: sp.roundResultMs };
+    return Math.min(base, map[key]);
+  }
+
+  // ───────────────────────────── Tournament ─────────────────────────────
+
+  private startTournament(roster: Member[]) {
+    const eligible = this.settings.tournamentModes.filter((m) => TOURNAMENT_MODES.includes(m) && MODES[m].ready && MODES[m].minPlayers <= roster.length && MODES[m].maxPlayers >= roster.length);
+    const schedule = tournamentSchedule(this.settings.tournamentLength, eligible.length ? eligible : ['classic'], this.rng);
+    const scores = new Map<string, TournamentScore>();
+    for (const m of roster) scores.set(m.id, { playerId: m.id, name: m.name, color: m.color, points: 0, places: [], matches: 0, left: false });
+    this.tour = { schedule, index: 0, roster: roster.map((m) => m.id), scores, nextAt: null, done: false, key: `${this.code}-T-${this.matchId + 1}-${this.fxRng(1e9).toString(36)}` };
+  }
+
+  tournamentState(): TournamentState | null {
+    const t = this.tour;
+    if (!t) return null;
+    for (const s of t.scores.values()) s.left = !this.members.has(s.playerId);
+    return { schedule: [...t.schedule], index: t.index, roster: [...t.roster], standings: rankStandings(t.scores.values()), nextAt: t.nextAt, done: t.done, key: t.key };
+  }
+
+  // ───────────────────────────── Brawl Royale ─────────────────────────────
+
+  /** Brawl Royale: no secret phase — everyone straight onto one block (an island), bouts until the series ends. */
+  private startBrawlRoyale(participants: Member[]): null {
+    const c = Math.floor(this.board.size / 2);
+    for (let x = 0; x < this.board.size; x++) for (let y = 0; y < this.board.size; y++) if (x !== c || y !== c) this.board.holes.add(`${x},${y}`);
+    const of = this.matchMode === 'brawl_royale' && this.settings.mode !== 'tournament' ? this.settings.series : 1;
+    this.series = { needed: Math.ceil(of / 2), of, bout: 0, wins: new Map(participants.map((m) => [m.id, 0])), bouts: [] };
+    this.matchStartedAt = this.scheduler.now();
+    this.nextBout();
+    return null;
+  }
+
+  private nextBout() {
+    const sr = this.series!;
+    sr.bout++;
+    const c = Math.floor(this.board.size / 2);
+    const ids: string[] = [];
+    for (const m of this.members.values()) {
+      if (!m.inMatch) continue;
+      m.alive = true;
+      m.eliminatedRound = null;
+      m.elimOrder = 0;
+      m.position = [c, c];
+      ids.push(m.id);
+    }
+    this.showdownDone = false;
+    this.beginBrawls([{ cell: [c, c], ids }], true);
   }
 
   playAgain(byId: string): ErrorCode | null {
     if (this.phase !== 'GAME_OVER') return 'WRONG_PHASE';
     if (byId === this.hostId && this.ceremonyRunning()) return 'CEREMONY_RUNNING';
+    // Quick Rematch keeps the mode and its settings. In a tournament it means "next match" (host only); a
+    // finished tournament starts a new one.
     return this.startMatch(byId);
   }
 
@@ -419,6 +690,8 @@ export class GameEngine {
     if (byId !== null && byId !== this.hostId) return 'NOT_HOST';
     if (this.phase !== 'GAME_OVER') return 'WRONG_PHASE';
     if (byId !== null && this.ceremonyRunning()) return 'CEREMONY_RUNNING';
+    // A running tournament goes on by itself; it can't be left for the lobby half-way.
+    if (byId !== null && this.tour && !this.tour.done) return 'TOURNAMENT_RUNNING';
     this.resetToLobby();
     return null;
   }
@@ -447,7 +720,7 @@ export class GameEngine {
   setTarget(id: string, round: number, anchor: Cell | null, rotation: number, cells?: readonly Cell[]): ErrorCode | null {
     const err = this.movementCheck(id, round);
     if (err) return err;
-    if (this.targetLockAt !== null && this.scheduler.now() >= this.targetLockAt && id === this.current!.destroyerId) return 'TARGET_LOCKED';
+    if (this.targetLockAt !== null && this.scheduler.now() >= this.targetLockAt && this.current!.isDestroyer(id)) return 'TARGET_LOCKED';
     const res = this.current!.setTarget(id, anchor, rotation, this.board, cells);
     if (!res) this.sendPrivate(id);
     return res;
@@ -475,12 +748,103 @@ export class GameEngine {
   private exterior: Set<string> = new Set();
 
   moveRules(): MoveRules {
+    const mod = this.current?.modifier ?? null;
+    const base = MOVE_CONFIG.speeds[this.settings.moveSpeed] ?? MOVE_CONFIG.speeds.normal;
+    if (!mod)
+      return {
+        speed: base,
+        sprintEnabled: this.settings.sprint,
+        board: this.board,
+        barrier: this.settings.edgeFalling === false ? this.exterior : null,
+      };
+    // Random Madness: the round's rule (public) — the client builds exactly the same rules for its prediction.
+    const mv = modifierMove(mod);
     return {
-      speed: MOVE_CONFIG.speeds[this.settings.moveSpeed] ?? MOVE_CONFIG.speeds.normal,
+      speed: base * mv.speedMul,
       sprintEnabled: this.settings.sprint,
       board: this.board,
-      barrier: this.settings.edgeFalling === false ? this.exterior : null,
+      barrier: edgeFallingFor(this.settings.edgeFalling !== false, mod) ? null : this.exterior,
+      ...(mv.staminaMax !== undefined ? { staminaMax: mv.staminaMax } : {}),
     };
+  }
+
+  // ───────────────────────────── Power-Up ─────────────────────────────
+
+  /**
+   * Use my power. Movement powers: during MOVEMENT, from input `seq` on (the next input I send). Repair Token:
+   * during the observation phase, on `cell`. Every check is the server's; the use is never broadcast during the
+   * secret movement (my client predicts it, nobody else hears or sees anything).
+   */
+  usePower(id: string, round: number, seq?: number, cell?: Cell): ErrorCode | null {
+    const m = this.members.get(id);
+    if (!m) return 'NOT_IN_ROOM';
+    if (!m.inMatch) return 'NOT_IN_MATCH';
+    if (!m.alive) return 'NOT_ALIVE';
+    if (!m.power) return 'NO_POWER';
+    if (round !== this.round || !this.current) return 'WRONG_ROUND';
+    const def = POWERS[m.power.id];
+    if (def.phase === 'ROLE_ASSIGNMENT') {
+      if (this.phase !== 'ROLE_ASSIGNMENT' || !cell) return 'WRONG_PHASE';
+      const err = this.repair(m, cell);
+      if (err) return err;
+    } else {
+      if (this.phase !== 'MOVEMENT' || seq === undefined) return 'WRONG_PHASE';
+      if (this.phaseEndsAt !== null && this.scheduler.now() > this.phaseEndsAt) return 'WRONG_PHASE';
+      const err = this.current.activatePower(id, m.power.id, seq, GameBalanceConfig.modes.powerup.maxLeadInputs);
+      if (err) return err;
+    }
+    m.power = null;
+    const st = this.stats.get(id);
+    if (st) st.powersUsed = (st.powersUsed ?? 0) + 1;
+    this.sendPrivate(id);
+    return null;
+  }
+
+  /**
+   * Repair Token: a block destroyed by an ATTACK, next to the block I stand on (8 neighbours). Never shrink,
+   * never during sudden death (the shrink ring was already announced), first valid request wins.
+   */
+  private repair(m: Member, cell: Cell): ErrorCode | null {
+    const k = cellKey(cell);
+    if (this.suddenDeathActive || !this.attackHoles.has(k) || !this.board.holes.has(k)) return 'INVALID_TARGET';
+    if (this.current?.shrink.some((c) => cellKey(c) === k)) return 'INVALID_TARGET';
+    const p = m.position;
+    const own = p ? supportingCell(p[0], p[1], this.board) : null;
+    if (!own || Math.max(Math.abs(own[0] - cell[0]), Math.abs(own[1] - cell[1])) !== 1) return 'INVALID_TARGET';
+    this.board.holes.delete(k);
+    this.attackHoles.delete(k);
+    this.broadcast();
+    return null;
+  }
+
+  /** Bots use powers through the same checks (energy when low on stamina, the others at a random moment). */
+  private botPower(id: string, mover: { state: { stamina: number; fallen: boolean }; lastSeq: number }, seq: number, cur: RoundManager) {
+    const m = this.members.get(id);
+    if (!m?.power || POWERS[m.power.id].phase !== 'MOVEMENT' || mover.state.fallen) return;
+    const p = m.power.id;
+    const total = Math.floor((cur.moveSeconds * 1000) / TICK_MS);
+    const want =
+      p === 'energy_boost'
+        ? mover.state.stamina < 0.8 && this.tickCount > 10
+        : p === 'phase_step'
+          ? this.tickCount === Math.floor(total * 0.75)
+          : this.tickCount === Math.floor(total * 0.35);
+    if (want) this.usePower(id, this.round, seq);
+  }
+
+  /** Bot repairs at the start of a round: an attack hole next to it, if any. */
+  private botRepairs() {
+    if (!this.rules.powers) return;
+    for (const id of this.aliveIds()) {
+      const m = this.members.get(id)!;
+      if (!m.isBot || m.power?.id !== 'repair_token' || !m.position) continue;
+      const own = supportingCell(m.position[0], m.position[1], this.board);
+      if (!own) continue;
+      for (const k of [...this.attackHoles].sort()) {
+        const [x, y] = k.split(',').map(Number);
+        if (Math.max(Math.abs(x - own[0]), Math.abs(y - own[1])) === 1 && !this.usePower(id, this.round, undefined, [x, y])) break;
+      }
+    }
   }
 
   dispose() {
@@ -509,6 +873,11 @@ export class GameEngine {
   /** Testing/inspection helper — never serialized to clients. */
   _secretDestroyer(): string | null {
     return this.current?.destroyerId ?? null;
+  }
+
+  /** Testing/inspection helper — never serialized to clients. */
+  _secretDestroyers(): string[] {
+    return this.current ? [...this.current.destroyerIds] : [];
   }
 
   // ───────────────────────────── internals ─────────────────────────────
@@ -558,6 +927,11 @@ export class GameEngine {
       case 'FINAL_RESULT':
         return this.afterBrawls();
       case 'GAME_OVER':
+        // Tournament between matches: the next match; otherwise back to the lobby.
+        if (this.tour && !this.tour.done) {
+          if (!this.startMatch(null)) return;
+          this.tour.done = true; // not enough players left for the next match: the tournament ends here
+        }
         return this.resetToLobby();
     }
   }
@@ -574,58 +948,184 @@ export class GameEngine {
   }
 
   private beginRound() {
-    const alive = this.aliveIds();
-    if (alive.length <= 1) return this.endMatch();
+    if (this.matchOver()) return this.endMatch();
     // Checked before any destroyer pick, attack draw/fallback or sudden-death step.
     if (this.showdownReady()) return this.beginBrawls([this.finalGroup()!], true);
     this.round++;
+    const r = this.rules;
+    // Infection: fallen infected come back before anything of the round is decided (positions are public now).
+    if (r.destroyers === 'infection' && !this.respawnInfected()) return this.endMatch();
+    const alive = this.aliveIds();
     const ctx = this.tempo();
-    if (this.settings.suddenDeath && !this.suddenDeathActive && shouldStartSuddenDeath(ctx)) {
+    const speed = this.matchMode === 'speed' ? GameBalanceConfig.modes.speed : null;
+    if (this.settings.suddenDeath && !this.suddenDeathActive && shouldStartSuddenDeath(ctx, speed?.suddenDeath)) {
       this.suddenDeathActive = true;
       ctx.suddenDeath = true;
     }
+    // Random Madness: one rule for this round, drawn first (it can change everything below).
+    const modifier = r.modifiers
+      ? pickModifier(
+          {
+            alive: alive.length,
+            previous: this.lastModifier,
+            edgeFalling: this.settings.edgeFalling !== false,
+            allowEdgeOverride: this.settings.madnessEdge,
+            canShrink: shrinkRing(this.board, alive.length).length > 0,
+            suddenDeath: this.suddenDeathActive,
+            mixedAttacks: this.settings.attackMode === 'mixed',
+          },
+          this.rng,
+        )
+      : null;
+    this.lastModifier = modifier;
     // Weighted random draw (server only): longer waits weigh more, max two rounds in a row.
-    const destroyerId = this.roles.pickDestroyer(alive, this.round);
-    this.stats.get(destroyerId)!.timesDestroyer++;
+    const destroyers = this.drawDestroyers(alive, modifier);
+    for (const id of destroyers) this.stats.get(id)!.timesDestroyer++;
     const starts = new Map<string, Vec2>();
     for (const id of alive) starts.set(id, this.members.get(id)!.position!);
     if (this.suddenDeathActive) this.suddenDeathRounds++;
     const sd = GameBalanceConfig.suddenDeath;
     const shrinkNow = this.suddenDeathActive && sd.shrinkPlatform && (this.suddenDeathRounds - 1) % sd.shrinkEvery === 0;
-    const shrink = shrinkNow ? shrinkRing(this.board, alive.length) : [];
+    const shrink = shrinkNow || modifier === 'early_shrink' ? shrinkRing(this.board, alive.length) : [];
     // If the drawn shape no longer fits anywhere (every attack destroys exactly its size), the server
     // falls back to the next smaller shape — the public attack type always matches what is playable.
-    const drawn = pickAttackType(this.settings.attackMode, this.suddenDeathActive, this.rng, alive.length);
-    this.current = new RoundManager(
-      this.round,
-      destroyerId,
-      placeableType(drawn, this.board) ?? 'single',
-      computeMoveSeconds(ctx, this.settings.moveSeconds),
-      starts,
-      shrink,
-      this.suddenDeathActive,
-    );
+    const heavy = GameBalanceConfig.modes.madness.heavyStrikeTypes;
+    const drawn = modifier === 'single_strike' ? 'single' : modifier === 'heavy_strike' ? heavy[this.rng(heavy.length)] : pickAttackType(this.settings.attackMode, this.suddenDeathActive, this.rng, alive.length);
+    const type = placeableType(drawn, this.board) ?? 'single';
+    let moveSeconds = computeMoveSeconds(ctx, speed ? 0 : this.settings.moveSeconds, speed?.roundTime);
+    const mad = GameBalanceConfig.modes.madness;
+    if (modifier === 'short_timer') moveSeconds = Math.max(GameBalanceConfig.roundTime.minSeconds, moveSeconds + mad.shortTimerDelta);
+    if (modifier === 'long_timer') moveSeconds = Math.min(mad.longTimerMax, moveSeconds + mad.longTimerDelta);
+    this.current = new RoundManager(this.round, destroyers, type, moveSeconds, starts, shrink, this.suddenDeathActive, {
+      // Several destroyers share one destruction budget (no first-round wipe-outs).
+      ...(destroyers.length > 1 ? { attackCap: this.sharedAttackCap(destroyers.length, type) } : {}),
+      modifier,
+      ...(modifierMove(modifier).staminaMax !== undefined ? { staminaMax: modifierMove(modifier).staminaMax } : {}),
+    });
     this.targetLockAt = null;
+    this.grantPowers(modifier);
     // Observation: everyone sees everyone's start position (and the announced shrink).
-    this.setPhase('ROLE_ASSIGNMENT', this.timings.roleAssignment);
+    this.setPhase('ROLE_ASSIGNMENT', this.ms('roleAssignment'));
+    this.botRepairs();
+  }
+
+  /**
+   * The secret destroyers of a round. Classic (and every single-destroyer round) uses exactly the original
+   * weighted draw; the other policies draw one per pool, never the same player twice.
+   */
+  private drawDestroyers(alive: string[], modifier: ModifierId | null): string[] {
+    const r = this.rules;
+    const single = () => [this.roles.pickDestroyer(alive, this.round)];
+    switch (r.destroyers) {
+      case 'chaos': {
+        const n = Math.min(chaosDestroyers(alive.length), alive.length);
+        return n <= 1 ? single() : this.roles.pickMany(Array.from({ length: n }, () => alive), alive, this.round);
+      }
+      case 'teams': {
+        const red = alive.filter((id) => this.members.get(id)?.team === 'red');
+        const blue = alive.filter((id) => this.members.get(id)?.team === 'blue');
+        const min = GameBalanceConfig.modes.team.perTeamDestroyersMinAlive;
+        // Both teams big enough: one hidden destroyer each; otherwise one fair destroyer for everyone.
+        return red.length >= min && blue.length >= min ? this.roles.pickMany([red, blue], alive, this.round) : single();
+      }
+      case 'infection': {
+        const infected = alive.filter((id) => this.members.get(id)?.infected);
+        const rested = infected.filter((id) => this.members.get(id)?.respawnedRound !== this.round);
+        const pool = rested.length ? rested : infected;
+        const n = Math.min(GameBalanceConfig.modes.infection.maxAttackers, pool.length);
+        return this.roles.pickMany(Array.from({ length: n }, () => pool), infected, this.round);
+      }
+      default:
+        return modifier === 'double_destroyer' ? this.roles.pickMany([alive, alive], alive, this.round) : single();
+    }
+  }
+
+  /** Per-destroyer block cap when several destroyers attack in one round (central budget). */
+  private sharedAttackCap(n: number, type: import('../attacks').AttackType): number {
+    const budget = Math.max(n, Math.floor(walkableCells(this.board).length * GameBalanceConfig.modes.chaos.maxBlocksShare));
+    return Math.max(1, Math.min(attackSize(type), Math.floor(budget / n)));
+  }
+
+  /** Infection: every infected player who fell comes back on a free standing block. False = no block left. */
+  private respawnInfected(): boolean {
+    const dead = [...this.members.values()].filter((m) => m.inMatch && m.infected && !m.alive).sort((a, b) => a.joinOrder - b.joinOrder);
+    if (!dead.length) return true;
+    const cells = walkableCells(this.board);
+    if (!cells.length) return false;
+    for (const m of dead) {
+      const others = this.aliveIds().map((id) => this.members.get(id)!.position!).filter(Boolean);
+      // Farthest free block from everyone alive (fair, and nobody lands on someone); server draw among the best.
+      const score = (c: readonly [number, number]) => (others.length ? Math.min(...others.map((p) => Math.hypot(p[0] - c[0], p[1] - c[1]))) : 99);
+      const best = Math.max(...cells.map(score));
+      const top = cells.filter((c) => score(c) >= best - 1e-6);
+      const c = top[this.rng(top.length)];
+      m.alive = true;
+      m.eliminatedRound = null;
+      m.position = [c[0], c[1]];
+      m.respawnedRound = this.round;
+      const st = this.stats.get(m.id);
+      if (st) st.respawns = (st.respawns ?? 0) + 1;
+    }
+    return true;
+  }
+
+  /** Power-Up: new powers every N rounds (same chance for everyone alive); POWER ROUND: a one-round gift. */
+  private grantPowers(modifier: ModifierId | null) {
+    const r = this.rules;
+    const every = GameBalanceConfig.modes.powerup.grantEveryRounds;
+    const regular = r.powers && this.round > 1 && (this.round - 1) % every === 0;
+    if (!regular && modifier !== 'power_round') return;
+    for (const id of this.aliveIds()) {
+      const m = this.members.get(id)!;
+      if (m.power) continue;
+      if (regular) m.power = { id: POWER_IDS[this.rng(POWER_IDS.length)], temporary: false };
+      else m.power = { id: MOVEMENT_POWERS[this.rng(MOVEMENT_POWERS.length)], temporary: true };
+    }
+  }
+
+  /** True when the running mode's win condition is met (Classic: one or nobody left). */
+  matchOver(): boolean {
+    const r = this.rules;
+    const alive = this.aliveIds();
+    if (r.teams) {
+      const teams = new Set(alive.map((id) => this.members.get(id)?.team));
+      return teams.size <= 1;
+    }
+    if (r.destroyers === 'infection') {
+      const inMatch = [...this.members.values()].filter((m) => m.inMatch);
+      const survivors = inMatch.filter((m) => !m.infected);
+      const infected = inMatch.filter((m) => m.infected);
+      return survivors.length === 0 || infected.length === 0;
+    }
+    return alive.length <= 1;
   }
 
   private beginMovement() {
     const cur = this.current!;
     this.tickCount = 0;
     this.brains.clear();
-    // Bots decide from the public state only (start positions everyone has just seen).
+    // Bots decide from the public state only (start positions everyone has just seen). Several destroyers
+    // decide independently — no bot knows who else attacks.
     const pub = this.publicState();
+    const r = this.rules;
     for (const id of this.aliveIds()) {
       if (!this.members.get(id)!.isBot) continue;
-      const isDestroyer = id === cur.destroyerId;
+      const isDestroyer = cur.isDestroyer(id);
       const view = botViewFromPublic(pub, id, isDestroyer ? 'destroyer' : 'runner', this.observedMoves);
       if (!view) continue;
       if (isDestroyer) {
-        const pick = this.bots.pickTarget(view, cur.attackType, this.settings.botDifficulty);
-        if (pick) cur.setTarget(id, pick.anchor, pick.rotation, this.board);
+        const me = this.members.get(id)!;
+        // Team / Infection bots aim at the other side (public teams), never at secret information.
+        const weightOf = r.teams
+          ? (o: string) => (this.members.get(o)?.team === me.team ? -0.9 : 1)
+          : r.destroyers === 'infection'
+            ? (o: string) => (this.members.get(o)?.infected ? 0 : 1)
+            : undefined;
+        const pick = this.bots.pickTarget(view, cur.attackType, this.settings.botDifficulty, { cap: cur.attackCap, weightOf });
+        if (pick) cur.setTarget(id, pick.anchor, pick.rotation, this.board, cur.attackCap < attackSize(cur.attackType) ? pick.cells : undefined);
       }
-      const avoid = [...cur.shrink, ...(isDestroyer && cur.target ? cur.target.cells : [])];
+      const own = cur.targets.get(id);
+      const avoid = [...cur.shrink, ...(isDestroyer && own ? own.cells : [])];
       this.brains.set(id, this.bots.brain(view, avoid, cur.moveSeconds, this.profiles.get(id) ?? 'survivor', this.settings.botDifficulty));
     }
     cur.startMovement(this.scheduler.now());
@@ -651,7 +1151,9 @@ export class GameEngine {
     for (const [id, brain] of this.brains) {
       const mover = cur.movers.get(id);
       if (!mover || mover.state.fallen) continue;
-      cur.applyInputs(id, [brain.next(mover.state, this.tickCount)], rules, now);
+      const input = brain.next(mover.state, this.tickCount);
+      this.botPower(id, mover, input.s, cur);
+      cur.applyInputs(id, [input], rules, now);
     }
     cur.recordTrail(now);
     for (const [id, mover] of cur.movers) {
@@ -698,16 +1200,29 @@ export class GameEngine {
       this.targetLockAt = null;
       return this.beginBrawls([this.finalGroup()!], true);
     }
-    const destroyer = this.members.get(cur.destroyerId);
-    outcome.destruction.kills = this.attackKills(outcome.destruction, outcome.finals, cur.destroyerId, cur.round);
-    this.destroyerHistory.push({
-      round: cur.round,
-      playerId: cur.destroyerId,
-      name: destroyer?.name ?? '—',
-      attackType: cur.attackType,
-      targets: outcome.destruction.targets,
-      autoTarget: outcome.autoTarget,
-    });
+    if (outcome.attacks.length > 1) {
+      outcome.destruction.kills = this.multiAttackKills(outcome.destruction, outcome.finals, outcome.attacks, cur.round);
+      // The separate target areas (for the reveal), in a random order: never whose attack it is.
+      const groups = outcome.attacks.map((a) => a.cells.map((c) => [c[0], c[1]] as const)).filter((g) => g.length);
+      for (let i = groups.length - 1; i > 0; i--) {
+        const j = this.fxRng(i + 1);
+        [groups[i], groups[j]] = [groups[j], groups[i]];
+      }
+      outcome.destruction.groups = groups;
+      for (const a of outcome.attacks)
+        this.destroyerHistory.push({ round: cur.round, playerId: a.by, name: this.members.get(a.by)?.name ?? '—', attackType: cur.attackType, targets: a.cells, autoTarget: a.auto, destroyers: outcome.attacks.length });
+    } else {
+      const destroyer = this.members.get(cur.destroyerId);
+      outcome.destruction.kills = this.attackKills(outcome.destruction, outcome.finals, cur.destroyerId, cur.round);
+      this.destroyerHistory.push({
+        round: cur.round,
+        playerId: cur.destroyerId,
+        name: destroyer?.name ?? '—',
+        attackType: cur.attackType,
+        targets: outcome.destruction.targets,
+        autoTarget: outcome.autoTarget,
+      });
+    }
     this.brains.clear();
     this.targetLockAt = null;
     // Presentation: every client renders the same effect (published from REVEAL).
@@ -737,6 +1252,38 @@ export class GameEngine {
     }));
   }
 
+  /**
+   * P15 attribution with several attacks in one round (Chaos, Team Betrayal, Infection, Double Destroyer). A victim
+   * of the attacks (would still stand with only the announced shrink) belongs to the ONE destroyer whose attack was
+   * necessary: without that attack — every other attack still landing — they would still stand. If no single
+   * attack was necessary (overlapping attacks, either alone would have done it) or several were (standing between
+   * two attacks), nobody can be credited fairly: standard fall, no killer, no reward. A destroyer caught by their own
+   * attack turns all of that attack's victims into the standard fall (as in Classic), so nobody is exposed.
+   */
+  private multiAttackKills(d: DestructionData, finals: Record<string, Vec2>, attacks: { by: string; cells: Cell[] }[], round: number): KillEvent[] {
+    const base = [...this.board.holes, ...d.shrink.map(cellKey)];
+    const shrinkOnly = { size: this.board.size, holes: new Set(base) };
+    const byAttack = new Set(d.eliminated.filter((id) => finals[id] && isSupported(finals[id][0], finals[id][1], shrinkOnly)));
+    const killerOf = (id: string): string | null => {
+      if (!byAttack.has(id)) return null;
+      const p = finals[id];
+      const necessary = attacks.filter((a) => {
+        const without = new Set(base);
+        for (const o of attacks) if (o !== a) for (const c of o.cells) without.add(cellKey(c));
+        return isSupported(p[0], p[1], { size: this.board.size, holes: without });
+      });
+      return necessary.length === 1 ? necessary[0].by : null;
+    };
+    this.roundKillers.clear();
+    for (const id of d.eliminated) this.roundKillers.set(id, killerOf(id));
+    const selfHit = new Set(attacks.map((a) => a.by).filter((by) => this.roundKillers.get(by) === by));
+    return d.eliminated.map((id) => {
+      const k = this.roundKillers.get(id) ?? null;
+      const fx = byAttack.has(id) && k && !selfHit.has(k) ? killFxOfLook(this.members.get(k)?.look) : DEFAULT_KILL_FX;
+      return { victimId: id, reason: byAttack.has(id) ? ('attack' as const) : ('shrink' as const), fx, seed: fxSeed(`${this.matchId}:${round}:${id}:${this.fxRng(1e9)}`) };
+    });
+  }
+
   /** Everyone becomes visible at their true final position. */
   private beginReveal() {
     const cur = this.current!;
@@ -757,6 +1304,8 @@ export class GameEngine {
   private beginCollapse() {
     const d = this.current!.outcome!.destruction;
     for (const t of [...d.targets, ...d.shrink]) this.board.holes.add(`${t[0]},${t[1]}`);
+    if (this.rules.powers) for (const t of d.targets) this.attackHoles.add(`${t[0]},${t[1]}`);
+    for (const t of d.shrink) this.attackHoles.delete(`${t[0]},${t[1]}`);
     const breakAt = this.scheduler.now() + COLLAPSE_BREAK_MS;
     for (const k of d.kills ?? []) k.at = breakAt;
     this.setPhase('COLLAPSE', this.timings.collapse);
@@ -778,21 +1327,66 @@ export class GameEngine {
       if (st) st.fellOffEdge++;
       this.killLog.push({ round: cur.round, victimId: id, killerId: null, reason: 'edge', fx: DEFAULT_KILL_FX });
     }
+    const r = this.rules;
+    const multi = (cur.outcome!.attacks?.length ?? 1) > 1;
+    const plain = !multi && !r.teams && r.destroyers !== 'infection';
+    const credited = new Map<string, string[]>();
     for (const k of destruction.kills ?? []) {
       // The destroyer is the killer of every attack victim except themselves (even when a self-hit turned the effect into the standard fall).
-      const killer = k.reason === 'attack' && k.victimId !== cur.destroyerId ? cur.destroyerId : null;
-      this.killLog.push({ round: cur.round, victimId: k.victimId, killerId: killer, reason: k.reason, fx: k.fx });
+      let killer = k.reason === 'attack' && k.victimId !== cur.destroyerId ? cur.destroyerId : null;
+      if (multi) {
+        const by = this.roundKillers.get(k.victimId) ?? null;
+        killer = k.reason === 'attack' && by && by !== k.victimId ? by : null;
+      }
+      const friendly = !!killer && r.teams && this.members.get(killer)?.team === this.members.get(k.victimId)?.team;
+      this.killLog.push({ round: cur.round, victimId: k.victimId, killerId: killer, reason: k.reason, fx: k.fx, ...(friendly ? { friendly: true as const } : {}) });
+      if (killer && !friendly) credited.set(killer, [...(credited.get(killer) ?? []), k.victimId]);
+      if (killer && friendly) {
+        const st = this.stats.get(killer);
+        if (st) st.teamKills = (st.teamKills ?? 0) + 1;
+      }
     }
-    const ds = this.stats.get(cur.destroyerId);
-    if (ds) {
-      ds.blocksDestroyed += destruction.targets.length;
-      const victims = destruction.eliminated.filter((id) => id !== cur.destroyerId);
-      ds.eliminationsCaused += victims.length;
-      // Public only at GAME_OVER (with the rest of the destroyer history): who this attack eliminated.
-      const h = this.destroyerHistory.find((x) => x.round === cur.round && x.playerId === cur.destroyerId);
-      if (h) h.eliminated = victims;
-      if (destruction.eliminated.includes(cur.destroyerId)) ds.selfHits++;
+    if (plain) {
+      const ds = this.stats.get(cur.destroyerId);
+      if (ds) {
+        ds.blocksDestroyed += destruction.targets.length;
+        const victims = destruction.eliminated.filter((id) => id !== cur.destroyerId);
+        ds.eliminationsCaused += victims.length;
+        // Public only at GAME_OVER (with the rest of the destroyer history): who this attack eliminated.
+        const h = this.destroyerHistory.find((x) => x.round === cur.round && x.playerId === cur.destroyerId);
+        if (h) h.eliminated = victims;
+        if (destruction.eliminated.includes(cur.destroyerId)) ds.selfHits++;
+      }
+    } else {
+      // Several attacks / teams / infection: only fairly attributed, non-friendly eliminations count.
+      for (const a of cur.outcome!.attacks) {
+        const ds = this.stats.get(a.by);
+        if (!ds) continue;
+        ds.blocksDestroyed += a.cells.length;
+        const victims = credited.get(a.by) ?? [];
+        ds.eliminationsCaused += victims.length;
+        const h = this.destroyerHistory.find((x) => x.round === cur.round && x.playerId === a.by);
+        if (h) h.eliminated = victims;
+        const self = multi ? this.roundKillers.get(a.by) === a.by : destruction.eliminated.includes(a.by);
+        if (self) ds.selfHits++;
+        if (r.destroyers === 'infection') ds.infections = (ds.infections ?? 0) + victims.filter((v) => !this.members.get(v)?.infected).length;
+      }
     }
+    // Infection: every survivor who fell joins the infected (attack = turned, edge = fell themselves).
+    if (r.destroyers === 'infection') {
+      const kills = new Map((destruction.kills ?? []).map((k) => [k.victimId, k]));
+      for (const id of fallen) {
+        const m = this.members.get(id);
+        if (!m || m.infected) continue;
+        const k = kills.get(id);
+        const how = k?.reason === 'attack' ? 'attack' : k?.reason === 'shrink' ? 'environment' : 'self';
+        m.infected = true;
+        m.infectedHow = how;
+        this.converts.push({ id, round: cur.round, how });
+      }
+    }
+    // POWER ROUND gifts last one round only.
+    for (const m of this.members.values()) if (m.power?.temporary) m.power = null;
     for (const id of this.aliveIds()) {
       const st = this.stats.get(id);
       if (st) st.roundsSurvived++;
@@ -832,11 +1426,12 @@ export class GameEngine {
   }
 
   private nextRoundOrEnd() {
-    if (this.aliveIds().length <= 1) return this.endMatch();
+    if (this.matchOver()) return this.endMatch();
     // Everyone alive stranded on one block → the FINAL brawl (it replaces the hard-limit draw too).
     const fin = this.finalGroup();
     if (fin) return this.beginBrawls([fin], true);
-    if (isMatchOverByLimit(this.round, this.matchSeconds())) return this.endMatch();
+    if (isMatchOverByLimit(this.round, this.matchSeconds(), this.matchMode === 'speed' ? GameBalanceConfig.modes.speed.match : undefined)) return this.endMatch();
+    if (this.rules.destroyers === 'infection' && this.round >= this.settings.infectionRounds) return this.endMatch();
     // Local brawls: evaluated only here — after the round's result is final and before a new destroyer
     // is drawn — so gathering on one block can never cancel an attack or buy immunity.
     const locals = this.strandedGroups();
@@ -861,14 +1456,18 @@ export class GameEngine {
       if (!by.has(k)) by.set(k, { cell: c, ids: [] });
       by.get(k)!.ids.push(id);
     }
+    const policy = this.rules.brawls;
+    if (policy === 'off') return [];
     return [...by.values()]
       .filter((g) => g.ids.length >= 2 && reachableArea(this.board, g.cell).length === 1)
+      // Team brawl: only when opponents are stranded together (teammates never have to fight each other).
+      .filter((g) => policy !== 'team' || new Set(g.ids.map((id) => this.members.get(id)?.team)).size > 1)
       .sort((a, b) => a.cell[1] - b.cell[1] || a.cell[0] - b.cell[0]);
   }
 
   /** The FINAL brawl group: every alive player (2–10) stranded on one block; at most once per match. */
   finalGroup(ids: readonly string[] = this.aliveIds(), positions?: Readonly<Record<string, Vec2>>): { cell: Cell; ids: string[] } | null {
-    if (this.showdownDone || ids.length < 2) return null;
+    if (this.showdownDone || ids.length < 2 || this.rules.brawls === 'off' || this.rules.brawls === 'only') return null;
     const groups = this.strandedGroups(ids, positions);
     return groups.length === 1 && groups[0].ids.length === ids.length ? groups[0] : null;
   }
@@ -894,11 +1493,38 @@ export class GameEngine {
         const av = Math.atan2(pv[1] - g.cell[1], pv[0] - g.cell[0]);
         return au - av || (u < v ? -1 : 1);
       });
-      const durationMs = final ? this.timings.finalDuel : this.timings.localBrawl;
-      return new Brawl(`${this.matchId}-${++this.brawlSeq}`, g.cell, ids, { final, rng: this.rng, durationMs });
+      const durationMs = this.brawlMs(final, ids.length);
+      const teamOf = this.rules.brawls === 'team' ? (id: string) => this.members.get(id)?.team : undefined;
+      return new Brawl(`${this.matchId}-${++this.brawlSeq}`, g.cell, ids, { final, rng: this.rng, durationMs, teamOf });
     });
     this.placeBrawlers();
-    this.setPhase('FINAL_COUNTDOWN', final ? this.timings.finalCountdown : SHOWDOWN.localIntroMs);
+    this.setPhase('FINAL_COUNTDOWN', this.brawlIntroMs(final));
+  }
+
+  /** Brawl clock for the running mode (Classic: the original values). */
+  private brawlMs(final: boolean, n: number): number | undefined {
+    const m = this.matchMode;
+    if (m === 'brawl_royale') return Math.min(this.timings.finalDuel, this.settings.boutSeconds * 1000);
+    if (m === 'speed') {
+      const sp = GameBalanceConfig.modes.speed.brawl;
+      return final ? Math.min(this.timings.finalDuel, sp.duelMs) : Math.min(this.timings.localBrawl ?? Infinity, sp.localMaxMs, sp.localBaseMs + Math.max(0, n - 2) * sp.localPerPlayerMs);
+    }
+    if (!final && this.lastModifier === 'brawl_round') return Math.round((this.timings.localBrawl ?? brawlDurationMs(n, false)) * GameBalanceConfig.modes.madness.brawlRoundMul);
+    return final ? this.timings.finalDuel : this.timings.localBrawl;
+  }
+
+  private brawlIntroMs(final: boolean): number {
+    const m = this.matchMode;
+    if (m === 'brawl_royale') return Math.min(this.timings.finalCountdown, GameBalanceConfig.modes.brawlRoyale.introMs);
+    if (m === 'speed') return final ? Math.min(this.timings.finalCountdown, GameBalanceConfig.modes.speed.brawl.introMs) : GameBalanceConfig.modes.speed.brawl.localIntroMs;
+    return final ? this.timings.finalCountdown : SHOWDOWN.localIntroMs;
+  }
+
+  private brawlResultMs(final: boolean): number {
+    const m = this.matchMode;
+    if (m === 'brawl_royale') return Math.min(this.timings.finalResult, GameBalanceConfig.modes.brawlRoyale.resultMs);
+    if (m === 'speed') return final ? Math.min(this.timings.finalResult, GameBalanceConfig.modes.speed.brawl.resultMs) : GameBalanceConfig.modes.speed.brawl.localResultMs;
+    return final ? this.timings.finalResult : SHOWDOWN.localResultMs;
   }
 
   private placeBrawlers() {
@@ -999,12 +1625,24 @@ export class GameEngine {
       });
     }
     this.placeBrawlers();
-    this.setPhase('FINAL_RESULT', this.brawls.some((b) => b.final) ? this.timings.finalResult : SHOWDOWN.localResultMs);
+    this.setPhase('FINAL_RESULT', this.brawlResultMs(this.brawls.some((b) => b.final)));
   }
 
   private afterBrawls() {
     const final = this.brawls.some((b) => b.final);
-    if (final || this.aliveIds().length <= 1) return this.endMatch();
+    if (this.series) {
+      // Brawl Royale: score the bout, then the next bout or the end of the series.
+      const sr = this.series;
+      const b = this.brawls[0];
+      const w = b?.result?.winnerId ?? null;
+      sr.bouts.push({ winnerId: w, reason: b?.result?.reason ?? 'draw' });
+      if (w) sr.wins.set(w, (sr.wins.get(w) ?? 0) + 1);
+      const best = Math.max(0, ...sr.wins.values());
+      if (best >= sr.needed || sr.bout >= sr.of || [...this.members.values()].filter((m) => m.inMatch).length < 2) return this.endMatch();
+      this.brawls = [];
+      return this.nextBout();
+    }
+    if (final || this.matchOver()) return this.endMatch();
     this.brawls = [];
     this.beginRound(); // the match goes on with the remaining players (beginRound re-checks the final)
   }
@@ -1012,10 +1650,28 @@ export class GameEngine {
   private endMatch() {
     const participants = [...this.members.values()].filter((m) => m.inMatch);
     const alive = participants.filter((m) => m.alive);
-    const winner = alive.length === 1 ? alive[0] : null;
+    const r = this.rules;
+    const side = this.winningSide(participants);
+    let winner = alive.length === 1 ? alive[0] : null;
+    if (side) winner = side.mvp ? this.members.get(side.mvp) ?? null : null;
+    if (this.series) {
+      const best = Math.max(0, ...this.series.wins.values());
+      const leaders = [...this.series.wins.entries()].filter(([, w]) => w === best && best > 0).map(([id]) => id);
+      winner = leaders.length === 1 ? this.members.get(leaders[0]) ?? null : null;
+    }
     // Later elimination = better place; inside a brawl the elimination order decides, players knocked
-    // out together in a normal round share a place.
-    const keyOf = (m: Member) => (m.alive ? 1e12 : (m.eliminatedRound ?? 0) * 1e6 + (m.elimOrder ?? 0));
+    // out together in a normal round share a place. (Team / Infection: the winning side shares 1st place;
+    // Brawl Royale: bouts won first.)
+    const keyOf = (m: Member) =>
+      side && side.winners.length
+        ? side.winners.includes(m.id)
+          ? 1e13
+          : 1e12
+        : this.series
+          ? (this.series.wins.get(m.id) ?? 0) * 1e13 + (m.alive ? 1e12 : (m.eliminatedRound ?? 0) * 1e6 + (m.elimOrder ?? 0))
+          : m.alive
+            ? 1e12
+            : (m.eliminatedRound ?? 0) * 1e6 + (m.elimOrder ?? 0);
     const sorted = [...participants].sort((a, b) => keyOf(b) - keyOf(a) || a.joinOrder - b.joinOrder);
     const rankings: RankingEntry[] = [];
     let place = 0;
@@ -1036,11 +1692,12 @@ export class GameEngine {
         stats: { ...stats },
       });
     });
+    const draw = side ? !side.team && !side.infection : !winner;
     this.gameOver = {
       // Unique per finished match (rewards are processed once per key — never twice for the same match).
       matchKey: `${this.code}-${this.matchId}-${this.matchStartedAt ?? 0}-${this.fxRng(1e9).toString(36)}`,
       winnerId: winner?.id ?? null,
-      draw: !winner,
+      draw: side ? draw : !winner,
       rounds: this.round,
       durationMs: Math.round(this.matchSeconds() * 1000),
       rankings,
@@ -1050,10 +1707,104 @@ export class GameEngine {
       ...this.finalSummary(),
       ...(this.brawlLog.length ? { brawls: this.brawlLog.map((b) => ({ ...b })) } : {}),
     };
+    const go = this.gameOver;
+    if (this.matchMode !== 'classic' || this.settings.mode === 'tournament') go.mode = this.matchMode;
+    // Team / Infection: everyone on the stage who won (survivors first, the MVP always), each with their own victory.
+    if (side && side.cast.length) {
+      const cast = side.cast.slice(0, 5).map((id, slot) => ({ id, victory: victoryOf(this.members.get(id)?.look), slot }));
+      go.ceremony = { victory: cast[0].victory, ms: Math.max(...cast.map((c) => ceremonyMs(c.victory))), cast, kind: 'team' };
+    }
+    if (side?.team) go.teams = side.team;
+    if (side?.infection) go.infection = side.infection;
+    if (this.series) go.series = { needed: this.series.needed, of: this.series.of, bouts: this.series.bouts.map((b) => ({ ...b })), wins: Object.fromEntries(this.series.wins) };
+    if (this.tour) this.scoreTournament(go, rankings);
     this.current = null;
     this.targetLockAt = null;
     this.ceremonyUntil = this.scheduler.now() + (this.gameOver.ceremony?.ms ?? 0);
+    // Tournament: the next match starts by itself after the results (the host may start it earlier).
+    if (this.tour && !this.tour.done) {
+      this.tour.nextAt = this.ceremonyUntil + GameBalanceConfig.modes.tournament.nextMatchMs;
+      this.setPhase('GAME_OVER', this.tour.nextAt - this.scheduler.now());
+      return;
+    }
     this.setPhase('GAME_OVER', this.timings.gameOverAutoLobby);
+  }
+
+  /**
+   * Team / Infection result: which side won, who shares 1st place, who is on the ceremony stage, and the
+   * public summary. null for individual modes.
+   */
+  private winningSide(participants: Member[]): {
+    winners: string[];
+    cast: string[];
+    mvp: string | null;
+    team?: NonNullable<GameOverData['teams']>;
+    infection?: NonNullable<GameOverData['infection']>;
+  } | null {
+    const r = this.rules;
+    const statsOf = (id: string) => this.stats.get(id) ?? emptyStats();
+    const byMvp = (ids: string[]) =>
+      [...ids].sort((a, b) => statsOf(b).eliminationsCaused - statsOf(a).eliminationsCaused || statsOf(b).roundsSurvived - statsOf(a).roundsSurvived || (this.members.get(a)?.joinOrder ?? 0) - (this.members.get(b)?.joinOrder ?? 0));
+    if (r.teams) {
+      const members: Record<TeamId, string[]> = { red: [], blue: [] };
+      for (const m of participants) if (m.team) members[m.team].push(m.id);
+      const aliveOf = (t: TeamId) => members[t].filter((id) => this.members.get(id)?.alive);
+      const ra = aliveOf('red').length;
+      const ba = aliveOf('blue').length;
+      const winnerTeam: TeamId | null = ra > 0 && ba === 0 ? 'red' : ba > 0 && ra === 0 ? 'blue' : null;
+      const stat = (t: TeamId) => ({
+        eliminations: members[t].reduce((a, id) => a + statsOf(id).eliminationsCaused, 0),
+        teamKills: members[t].reduce((a, id) => a + (statsOf(id).teamKills ?? 0), 0),
+        survivors: aliveOf(t).length,
+      });
+      const winners = winnerTeam ? members[winnerTeam] : [];
+      const mvp = winnerTeam ? byMvp(winners)[0] ?? null : null;
+      const cast = winnerTeam ? [...new Set([...(mvp ? [mvp] : []), ...byMvp(aliveOf(winnerTeam))])] : [];
+      return { winners, cast, mvp, team: { winner: winnerTeam, mvp, members, stats: { red: stat('red'), blue: stat('blue') } } };
+    }
+    if (r.destroyers === 'infection') {
+      const survivors = participants.filter((m) => !m.infected).map((m) => m.id);
+      const infected = participants.filter((m) => m.infected).map((m) => m.id);
+      const survivorsWin = survivors.length > 0;
+      // Infected win: patient zero and everyone turned by an attack share it; those who fell on their own did not earn it.
+      const winners = survivorsWin ? survivors : infected.filter((id) => this.members.get(id)?.infectedHow !== 'self');
+      const byInf = (ids: string[]) => [...ids].sort((a, b) => (statsOf(b).infections ?? 0) - (statsOf(a).infections ?? 0) || (this.members.get(a)?.joinOrder ?? 0) - (this.members.get(b)?.joinOrder ?? 0));
+      const mvp = (survivorsWin ? byMvp(survivors) : byInf(winners))[0] ?? null;
+      const cast = survivorsWin ? byMvp(survivors) : byInf(winners.filter((id) => this.members.get(id)?.alive));
+      return {
+        winners,
+        cast: mvp && !cast.includes(mvp) ? [mvp, ...cast] : cast,
+        mvp,
+        infection: { winner: survivorsWin ? 'survivors' : 'infected', survivors, infected, converts: this.converts.map((c) => ({ ...c })) as NonNullable<GameOverData['infection']>['converts'] },
+      };
+    }
+    return null;
+  }
+
+  /** Tournament: points for this match, standings, and (last match) the podium ceremony. */
+  private scoreTournament(go: GameOverData, rankings: RankingEntry[]) {
+    const t = this.tour!;
+    const places = rankings.filter((r) => t.roster.includes(r.playerId)).map((r) => ({ playerId: r.playerId, place: r.place }));
+    const before = new Map([...t.scores].map(([id, s]) => [id, s.points]));
+    addMatch(t.scores, places);
+    t.done = t.index + 1 >= t.schedule.length;
+    const standings = rankStandings(t.scores.values());
+    go.tournament = {
+      index: t.index,
+      total: t.schedule.length,
+      final: t.done,
+      standings,
+      key: t.key,
+      points: Object.fromEntries([...t.scores].map(([id, s]) => [id, Math.round((s.points - (before.get(id) ?? 0)) * 100) / 100])),
+    };
+    if (t.done) {
+      // Championship podium: the top three (shared ranks keep their order), each with their own victory.
+      const podium = standings.filter((s) => this.members.has(s.playerId)).slice(0, 3);
+      if (podium.length) {
+        const cast = podium.map((s, slot) => ({ id: s.playerId, victory: victoryOf(this.members.get(s.playerId)?.look), slot }));
+        go.ceremony = { victory: cast[0].victory, ms: Math.max(...cast.map((c) => ceremonyMs(c.victory))), cast, kind: 'podium' };
+      }
+    }
   }
 
   /** Public state of a brawl + its kill events (the duel winner is public anyway, so it may be named). */
@@ -1081,6 +1832,8 @@ export class GameEngine {
     this.current = null;
     this.brawls = [];
     this.gameOver = null;
+    this.series = null;
+    this.tour = null;
     this.round = 0;
     this.history = [];
     this.suddenDeathActive = false;
@@ -1091,7 +1844,12 @@ export class GameEngine {
       m.position = null;
       m.eliminatedRound = null;
       m.lobbyReady = m.isBot;
+      delete m.infected;
+      delete m.infectedHow;
+      m.power = null;
     }
+    if (modeOf(this.settings.mode).teams) this.assignTeams(false);
+    this.matchMode = this.settings.mode === 'tournament' ? 'classic' : this.settings.mode;
     this.board = this.previewBoard();
     this.setPhase('LOBBY', null);
   }

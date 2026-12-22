@@ -19,24 +19,41 @@ export interface TempoContext {
   suddenDeath: boolean;
 }
 
-/** Dynamic movement length (seconds) — fewer players, less space or a stalled match ⇒ faster rounds. */
-export function computeMoveSeconds(ctx: TempoContext, fixed = 0): number {
-  if (ctx.suddenDeath) return B.roundTime.suddenDeathSeconds;
-  if (fixed > 0) return fixed;
-  const base = B.roundTime.byAlive.find((b) => ctx.alive <= b.maxAlive)?.seconds ?? B.roundTime.byAlive[B.roundTime.byAlive.length - 1].seconds;
-  let s = base;
-  if (ctx.stallRounds >= B.roundTime.stallRoundsForFaster) s -= 1;
-  if (walkableCells(ctx.board).length / Math.max(1, ctx.alive) < B.roundTime.crampedBlocksPerPlayer) s -= 1;
-  if (ctx.matchSeconds > B.roundTime.lateMatchSeconds) s -= 1;
-  return Math.max(B.roundTime.minSeconds, s);
+export interface RoundTimeConfig {
+  byAlive: readonly { maxAlive: number; seconds: number }[];
+  suddenDeathSeconds: number;
+  minSeconds: number;
+  stallRoundsForFaster: number;
+  crampedBlocksPerPlayer: number;
+  lateMatchSeconds: number;
+}
+export interface SuddenDeathTiming {
+  afterStallRounds: number;
+  afterMatchSeconds: number;
+  afterRound: number;
+}
+export interface MatchLimit {
+  maxRounds: number;
+  maxMatchSeconds: number;
 }
 
-export function shouldStartSuddenDeath(ctx: TempoContext): boolean {
-  return (
-    ctx.stallRounds >= B.suddenDeath.afterStallRounds ||
-    ctx.matchSeconds >= B.suddenDeath.afterMatchSeconds ||
-    ctx.round >= B.suddenDeath.afterRound
-  );
+/**
+ * Dynamic movement length (seconds) — fewer players, less space or a stalled match ⇒ faster rounds.
+ * `cfg`: a mode's own table (P15 Speed); default = Classic's GameBalanceConfig.roundTime.
+ */
+export function computeMoveSeconds(ctx: TempoContext, fixed = 0, cfg: RoundTimeConfig = B.roundTime): number {
+  if (ctx.suddenDeath) return cfg.suddenDeathSeconds;
+  if (fixed > 0) return fixed;
+  const base = cfg.byAlive.find((b) => ctx.alive <= b.maxAlive)?.seconds ?? cfg.byAlive[cfg.byAlive.length - 1].seconds;
+  let s = base;
+  if (ctx.stallRounds >= cfg.stallRoundsForFaster) s -= 1;
+  if (walkableCells(ctx.board).length / Math.max(1, ctx.alive) < cfg.crampedBlocksPerPlayer) s -= 1;
+  if (ctx.matchSeconds > cfg.lateMatchSeconds) s -= 1;
+  return Math.max(cfg.minSeconds, s);
+}
+
+export function shouldStartSuddenDeath(ctx: TempoContext, cfg: SuddenDeathTiming = B.suddenDeath): boolean {
+  return ctx.stallRounds >= cfg.afterStallRounds || ctx.matchSeconds >= cfg.afterMatchSeconds || ctx.round >= cfg.afterRound;
 }
 
 export function pickAttackType(mode: AttackMode, suddenDeath: boolean, rng: Rng, alive = 3): AttackType {
@@ -62,6 +79,6 @@ export function shrinkRing(board: BoardInfo, alive: number): Cell[] {
   return candidates;
 }
 
-export function isMatchOverByLimit(round: number, matchSeconds: number): boolean {
-  return round >= B.match.maxRounds || matchSeconds >= B.match.maxMatchSeconds;
+export function isMatchOverByLimit(round: number, matchSeconds: number, cfg: MatchLimit = B.match): boolean {
+  return round >= cfg.maxRounds || matchSeconds >= cfg.maxMatchSeconds;
 }
